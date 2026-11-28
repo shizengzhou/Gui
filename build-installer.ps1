@@ -253,6 +253,11 @@ foreach ($package in $packages) {
         "Gui.pri",
         "App.xbf",
         "ghostty-vt.dll",
+        # Windows Terminal's ConPTY ships for both architectures; the wildcard in Gui.csproj
+        # yields nothing silently when a payload folder is missing, so its absence would only
+        # show up as a fallback to the system implementation at run time.
+        "conpty.dll",
+        "OpenConsole.exe",
         "Microsoft.ui.xaml.dll",
         # TERMINFO_DIRS points inside the app directory, so a payload without the entry
         # leaves vim and other terminfo programs in an MSYS shell without a terminal type.
@@ -283,11 +288,6 @@ foreach ($package in $packages) {
     if ($machine -ne $expectedMachine) {
         Fail ("the $label $platLower payload carries a ghostty-vt.dll of machine 0x{0:X4}, " +
               "expected 0x{1:X4}" -f $machine, $expectedMachine)
-    }
-    if ($plat -ne "x64" -and -not (Test-Path (Join-Path $publishDir "conpty.dll"))) {
-        # Only the x64 tree has Windows Terminal's ConPTY checked in, so an ARM64 payload
-        # runs on the system implementation; see ConPty's static constructor.
-        Write-Detail "conpty        the system ConPTY (no bundled payload for $platLower)"
     }
 
     $payloadSize = (Get-ChildItem $publishDir -Recurse -File | Measure-Object -Property Length -Sum).Sum

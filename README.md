@@ -59,7 +59,7 @@ Gui is not affiliated with or endorsed by the Ghostty project.
 | Component | Licence |
 | --- | --- |
 | libghostty-vt (`Gui/Gui/native/*/ghostty-vt.dll`) | MIT, official prebuilt Windows build |
-| ConPTY (`native/x64/conpty/`) | MIT, see `ConPTY-LICENSE.txt`; ARM64 uses the system ConPTY |
+| ConPTY (`native/*/conpty/`) | MIT, see `ConPTY-LICENSE.txt` |
 | JetBrains Mono Nerd Font | SIL OFL 1.1, see `Assets/Fonts/OFL.txt` |
 | Bundled themes | Ghostty's theme collection, MIT, see `Assets/Themes/CREDITS.md` |
 | Installer Chinese messages (`installer/languages/`) | MIT, see the licence file there |

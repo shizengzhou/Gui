@@ -15,6 +15,7 @@ Gui/Gui/                          # WinUI 3 application project (Gui.csproj) —
   Assets/Fonts/                   # bundled JetBrainsMono Nerd Font (4 faces)
   Assets/Themes/light|dark/       # ~890 bundled Ghostty themes, split by background brightness
   native/<platform>/ghostty-vt.dll# the official prebuilt libghostty-vt (see native/get-ghostty-vt.ps1)
+  native/<platform>/conpty/       # Windows Terminal's ConPTY, for x64 and ARM64 both
   app.manifest                    # OS compatibility + PerMonitorV2 DPI
   Properties/PublishProfiles/     # win-x64 / win-x86 / win-arm64 .pubxml
 native/get-ghostty-vt.ps1         # installs those DLLs from the libghostty-vt release files
