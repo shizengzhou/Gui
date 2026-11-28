@@ -21,6 +21,28 @@ namespace Gui.Term;
 
 public sealed partial class Workspace
 {
+    // The page's text roles are the WinUI TextBlock styles. Stock controls take the body
+    // size directly, and the small glyphs keep their own size.
+    private const double BodySize = 14;
+    private const double NoteSize = 12;
+    private const string TitleStyle = "TitleTextBlockStyle";
+    private const string GroupStyle = "BodyStrongTextBlockStyle";
+    private const string BodyStyle = "BodyTextBlockStyle";
+    private const string CaptionStyle = "CaptionTextBlockStyle";
+
+    /// <summary>A WinUI TextBlock style by key; the framework ships these as app resources.</summary>
+    private static Style TextStyle(string key) => (Style)Application.Current.Resources[key];
+
+    /// <summary>A settings label set from one of those styles.</summary>
+    private static TextBlock StyledLabel(string text, string styleKey, Brush brush) => new()
+    {
+        Text = text,
+        Style = TextStyle(styleKey),
+        Foreground = brush,
+        TextTrimming = TextTrimming.CharacterEllipsis,
+        VerticalAlignment = VerticalAlignment.Center,
+    };
+
     private sealed class SettingsNavEntry
     {
         public string Page = string.Empty;
@@ -38,7 +60,6 @@ public sealed partial class Workspace
     private Grid? _settingsLayer;
     private Button? _settingsFocus;
     private Grid? _settingsPages;
-    private TextBlock? _settingsTitle;
     private string _settingsPage = "general";
 
     /// <summary>True while the settings page covers the window body.</summary>
@@ -242,8 +263,8 @@ public sealed partial class Workspace
             Spacing = 9,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        backRow.Children.Add(Glyph('\uE72B', 14, SurfaceIconFaintBrush()));
-        backRow.Children.Add(Label(Strings.SettingsBack, Theme.FontBody, TextBodyBrush()));
+        backRow.Children.Add(Glyph('\uE72B', 16, SurfaceIconFaintBrush()));
+        backRow.Children.Add(StyledLabel(Strings.SettingsBack, BodyStyle, TextBodyBrush()));
 
         // The page closes on release, not on press: collapsing it under the pointer would
         // leave the release to hit-test whatever the page covered. A button already works
@@ -266,10 +287,9 @@ public sealed partial class Workspace
         panel.Children.Add(new TextBlock
         {
             Text = Strings.SettingsTitle,
-            FontSize = Theme.FontBody,
-            FontWeight = FontWeights.SemiBold,
+            Style = TextStyle(GroupStyle),
             Foreground = TextStrongBrush(),
-            Margin = new Thickness(10, 2, 0, 8),
+            Margin = new Thickness(10, 4, 0, 10),
         });
 
         panel.Children.Add(SettingsNavItem("general", '\uE713', Strings.SettingsNavGeneral));
@@ -285,8 +305,8 @@ public sealed partial class Workspace
             Spacing = 9,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        footRow.Children.Add(Glyph('\uE8E5', 14, SurfaceIconFaintBrush()));
-        footRow.Children.Add(Label(Strings.SettingsOpenConfig, Theme.FontBody, TextBodyBrush()));
+        footRow.Children.Add(Glyph('\uE8E5', 16, SurfaceIconFaintBrush()));
+        footRow.Children.Add(StyledLabel(Strings.SettingsOpenConfig, BodyStyle, TextBodyBrush()));
 
         var foot = new ChromeButton(footRow, double.NaN, 32, new CornerRadius(Theme.RadiusField))
         {
@@ -322,13 +342,13 @@ public sealed partial class Workspace
         var accent = new Border
         {
             Width = 3,
-            Height = 14,
+            Height = 16,
             CornerRadius = new CornerRadius(Theme.RadiusPill),
             Background = ClearBrush(),
             VerticalAlignment = VerticalAlignment.Center,
         };
-        FontIcon icon = Glyph(glyph, 14, SurfaceIconFaintBrush());
-        TextBlock text = Label(label, Theme.FontBody, TextBodyBrush());
+        FontIcon icon = Glyph(glyph, 16, SurfaceIconFaintBrush());
+        TextBlock text = StyledLabel(label, BodyStyle, TextBodyBrush());
         text.VerticalAlignment = VerticalAlignment.Center;
 
         var row = new StackPanel
@@ -378,19 +398,9 @@ public sealed partial class Workspace
 
         var head = new Border
         {
-            Height = 44,
-            BorderThickness = new Thickness(0, 0, 0, 1),
-            BorderBrush = PanelStrokeBrush(),
-            // The window buttons own the card's top-right corner, so there is no right inset.
-            Padding = new Thickness(16, 0, 0, 0),
-        };
-
-        _settingsTitle = new TextBlock
-        {
-            FontSize = Theme.FontTitle,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = TextStrongBrush(),
-            VerticalAlignment = VerticalAlignment.Center,
+            // Exactly the caption buttons' height: the band is only their title bar now, and
+            // the page's title lives in the scrolling content below.
+            Height = CaptionButtonHeight,
         };
 
         // The page covers the window header, so it has to carry the three window buttons
@@ -398,7 +408,6 @@ public sealed partial class Workspace
         var headGrid = new Grid();
         AddStarColumn(headGrid);
         AddAutoColumn(headGrid);
-        headGrid.Children.Add(_settingsTitle);
 
         // Same width and height as the caption buttons in the window header, and flush with
         // the card's top edge like them.
@@ -438,7 +447,7 @@ public sealed partial class Workspace
         headGrid.Children.Add(captions);
 
         head.Child = headGrid;
-        // The page's title band and nav column are the caption while it is open.
+        // The page's window-button band and nav column are the caption while it is open.
         _settingsHead = head;
         Grid.SetRow(head, 0);
         main.Children.Add(head);
@@ -460,6 +469,23 @@ public sealed partial class Workspace
 
     private void AddSettingsPage(string page, FrameworkElement content)
     {
+        // The page title lives at the top of the scrolling content, the way the Windows
+        // settings pages carry it: it scrolls away with the page instead of sitting in the
+        // window-button band.
+        if (content is StackPanel stack)
+        {
+            string title = _settingsNavEntries.FirstOrDefault(entry => entry.Page == page)?.Label ?? string.Empty;
+            if (title.Length > 0)
+            {
+                stack.Children.Insert(0, new TextBlock
+                {
+                    Text = title,
+                    Style = TextStyle(TitleStyle),
+                    Foreground = TextStrongBrush(),
+                });
+            }
+        }
+
         // A tap on the page's inert chrome makes the scroller hand the keyboard to the first
         // field inside it, which is what dropped focus into the command box. Handle the press
         // here, below the scroller, before that happens. Controls that own the press handle it
@@ -502,7 +528,6 @@ public sealed partial class Workspace
             entry.Text.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
             entry.Icon.Foreground = active ? AccentBrush() : SurfaceIconFaintBrush();
             entry.Accent.Background = active ? AccentBrush() : ClearBrush();
-            if (active && _settingsTitle is not null) _settingsTitle.Text = entry.Label;
         }
 
         foreach ((string title, FrameworkElement view) in _settingsPagesList)
@@ -806,8 +831,6 @@ public sealed partial class Workspace
         var box = new AutoSuggestBox
         {
             Width = width,
-            MinHeight = 32,
-            FontSize = Theme.FontBody,
             BorderBrush = PanelStrokeBrush(),
             Background = ClearBrush(),
             CornerRadius = new CornerRadius(Theme.RadiusField),
@@ -815,7 +838,6 @@ public sealed partial class Workspace
             PlaceholderText = Strings.SettingsSearchThemes,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        CenterSettingsValue(box);
 
         void Commit(string name)
         {
@@ -1152,7 +1174,7 @@ public sealed partial class Workspace
     private FrameworkElement SettingsPathChoice(string path, Func<Task<string?>> pick, Action<string> apply)
     {
         string current = path;
-        TextBlock label = Label(path.Length > 0 ? path : "—", Theme.FontSmall, TextFaintBrush());
+        TextBlock label = StyledLabel(path.Length > 0 ? path : "—", CaptionStyle, TextFaintBrush());
         label.MaxWidth = 150;
 
         Brush faint = TextFaintBrush();
@@ -1395,14 +1417,14 @@ public sealed partial class Workspace
     private FrameworkElement BuildKeysSettingsPage()
     {
         var page = SettingsPageStack();
-        page.Children.Add(Label(Strings.SettingsKeysHint, Theme.FontCaption, TextFaintBrush()));
+        page.Children.Add(StyledLabel(Strings.SettingsKeysHint, CaptionStyle, TextFaintBrush()));
 
         var search = new TextBox
         {
             PlaceholderText = Strings.SettingsKeysSearch,
             Height = 32,
             MinHeight = 32,
-            FontSize = Theme.FontBody,
+            FontSize = BodySize,
             BorderBrush = PanelStrokeBrush(),
             Background = ClearBrush(),
             CornerRadius = new CornerRadius(Theme.RadiusField),
@@ -1413,7 +1435,7 @@ public sealed partial class Workspace
         var list = new StackPanel { Spacing = 16 };
         page.Children.Add(list);
 
-        TextBlock noMatch = Label(Strings.SettingsKeysNoMatch, Theme.FontBody, TextFaintBrush());
+        TextBlock noMatch = StyledLabel(Strings.SettingsKeysNoMatch, BodyStyle, TextFaintBrush());
         noMatch.Visibility = Visibility.Collapsed;
         page.Children.Add(noMatch);
 
@@ -1602,9 +1624,9 @@ public sealed partial class Workspace
         labels.TryGetValue(action, out string? label) ? label : action;
 
     /// <summary>
-    /// One shortcut row: the action's label, a leading "+" and every chord the config
+    /// One shortcut row: the action's label, a leading add button and every chord the config
     /// leaves bound, each drawn as the usual key cap. Clicking a cap swaps it for a
-    /// read-only field; only that focused field records the next press. The "+" only
+    /// read-only field; only that focused field records the next press. The add button only
     /// appears while the pointer is over the row.
     /// </summary>
     private FrameworkElement KeybindRow(string label, string action)
@@ -1619,7 +1641,7 @@ public sealed partial class Workspace
 
         // Kept in the layout at zero opacity, so revealing it does not shift the caps. The
         // transparent wrapper keeps its slot hoverable while the button itself is invisible.
-        Button add = SettingsKbd("+", KeybindAddWidth);
+        Button add = SettingsKbdIcon('\uE710', "+", KeybindAddWidth);
         ShowAddChip(add, false);
 
         var addArea = new Border
@@ -1940,7 +1962,7 @@ public sealed partial class Workspace
         var body = SettingsRowStack(
             SettingsRow(Strings.AboutRepository, null, RepositoryControl()),
             SettingsRow(Strings.AboutLicense, null,
-                Label("MIT License", Theme.FontBody, TextFaintBrush())));
+                StyledLabel("MIT License", BodyStyle, TextFaintBrush())));
         content.Child = body;
 
         var icon = new Image
@@ -1952,15 +1974,14 @@ public sealed partial class Workspace
         };
 
         var titles = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
-        titles.Children.Add(Label("Gui", Theme.FontTitle, TextStrongBrush()));
-        titles.Children.Add(Label(Strings.AboutCopyright(DateTime.Now.Year), Theme.FontCaption, TextFaintBrush()));
+        titles.Children.Add(StyledLabel("Gui", GroupStyle, TextStrongBrush()));
+        titles.Children.Add(StyledLabel(Strings.AboutCopyright(DateTime.Now.Year), CaptionStyle, TextFaintBrush()));
 
         // The version sits at the end of the header row, where the toolkit expander put its
         // content, rather than inside the part that opens.
-        TextBlock version = Label(AppVersion(), Theme.FontBody, TextFaintBrush());
-        version.VerticalAlignment = VerticalAlignment.Center;
+        TextBlock version = StyledLabel(AppVersion(), CaptionStyle, TextFaintBrush());
 
-        FontIcon chevron = Glyph('\uE76C', 10, TextFaintBrush());
+        FontIcon chevron = Glyph('\uE76C', NoteSize, TextFaintBrush());
         chevron.VerticalAlignment = VerticalAlignment.Center;
 
         var headerGrid = new Grid { Padding = new Thickness(13, 11, 13, 11), ColumnSpacing = 10 };
@@ -2019,14 +2040,14 @@ public sealed partial class Workspace
             Content = RepositoryUrl,
             NavigateUri = new Uri(RepositoryUrl),
             FontFamily = new FontFamily("Cascadia Mono"),
-            FontSize = Theme.FontBody,
+            FontSize = BodySize,
             Foreground = AccentBrush(),
             Padding = new Thickness(0),
             MinWidth = 0,
             VerticalAlignment = VerticalAlignment.Center,
         };
 
-        FontIcon copyIcon = Glyph('\uE8C8', Theme.FontBody, TextFaintBrush());
+        FontIcon copyIcon = Glyph('\uE8C8', BodySize, TextFaintBrush());
         var copy = new ChromeButton(copyIcon, 26, 26, new CornerRadius(Theme.RadiusControl))
         {
             VerticalAlignment = VerticalAlignment.Center,
@@ -2407,7 +2428,7 @@ public sealed partial class Workspace
     {
         return new StackPanel
         {
-            Spacing = 16,
+            Spacing = 20,
             // Transparent but hit-testable: presses on empty page space have to land on the
             // page, not fall through to the scroller behind it.
             Background = ClearBrush(),
@@ -2418,15 +2439,14 @@ public sealed partial class Workspace
 
     private FrameworkElement SettingsGroup(string? title, FrameworkElement card)
     {
-        var group = new StackPanel { Spacing = 7 };
+        var group = new StackPanel { Spacing = 8 };
         if (!string.IsNullOrEmpty(title))
         {
             group.Children.Add(new TextBlock
             {
                 Text = title,
-                FontSize = Theme.FontCaption,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = TextFaintBrush(),
+                Style = TextStyle(GroupStyle),
+                Foreground = TextStrongBrush(),
                 Margin = new Thickness(2, 0, 2, 0),
             });
         }
@@ -2484,18 +2504,16 @@ public sealed partial class Workspace
         label.Children.Add(new TextBlock
         {
             Text = title,
-            FontSize = Theme.FontBody,
+            Style = TextStyle(BodyStyle),
             Foreground = TextStrongBrush(),
-            TextWrapping = TextWrapping.Wrap,
         });
         if (!string.IsNullOrEmpty(description))
         {
             label.Children.Add(new TextBlock
             {
                 Text = description,
-                FontSize = Theme.FontCaption,
+                Style = TextStyle(CaptionStyle),
                 Foreground = TextFaintBrush(),
-                TextWrapping = TextWrapping.Wrap,
             });
         }
         grid.Children.Add(label);
@@ -2545,7 +2563,7 @@ public sealed partial class Workspace
             var text = new TextBlock
             {
                 Text = options[i],
-                FontSize = Theme.FontBody,
+                Style = TextStyle(BodyStyle),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
             };
@@ -2573,28 +2591,6 @@ public sealed partial class Workspace
         return host;
     }
 
-    /// <summary>
-    /// The single-line TextBox inside AutoSuggestBox/NumberBox takes its padding from the theme
-    /// style, so setting Padding on the outer control does nothing, and a control-level
-    /// Resources override cannot replace a ThemeResource either. Nudge only the inner box's
-    /// vertical padding by 2 DIP: that centres the glyphs in the 32 DIP field without changing
-    /// its height or its horizontal padding. Pinning the field shorter or rewriting the
-    /// horizontal padding clips the value and pushes the spin buttons out of place.
-    /// </summary>
-    private static void CenterSettingsValue(Control box)
-    {
-        bool applied = false;
-        box.Loaded += (_, _) =>
-        {
-            if (applied) return;
-            box.ApplyTemplate();
-            if (FirstDescendant<TextBox>(box) is not { } inner) return;
-            applied = true;
-            Thickness p = inner.Padding;
-            inner.Padding = new Thickness(p.Left, p.Top + 2, p.Right, Math.Max(0, p.Bottom - 2));
-        };
-    }
-
     private static T? FirstDescendant<T>(DependencyObject root) where T : DependencyObject
     {
         int count = VisualTreeHelper.GetChildrenCount(root);
@@ -2614,7 +2610,7 @@ public sealed partial class Workspace
         {
             Width = width,
             MinHeight = 32,
-            FontSize = Theme.FontBody,
+            FontSize = BodySize,
             BorderBrush = PanelStrokeBrush(),
             CornerRadius = new CornerRadius(Theme.RadiusField),
             VerticalAlignment = VerticalAlignment.Center,
@@ -2635,7 +2631,7 @@ public sealed partial class Workspace
         {
             Width = width,
             MinHeight = 32,
-            FontSize = Theme.FontBody,
+            FontSize = BodySize,
             BorderBrush = PanelStrokeBrush(),
             CornerRadius = new CornerRadius(Theme.RadiusField),
             IsEditable = true,
@@ -2720,12 +2716,11 @@ public sealed partial class Workspace
             LargeChange = 5,
             SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline,
             Width = 150,
-            FontSize = Theme.FontBody,
             BorderBrush = PanelStrokeBrush(),
             CornerRadius = new CornerRadius(Theme.RadiusField),
             VerticalAlignment = VerticalAlignment.Center,
         };
-        CenterSettingsValue(box);
+        //CenterSettingsValue(box);
         box.ValueChanged += (_, args) =>
         {
             // A cleared or half-typed field evaluates to NaN; keep the last good size.
@@ -2745,7 +2740,7 @@ public sealed partial class Workspace
             VerticalAlignment = VerticalAlignment.Center,
         };
         row.Children.Add(box);
-        row.Children.Add(Label(unit, Theme.FontSmall, TextFaintBrush()));
+        row.Children.Add(StyledLabel(unit, CaptionStyle, TextFaintBrush()));
         return row;
     }
 
@@ -2765,12 +2760,10 @@ public sealed partial class Workspace
             SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Hidden,
             // Wide enough that the value stays readable while the clear button is showing.
             Width = 80,
-            FontSize = Theme.FontBody,
             BorderBrush = PanelStrokeBrush(),
             CornerRadius = new CornerRadius(Theme.RadiusField),
             VerticalAlignment = VerticalAlignment.Center,
         };
-        CenterSettingsValue(value);
         var slider = new Slider
         {
             Minimum = 0,
@@ -2868,9 +2861,6 @@ public sealed partial class Workspace
             Text = value,
             PlaceholderText = placeholder,
             Width = width,
-            Height = 32,
-            MinHeight = 32,
-            FontSize = Theme.FontBody,
             BorderBrush = PanelStrokeBrush(),
             Background = ClearBrush(),
             CornerRadius = new CornerRadius(Theme.RadiusField),
@@ -2907,7 +2897,7 @@ public sealed partial class Workspace
         var label = new TextBlock
         {
             Text = text,
-            FontSize = Theme.FontBody,
+            Style = TextStyle(BodyStyle),
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -2919,11 +2909,7 @@ public sealed partial class Workspace
         {
             Content = label,
             MinWidth = 0,
-            Height = 32,
-            MinHeight = 32,
-            Padding = new Thickness(9, 4, 9, 4),
             CornerRadius = new CornerRadius(Theme.RadiusControl),
-            BorderThickness = new Thickness(1),
             BorderBrush = stroke,
             Background = clear,
             Foreground = TextBodyBrush(),
@@ -2977,7 +2963,7 @@ public sealed partial class Workspace
     }
 
     /// <summary>Width shared by every shortcut field, so the column lines up row to row.</summary>
-    private const double KeybindCapWidth = 128;
+    private const double KeybindCapWidth = 142;
 
     /// <summary>Width of the narrow "+" field that adds another chord to an action.</summary>
     private const double KeybindAddWidth = 30;
@@ -2987,22 +2973,33 @@ public sealed partial class Workspace
     /// Button so it can take focus and be activated from the keyboard; its Fluent brushes
     /// are overridden so the normal state still looks like the original cap.
     /// </summary>
-    private Button SettingsKbd(string text, double width = KeybindCapWidth)
-    {
-        var label = new TextBlock
+    private Button SettingsKbd(string text, double width = KeybindCapWidth) =>
+        KbdButton(new TextBlock
         {
             Text = text,
-            FontSize = Theme.FontBody,
+            Style = TextStyle(CaptionStyle),
             Foreground = TextStrongBrush(),
             TextAlignment = TextAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Stretch,
-        };
+        }, text, width);
 
+    /// <summary>A key-cap button whose content is a glyph instead of a chord.</summary>
+    private Button SettingsKbdIcon(char glyph, string name, double width)
+    {
+        FontIcon icon = Glyph(glyph, NoteSize, TextStrongBrush());
+        // The chord caps get the caption line box (16 DIP) from their TextBlock; give the
+        // glyph the same height so the add cap keeps their 30x26 size.
+        icon.Height = 16;
+        return KbdButton(icon, name, width);
+    }
+
+    private Button KbdButton(UIElement content, string name, double width)
+    {
         Brush fill = ChipHoverBrush();
         Brush stroke = PanelStrokeBrush();
         var button = new Button
         {
-            Content = label,
+            Content = content,
             Width = width,
             MinWidth = 0,
             MinHeight = 0,
@@ -3043,7 +3040,7 @@ public sealed partial class Workspace
             button.Resources[key] = TextStrongBrush();
         }
 
-        AutomationProperties.SetName(button, text);
+        AutomationProperties.SetName(button, name);
         return button;
     }
 
@@ -3056,9 +3053,8 @@ public sealed partial class Workspace
             IsReadOnly = true,
             IsTabStop = true,
             Width = width,
-            FontSize = Theme.FontBody,
+            FontSize = NoteSize,
             TextAlignment = TextAlignment.Center,
-            Padding = new Thickness(8, 0, 8, 0),
             VerticalContentAlignment = VerticalAlignment.Center,
             CornerRadius = new CornerRadius(Theme.RadiusControl),
             BorderThickness = new Thickness(1),

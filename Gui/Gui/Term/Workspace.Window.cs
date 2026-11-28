@@ -215,7 +215,7 @@ public sealed partial class Workspace
     /// <summary>
     /// Positions the native drag bar over the empty part of the caption band (see DragBar):
     /// the strip right of the chips in the top layout, the rail's header row and the pane header's
-    /// gap in the side ones, and the page's title band while the settings page is open.
+    /// gap in the side ones, and the settings page's window-button band while it is open.
     /// </summary>
     private void UpdateDragBar(double scale)
     {
@@ -230,8 +230,8 @@ public sealed partial class Workspace
 
         if (_settingsActive)
         {
-            // The page covers the header and draws its own title band: that band is the drag
-            // strip while it is open, and the window buttons keep their own area.
+            // The page covers the header and draws its own window-button band: that band is
+            // the drag strip while it is open, and the window buttons keep their own area.
             ChromeButton[] pageButtons = VisibleCaptionButtons();
             if (Bounds(_settingsHead, scale) is { } head && pageButtons.Length == 3 &&
                 Bounds(pageButtons[0], scale) is { } first)
