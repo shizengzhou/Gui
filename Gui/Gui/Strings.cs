@@ -81,7 +81,7 @@ public static class Strings
     public static string NextTab => Pick("Next Tab", "下一个标签页");
     public static string PreviousTab => Pick("Previous Tab", "上一个标签页");
     public static string LastTab => Pick("Go to Last Tab", "切回上次使用的标签页");
-    public static string ToggleSidebar => Pick("Toggle Sidebar", "显示/隐藏侧栏");
+    public static string ToggleSidebar => Pick("Toggle Sidebar", "显示/隐藏侧边栏");
     public static string IncreaseFontSize => Pick("Increase Font Size", "增大字号");
     public static string DecreaseFontSize => Pick("Decrease Font Size", "减小字号");
     public static string ResetFontSize => Pick("Reset Font Size", "恢复默认字号");
