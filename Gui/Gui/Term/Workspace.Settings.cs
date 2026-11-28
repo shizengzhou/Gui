@@ -6,7 +6,6 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
-using Microsoft.Graphics.Canvas.Text;
 using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -15,14 +14,12 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.System;
-using Windows.UI.Text;
 
 namespace Gui.Term;
 
 public sealed partial class Workspace
 {
-    // The page's text roles are the WinUI TextBlock styles. Stock controls take the body
-    // size directly, and the small glyphs keep their own size.
+    // The page's text roles are the WinUI TextBlock styles; glyphs keep their own sizes.
     private const double BodySize = 14;
     private const double NoteSize = 12;
     private const string TitleStyle = "TitleTextBlockStyle";
@@ -1424,7 +1421,6 @@ public sealed partial class Workspace
             PlaceholderText = Strings.SettingsKeysSearch,
             Height = 32,
             MinHeight = 32,
-            FontSize = BodySize,
             BorderBrush = PanelStrokeBrush(),
             Background = ClearBrush(),
             CornerRadius = new CornerRadius(Theme.RadiusField),
@@ -2040,7 +2036,6 @@ public sealed partial class Workspace
             Content = RepositoryUrl,
             NavigateUri = new Uri(RepositoryUrl),
             FontFamily = new FontFamily("Cascadia Mono"),
-            FontSize = BodySize,
             Foreground = AccentBrush(),
             Padding = new Thickness(0),
             MinWidth = 0,
@@ -2609,8 +2604,6 @@ public sealed partial class Workspace
         var box = new ComboBox
         {
             Width = width,
-            MinHeight = 32,
-            FontSize = BodySize,
             BorderBrush = PanelStrokeBrush(),
             CornerRadius = new CornerRadius(Theme.RadiusField),
             VerticalAlignment = VerticalAlignment.Center,
@@ -2630,8 +2623,6 @@ public sealed partial class Workspace
         var box = new ComboBox
         {
             Width = width,
-            MinHeight = 32,
-            FontSize = BodySize,
             BorderBrush = PanelStrokeBrush(),
             CornerRadius = new CornerRadius(Theme.RadiusField),
             IsEditable = true,
@@ -2720,7 +2711,6 @@ public sealed partial class Workspace
             CornerRadius = new CornerRadius(Theme.RadiusField),
             VerticalAlignment = VerticalAlignment.Center,
         };
-        //CenterSettingsValue(box);
         box.ValueChanged += (_, args) =>
         {
             // A cleared or half-typed field evaluates to NaN; keep the last good size.
@@ -2965,7 +2955,7 @@ public sealed partial class Workspace
     /// <summary>Width shared by every shortcut field, so the column lines up row to row.</summary>
     private const double KeybindCapWidth = 142;
 
-    /// <summary>Width of the narrow "+" field that adds another chord to an action.</summary>
+    /// <summary>Width of the add-chord button that follows an action's caps.</summary>
     private const double KeybindAddWidth = 30;
 
     /// <summary>
@@ -2973,7 +2963,7 @@ public sealed partial class Workspace
     /// Button so it can take focus and be activated from the keyboard; its Fluent brushes
     /// are overridden so the normal state still looks like the original cap.
     /// </summary>
-    private Button SettingsKbd(string text, double width = KeybindCapWidth) =>
+    private Button SettingsKbd(string text) =>
         KbdButton(new TextBlock
         {
             Text = text,
@@ -2981,7 +2971,7 @@ public sealed partial class Workspace
             Foreground = TextStrongBrush(),
             TextAlignment = TextAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Stretch,
-        }, text, width);
+        }, text, KeybindCapWidth);
 
     /// <summary>A key-cap button whose content is a glyph instead of a chord.</summary>
     private Button SettingsKbdIcon(char glyph, string name, double width)
