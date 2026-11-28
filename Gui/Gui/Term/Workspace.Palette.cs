@@ -237,8 +237,9 @@ public sealed partial class Workspace
             _sidebar.Clip = SidebarClip(_sidebarAnimFrom);
             if (_sidebarSplitter is not null) _sidebarSplitter.Visibility = Visibility.Collapsed;
             // The header's expand button fades with the slide instead of popping in after the
-            // rail lands, so the icon row never jumps when the animation ends.
-            if (_headerSideTools is not null)
+            // rail lands, so the icon row never jumps when the animation ends. It is left out
+            // entirely while the pane header is hidden: it would sit on the terminal.
+            if (_headerSideTools is not null && !PaneHeaderHidden)
             {
                 _headerSideTools.Visibility = Visibility.Visible;
                 _headerSideTools.Opacity = _sidebarCollapseFraction;
@@ -314,17 +315,13 @@ public sealed partial class Workspace
         }
         if (_sidebarSplitter is not null)
             _sidebarSplitter.Visibility = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
-        if (_headerSideTools is not null)
-        {
-            _headerSideTools.Visibility = _sidebarCollapsed ? Visibility.Visible : Visibility.Collapsed;
-            _headerSideTools.Opacity = 1.0;
-        }
 
         if (_contentCard is not null) _contentCard.Margin = ContentCardMargin();
 
         // Opening a right-hand rail takes the pane's top-right corner away from the captions,
-        // so the close button returns to a square corner (and back again when it collapses).
-        UpdateCloseCorner();
+        // so the close button returns to a square corner (and back again when it collapses);
+        // the same pass decides whether the collapsed rail shows its expand button.
+        UpdateCaptionCorner();
 
         // The rail's buttons moved into (or out of) the strip, so the corner panes have to
         // give them room or take it back.

@@ -2120,6 +2120,8 @@ public sealed partial class Workspace
         // like the tab rail and density it is a layout setting every window shares.
         foreach (Tab tab in _tabs)
             ForEachPane(tab, pane => pane.SetPaneHeader(value));
+        // With the band gone the caption buttons need the plate behind them.
+        UpdateCaptionCorner();
         if (!_applyingConfig) App.ReloadOtherWindows(this);
     }
 

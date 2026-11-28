@@ -216,7 +216,13 @@ The window has no system title bar: `Workspace.Attach` calls
 top layout. The side placements have no title bar at all: the island starts at the window's own
 6 DIP inset and the header element shrinks to a 32 DIP strip at y=7 that carries only the caption
 buttons, so they sit in the pane header's band and share the centre line with the pane's action
-buttons.
+buttons. With `pane-header = hidden` that band is gone wherever the island runs under the
+buttons — a left-hand rail, and a right-hand one once it is collapsed — so
+`Workspace.UpdateCaptionCorner` fills a plate in the terminal's surface colour behind them
+(rounded to the island's corner, square in compact mode, with the close button's rounding moved
+to the plate). An open right-hand rail keeps the buttons on its own top row instead, and a
+collapsed rail drops its expand button entirely — it would have no band to sit in — leaving
+`Ctrl+Shift+B` and the palette row as the way back.
 
 The caption is Win32's, and (except for the three window buttons) it is not a region or a XAML
 handler either. `Term/DragBar.cs` registers a window class and creates a layered child window per

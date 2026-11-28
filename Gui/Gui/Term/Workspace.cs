@@ -384,6 +384,12 @@ public sealed partial class Workspace
     private ChromeButton[] _headerCaptionButtons = Array.Empty<ChromeButton>();
     private ChromeButton[] _settingsCaptionButtons = Array.Empty<ChromeButton>();
 
+    // "pane-header = hidden" takes away the band the caption buttons sat in, so a side layout
+    // paints this plate behind them. It stays empty while the pane header is there and supplies
+    // the surface itself.
+    private Border? _captionPlate;
+    private Brush? _captionPlateBrush;
+
     private Tab? _dragTab;
     private bool _dragArmed;
     private bool _dragMoving;
@@ -695,6 +701,11 @@ public sealed partial class Workspace
                 pane.ApplyPaneHeader();
             });
 
+        // "pane-header" decides whether the caption buttons still have a band behind them:
+        // with it gone the plate comes in. The chrome rebuild below would also bring this up,
+        // but a reload that leaves the rail where it is does not rebuild.
+        UpdateCaptionCorner();
+
         // The chrome is rebuilt here, so a failure must not take the app down with it:
         // ApplyTabPlacement logs its failing phase itself and puts the previous chrome back.
         SetSidebarWidth(SidebarWidthFromConfig());
@@ -792,7 +803,7 @@ public sealed partial class Workspace
             _headerSideTools.Margin = HeaderSideToolsMargin();
 
         // The close button's corner tracks the island, which compact mode squares off.
-        UpdateCloseCorner();
+        UpdateCaptionCorner();
 
         foreach (Tab tab in _tabs)
         {
@@ -1096,6 +1107,14 @@ public sealed partial class Workspace
     private Brush ChromeChipHoverBrush() => ThemedBrush(Theme.ChromeChipHover);
     private Brush ChromeStrokeBrush() => ThemedBrush(Theme.ChromeStroke);
     private Brush ChromeHeaderFillBrush() => ThemedBrush(Theme.ChromeHeaderFill);
+
+    /// <summary>
+    /// The caption plate's fill: the terminal surface, so the corner the buttons sit on reads
+    /// as part of the pane instead of a slab of chrome. Kept in one brush because it is applied
+    /// again on every collapse and reload.
+    /// </summary>
+    private Brush CaptionPlateBrush() =>
+        _captionPlateBrush ??= ThemedBrush(Theme.TermSurfaceBg);
     private Brush CloseHoverBrush() => ThemedBrush(Theme.CloseHover);
 
     // ---------------- chrome ----------------
@@ -1204,17 +1223,47 @@ public sealed partial class Workspace
         buttons[2].SetAccessibleName(Strings.CloseWindow);
     }
 
-    private void UpdateCloseCorner()
+    /// <summary>
+    /// The caption buttons' corner chrome. Their rounded corner follows the island's (12 in the
+    /// cozy layouts, square in compact mode). With "pane-header = hidden" nothing is left behind
+    /// them when the island runs under them, so the plate fills in with the terminal surface and
+    /// the buttons stay readable instead of sitting on the terminal's text.
+    /// </summary>
+    private void UpdateCaptionCorner()
     {
-        if (_closeCaption is null) return;
-
-        // The button's corner follows the island's: 12 in the cozy layouts, and square in
-        // compact mode, where the pane runs to the window edge and nothing rounds it.
+        // The island's top-right corner belongs to a pane whenever the rail is on the left, and
+        // with a right-hand rail only once it is collapsed (an open one takes the corner).
         bool onPaneCorner = !CompactDensity
             && _placement != TabPlacement.Top
             && !(_placement == TabPlacement.Right && !_sidebarCollapsed);
 
-        _closeCaption.CornerRadius = onPaneCorner
+        // The same corner, but with no pane header band behind the buttons.
+        bool onBarePane = _placement != TabPlacement.Top
+            && (_placement == TabPlacement.Left || _sidebarCollapsed)
+            && PaneHeaderHidden;
+
+        if (_captionPlate is not null)
+        {
+            _captionPlate.Background = onBarePane ? CaptionPlateBrush() : null;
+            // The plate takes over the rounded corner; compact mode squares it like the pane.
+            _captionPlate.CornerRadius = onBarePane && !CompactDensity
+                ? new CornerRadius(0, 12, 0, 0)
+                : new CornerRadius(0);
+        }
+
+        // A collapsed rail brings back its expand button, which floats over the top of the
+        // pane. With the pane header hidden there is no band for it there, so it stays off the
+        // terminal; the keybind and the palette still bring the rail back.
+        if (_headerSideTools is not null)
+        {
+            bool showToggle = _placement != TabPlacement.Top &&
+                _sidebarCollapsed && !PaneHeaderHidden;
+            _headerSideTools.Visibility = showToggle ? Visibility.Visible : Visibility.Collapsed;
+            if (showToggle) _headerSideTools.Opacity = _sidebarCollapseFraction;
+        }
+
+        if (_closeCaption is null) return;
+        _closeCaption.CornerRadius = onPaneCorner && !onBarePane
             ? new CornerRadius(0, 12, 0, 0)
             : new CornerRadius(0);
     }
@@ -1817,7 +1866,6 @@ public sealed partial class Workspace
         close.SetColors(Theme.ChromeIconBody, () => Colors.White, hoverFill: Theme.CloseHover);
         _maximizeIcon = maximize.Content as FontIcon;
         _closeCaption = close;
-        UpdateCloseCorner();
 
         // Win32 now owns the clicks (the buttons are non-client regions), so these handlers are
         // the keyboard and automation path: Tab reaches a ChromeButton and Enter presses it.
@@ -1839,8 +1887,26 @@ public sealed partial class Workspace
         captions.Children.Add(maximize);
         captions.Children.Add(close);
 
-        Grid.SetColumn(captions, 2);
-        _headerInner.Children.Add(captions);
+        if (_placement == TabPlacement.Top)
+        {
+            Grid.SetColumn(captions, 2);
+            _headerInner.Children.Add(captions);
+        }
+        else
+        {
+            // The side layouts float these buttons over the island, so with no pane header band
+            // behind them they need a plate of their own. It stays empty (no fill) while the
+            // pane header is shown and supplies that band.
+            _captionPlate = new Border
+            {
+                BorderThickness = new Thickness(0),
+                Child = captions,
+            };
+            Grid.SetColumn(_captionPlate, 2);
+            _headerInner.Children.Add(_captionPlate);
+        }
+
+        UpdateCaptionCorner();
     }
 
     /// <summary>
@@ -2137,6 +2203,9 @@ public sealed partial class Workspace
     /// only by 1 DIP dividers.
     /// </summary>
     private bool CompactDensity => _config.Compact;
+
+    /// <summary>"pane-header = hidden": no band is drawn above the grid.</summary>
+    private bool PaneHeaderHidden => _config.PaneHeader == "hidden";
 
     /// <summary>Gap between two split cells; compact mode makes them share an edge.</summary>
     private double SurfaceGap => CompactDensity ? 0.0 : 6.0;
