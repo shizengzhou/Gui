@@ -1942,24 +1942,25 @@ public sealed partial class Workspace
         view.Items.Add(themePicker);
         view.Items.Add(new MenuFlyoutSeparator());
 
+        // The submenu carries the setting's own name, so the three choices only need the side.
         var layout = new MenuFlyoutSubItem { Text = Strings.ViewLayout };
         var tabsTop = new ToggleMenuFlyoutItem
         {
-            Text = Strings.TabBarTop,
+            Text = Strings.SettingsTabTop,
             IsChecked = _placement == TabPlacement.Top,
         };
         tabsTop.Click += (_, _) => SetTabPlacement("top");
         layout.Items.Add(tabsTop);
         var tabsLeft = new ToggleMenuFlyoutItem
         {
-            Text = Strings.TabBarLeft,
+            Text = Strings.SettingsTabLeft,
             IsChecked = _placement == TabPlacement.Left,
         };
         tabsLeft.Click += (_, _) => SetTabPlacement("left");
         layout.Items.Add(tabsLeft);
         var tabsRight = new ToggleMenuFlyoutItem
         {
-            Text = Strings.TabBarRight,
+            Text = Strings.SettingsTabRight,
             IsChecked = _placement == TabPlacement.Right,
         };
         tabsRight.Click += (_, _) => SetTabPlacement("right");

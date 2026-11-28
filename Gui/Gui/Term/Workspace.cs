@@ -1794,7 +1794,7 @@ public sealed partial class Workspace
             // The hamburger holds the window's main menu (File, command palette, settings,
             // exit). A button raises Click on release, which is what a flyout needs: one shown
             // while the button is still down is dismissed by the same press.
-            ChromeButton mainMenu = ToolButton('\uE712', Theme.ChromeIconFaint, Theme.ChromeChipHover);
+            ChromeButton mainMenu = ToolButton('\uE700', Theme.ChromeIconFaint, Theme.ChromeChipHover);
             mainMenu.Width = 28;
             mainMenu.SetAccessibleName(Strings.MainMenu);
             mainMenu.Click += (_, _) => ShowMainMenu(mainMenu);
@@ -1981,14 +1981,14 @@ public sealed partial class Workspace
 
         // The hamburger opens the main menu here too; the rail's own new-tab button stays
         // next to it, so the menu only carries the shared items while the row has room.
-        ChromeButton mainMenu = ToolButton('\uE712', Theme.ChromeIconFaint, Theme.ChipHover);
+        ChromeButton mainMenu = ToolButton('\uE700', Theme.ChromeIconFaint, Theme.ChipHover);
         mainMenu.SetAccessibleName(Strings.MainMenu);
         mainMenu.Click += (_, _) => ShowMainMenu(mainMenu);
         tools.Children.Add(mainMenu);
 
         // When the rail's top row cannot hold the buttons, the new-tab action folds into the
         // overflow menu, where File > New tab still reaches it.
-        ChromeButton menu = ToolButton('\uE712', Theme.ChromeIconFaint, Theme.ChipHover);
+        ChromeButton menu = ToolButton('\uE700', Theme.ChromeIconFaint, Theme.ChipHover);
         menu.SetAccessibleName(Strings.MainMenu);
         menu.Click += (_, _) => ShowMainMenu(menu);
         tools.Children.Add(menu);
