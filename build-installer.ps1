@@ -153,10 +153,25 @@ if (-not $iscc) {
 Write-Detail "dotnet        $($dotnetVersion.Trim())"
 Write-Detail "iscc          $iscc"
 
-# A running Gui.exe holds its own binaries open and makes the publish copy fail.
-$running = Get-Process -Name "Gui" -ErrorAction SilentlyContinue
+# Only a Gui started from the repo's own bin tree holds the binaries that publish is
+# about to overwrite. An installed instance locks its files under {app} instead; the
+# generated setup replaces those when it is actually run, so it must not block packaging.
+$buildRoot = [IO.Path]::GetFullPath((Join-Path $repo "Gui/Gui/bin")) +
+    [IO.Path]::DirectorySeparatorChar
+$running = @(
+    Get-Process -Name "Gui" -ErrorAction SilentlyContinue |
+        Where-Object {
+            try {
+                $path = $_.Path
+                $path -and $path.StartsWith($buildRoot, [StringComparison]::OrdinalIgnoreCase)
+            } catch {
+                # Another user's process does not expose Path; it is not our build output.
+                $false
+            }
+        }
+)
 if ($running) {
-    Fail "Gui.exe is running (pid $($running.Id -join ', ')); close it before packaging"
+    Fail "Gui.exe from the build output is running (pid $($running.Id -join ', ')); close it before packaging"
 }
 
 # ---------------- tests ----------------
