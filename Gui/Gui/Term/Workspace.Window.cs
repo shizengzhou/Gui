@@ -1076,6 +1076,7 @@ public sealed partial class Workspace
             var dialog = new ContentDialog
             {
                 XamlRoot = root,
+                RequestedTheme = Theme.Light ? ElementTheme.Light : ElementTheme.Dark,
                 Title = Strings.CloseWarningTitle,
                 Content = new TextBlock
                 {
@@ -1119,6 +1120,7 @@ public sealed partial class Workspace
             var dialog = new ContentDialog
             {
                 XamlRoot = root,
+                RequestedTheme = Theme.Light ? ElementTheme.Light : ElementTheme.Dark,
                 Title = Strings.CloseTerminalWarningTitle,
                 Content = new TextBlock
                 {

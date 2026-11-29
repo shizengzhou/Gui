@@ -3743,6 +3743,7 @@ public sealed class TerminalPane
         var dialog = new ContentDialog
         {
             XamlRoot = root,
+            RequestedTheme = Theme.Light ? ElementTheme.Light : ElementTheme.Dark,
             Title = Strings.PasteWarningTitle,
             Content = new TextBlock
             {

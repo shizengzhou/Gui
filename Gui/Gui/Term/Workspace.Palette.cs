@@ -2139,6 +2139,7 @@ public sealed partial class Workspace
             var dialog = new ContentDialog
             {
                 XamlRoot = root,
+                RequestedTheme = Theme.Light ? ElementTheme.Light : ElementTheme.Dark,
                 Title = Strings.HelpAbout,
                 Content = body,
                 PrimaryButtonText = Strings.Ok,
@@ -2728,6 +2729,7 @@ public sealed partial class Workspace
         var dialog = new ContentDialog
         {
             XamlRoot = root,
+            RequestedTheme = Theme.Light ? ElementTheme.Light : ElementTheme.Dark,
             Title = title,
             Content = box,
             PrimaryButtonText = Strings.Ok,
