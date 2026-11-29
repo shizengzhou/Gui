@@ -357,9 +357,9 @@ public sealed class Config
 
     // ---- shell integration and notifications ------------------------------
 
-    public string ShellIntegration = "detect";     // none, detect, or a shell name
+    public string ShellIntegration = "none";
     public ShellIntegrationFeatures ShellFeatures = ShellIntegrationFeatures.Default;
-    public string NotifyOnCommandFinish = "unfocused"; // never, unfocused, or always
+    public string NotifyOnCommandFinish = "never"; // never, unfocused, or always
     public bool NotifyOnCommandFinishBell = true;   // notify-on-command-finish-action: bell
     public bool NotifyOnCommandFinishToast = true;  // notify-on-command-finish-action: notify
     public TimeSpan NotifyOnCommandFinishAfter = TimeSpan.FromSeconds(5);
@@ -2107,8 +2107,10 @@ public sealed class Config
     }
 
     /// <summary>
-    /// "shell-integration": none, detect, or a shell name. This build injects into
-    /// PowerShell and bash; the other Unix shell names are accepted but cannot be honored.
+    /// "shell-integration": none, detect, or a shell name. An absent key (and any value this
+    /// build cannot resolve) keeps the default, which is "none": a bare shell prints its own
+    /// startup banner. This build injects into PowerShell and bash; the other Unix shell
+    /// names are accepted but cannot be honored.
     /// </summary>
     private string NormalizeShellIntegration(string? value)
     {
@@ -2116,13 +2118,13 @@ public sealed class Config
         switch (text)
         {
             case "":
+            case "none":
+            case "false":
+                return "none";
             case "detect":
             case "auto":
             case "true":
                 return "detect";
-            case "none":
-            case "false":
-                return "none";
             case "pwsh":
             case "powershell":
                 return "powershell";
@@ -2136,7 +2138,7 @@ public sealed class Config
                     text + " integration is not available on Windows"));
                 return text;
             default:
-                return "detect";
+                return "none";
         }
     }
 
@@ -2205,13 +2207,13 @@ public sealed class Config
         return features;
     }
 
-    /// <summary>"notify-on-command-finish": unfocused (default), always, or never.</summary>
+    /// <summary>"notify-on-command-finish": never (default), unfocused, or always.</summary>
     private static string NormalizeNotifyMode(string? value) =>
         value?.Trim().ToLowerInvariant() switch
         {
             "always" => "always",
-            "never" => "never",
-            _ => "unfocused",
+            "unfocused" => "unfocused",
+            _ => "never",
         };
 
     /// <summary>

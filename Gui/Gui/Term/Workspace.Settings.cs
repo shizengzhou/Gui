@@ -812,13 +812,13 @@ public sealed partial class Workspace
             "false" => 2,
             _ => 0,
         };
-        FrameworkElement confirmClose = SettingsSegmented(
+        FrameworkElement confirmClose = SettingsSelect(
             new[]
             {
                 Strings.SettingsConfirmCloseRunning, Strings.SettingsConfirmCloseAlways,
                 Strings.SettingsConfirmCloseNever,
             },
-            confirmCloseIndex, ApplyConfirmCloseSurfaceChoice);
+            confirmCloseIndex, 130, ApplyConfirmCloseSurfaceChoice);
 
         page.Children.Add(SettingsGroup(Strings.SettingsWindow, SettingsCard(
             SettingsRow(Strings.SettingsWindowSaveState, null,
@@ -845,7 +845,7 @@ public sealed partial class Workspace
         bool languageConfigured = _config.Values.ContainsKey("language");
         int languageIndex = !languageConfigured ? 2 : _config.Language == Language.Chinese ? 1 : 0;
         ComboBox language = SettingsSelect(
-            new[] { "English", "简体中文", Strings.FollowSystem }, languageIndex, 150,
+            new[] { "English", "简体中文", Strings.FollowSystem }, languageIndex, 130,
             index => ApplyLanguageChoice(languages[Math.Clamp(index, 0, 2)].Value));
 
         int windowThemeIndex = _config.WindowThemeMode switch
@@ -854,8 +854,8 @@ public sealed partial class Workspace
             "dark" => 2,
             _ => 0,
         };
-        FrameworkElement windowTheme = SettingsSegmented(
-            new[] { Strings.FollowSystem, Strings.Light, Strings.Dark }, windowThemeIndex,
+        FrameworkElement windowTheme = SettingsSelect(
+            new[] { Strings.FollowSystem, Strings.Light, Strings.Dark }, windowThemeIndex, 110,
             index => ApplyWindowThemeChoice(index switch
             {
                 1 => "light",
@@ -869,18 +869,18 @@ public sealed partial class Workspace
             TabPlacement.Right => 2,
             _ => 0,
         };
-        FrameworkElement placement = SettingsSegmented(
+        FrameworkElement placement = SettingsSelect(
             new[] { Strings.SettingsTabTop, Strings.SettingsTabLeft, Strings.SettingsTabRight },
-            placementIndex, index => DeferSettingsChange(() => SetTabPlacement(index switch
+            placementIndex, 110, index => DeferSettingsChange(() => SetTabPlacement(index switch
             {
                 1 => "left",
                 2 => "right",
                 _ => "top",
             })));
 
-        FrameworkElement paneHeader = SettingsSegmented(
+        FrameworkElement paneHeader = SettingsSelect(
             new[] { Strings.SettingsPaneHeaderShow, Strings.SettingsPaneHeaderHidden },
-            _config.PaneHeader == "hidden" ? 1 : 0,
+            _config.PaneHeader == "hidden" ? 1 : 0, 110,
             index => ApplyPaneHeaderChoice(index == 1 ? "hidden" : "show"));
 
         page.Children.Add(SettingsGroup(null, SettingsCard(
@@ -931,7 +931,7 @@ public sealed partial class Workspace
         int positionIndex = Array.IndexOf(positionValues, _config.BackgroundImagePosition);
         if (positionIndex < 0) positionIndex = 4;
         ComboBox imagePosition = SettingsSelect(
-            positionLabels, positionIndex, 150,
+            positionLabels, positionIndex, 130,
             index => ApplyBackgroundImagePositionChoice(positionValues[index]));
 
         string[] fitValues = { "contain", "cover", "stretch", "none" };
@@ -943,7 +943,7 @@ public sealed partial class Workspace
         int fitIndex = Array.IndexOf(fitValues, _config.BackgroundImageFit);
         if (fitIndex < 0) fitIndex = 0;
         ComboBox imageFit = SettingsSelect(
-            fitLabels, fitIndex, 150,
+            fitLabels, fitIndex, 130,
             index => ApplyBackgroundImageFitChoice(fitValues[index]));
 
         FrameworkElement imageOpacityRow = SettingsPercentSlider(
@@ -1100,36 +1100,30 @@ public sealed partial class Workspace
         // in memory, so both would fill a field the user never set.
         Config stored = Config.Load();
 
-        // A missing key is written straight away as "no-cursor", not just shown in the field:
-        // the prompt then keeps the configured cursor shape instead of switching to a bar
-        // while the shell integration is active, and the page shows what is really in the file.
-        string storedShellFeatures = StoredValue(stored, "shell-integration-features");
-        if (storedShellFeatures.Length == 0)
-        {
-            storedShellFeatures = "no-cursor";
-            Config.SaveValue("shell-integration-features", storedShellFeatures);
-            _config.ShellFeatures = Config.ParseShellFeatures(storedShellFeatures);
-        }
-
         page.Children.Add(SettingsGroup(Strings.SettingsStartup, SettingsCard(
             SettingsRow(Strings.SettingsCommand, null,
-                SettingsText(StoredValue(stored, "command"), Strings.SettingsCommandAuto, 260, value =>
+                SettingsText(StoredValue(stored, "command"), Strings.SettingsCommandAuto, 180, value =>
                 {
                     _config.Command = value;
                     Config.SaveValue("command", value);
                 })),
             SettingsRow(Strings.SettingsWorkingDirectory, null,
-                SettingsText(StoredValue(stored, "working-directory"), "%USERPROFILE%", 260, value =>
+                SettingsText(StoredValue(stored, "working-directory"), "%USERPROFILE%", 180, value =>
                 {
                     _config.WorkingDirectory = value;
                     Config.SaveValue("working-directory", value);
                 })),
+            SettingsRow(Strings.SettingsShellIntegration, null,
+                SettingsText(
+                    StoredValue(stored, "shell-integration") is { Length: > 0 } mode ? mode : "none",
+                    "none", 180, ApplyShellIntegrationValue)),
             SettingsRow(Strings.SettingsShellFeatures, null,
-                SettingsText(storedShellFeatures, "no-cursor", 260, ApplyShellFeatureList)),
+                SettingsText(StoredValue(stored, "shell-integration-features"), "cursor,title", 180,
+                    ApplyShellFeatureList)),
             SettingsRow(Strings.SettingsNewTabPosition, null,
-                SettingsSegmented(
+                SettingsSelect(
                     new[] { Strings.SettingsNewTabPositionCurrent, Strings.SettingsNewTabPositionEnd },
-                    _config.NewTabPosition == "end" ? 1 : 0,
+                    _config.NewTabPosition == "end" ? 1 : 0, 110,
                     index => ApplyNewTabPositionChoice(index == 1 ? "end" : "current"))),
             SettingsRow(Strings.SettingsTabInheritWorkingDirectory, null,
                 SettingsSwitch(_config.TabInheritWorkingDirectory, ApplyTabInheritWorkingDirectoryChoice)),
@@ -1149,7 +1143,7 @@ public sealed partial class Workspace
                 SettingsNumber(_config.FontSize, Config.MinFontSizePoints, Config.MaxFontSizePoints,
                     ApplyFontSizeChoice)),
             SettingsRow(Strings.SettingsFontFeatures, null,
-                SettingsText(StoredValue(stored, "font-feature"), "ss01, -calt", 260,
+                SettingsText(StoredValue(stored, "font-feature"), "ss01, -calt", 180,
                     ApplyFontFeatureList)))));
 
         int cursorIndex = _config.CursorStyle switch
@@ -1159,13 +1153,13 @@ public sealed partial class Workspace
             "underline" => 3,
             _ => 0,
         };
-        FrameworkElement cursorShape = SettingsSegmented(
+        FrameworkElement cursorShape = SettingsSelect(
             new[]
             {
                 Strings.SettingsCursorBlock, Strings.SettingsCursorBlockHollow,
                 Strings.SettingsCursorBar, Strings.SettingsCursorUnderline,
             },
-            cursorIndex, index => ApplyCursorStyle(index switch
+            cursorIndex, 130, index => ApplyCursorStyle(index switch
             {
                 1 => "block_hollow",
                 2 => "bar",
@@ -1197,13 +1191,13 @@ public sealed partial class Workspace
             SettingsRow(Strings.SettingsCopyOnSelect, null,
                 SettingsSwitch(_config.CopyOnSelect, ApplyCopyOnSelectChoice)),
             SettingsRow(Strings.SettingsRightClickAction, null,
-                SettingsSelect(rightClickActions, rightClickIndex, 180, ApplyRightClickActionChoice)))));
+                SettingsSelect(rightClickActions, rightClickIndex, 150, ApplyRightClickActionChoice)))));
 
         page.Children.Add(SettingsGroup(Strings.SettingsScrolling, SettingsCard(
             SettingsRow(Strings.SettingsScrollbar, null,
-                SettingsSegmented(
+                SettingsSelect(
                     new[] { Strings.SettingsScrollbarSystem, Strings.SettingsScrollbarNever },
-                    _config.Scrollbar == "never" ? 1 : 0,
+                    _config.Scrollbar == "never" ? 1 : 0, 110,
                     index => ApplyScrollbarChoice(index == 1 ? "never" : "system"))))));
 
         // "custom-shader" is repeatable, so the chain is one row per shader plus an add row;
@@ -1245,9 +1239,9 @@ public sealed partial class Workspace
             "never" => 0,
             _ => 1,
         };
-        FrameworkElement when = SettingsSegmented(
+        FrameworkElement when = SettingsSelect(
             new[] { Strings.SettingsNotifyNever, Strings.SettingsNotifyUnfocused, Strings.SettingsNotifyAlways },
-            mode, index => ApplyNotifyMode(index switch
+            mode, 130, index => ApplyNotifyMode(index switch
             {
                 2 => "always",
                 0 => "never",
@@ -2481,6 +2475,16 @@ public sealed partial class Workspace
         RefreshPaneFonts();
     }
 
+    private void ApplyShellIntegrationValue(string value)
+    {
+        // Existing panes already started their shell, so this only reaches new tabs. An empty
+        // field means the default (none), and the value is matched like the config parser
+        // does: lower-case, with anything this build cannot honor behaving like "none".
+        string mode = value.Trim().ToLowerInvariant();
+        _config.ShellIntegration = mode.Length == 0 ? "none" : mode;
+        Config.SaveValue("shell-integration", value.Trim());
+    }
+
     private void ApplyShellFeatureList(string value)
     {
         // Existing panes already started their shell, so this only reaches new tabs.
@@ -2709,68 +2713,6 @@ public sealed partial class Workspace
         }
 
         return grid;
-    }
-
-    private FrameworkElement SettingsSegmented(string[] options, int selected, Action<int> changed)
-    {
-        var host = new Border
-        {
-            CornerRadius = new CornerRadius(Theme.RadiusField),
-            Background = ChipHoverBrush(),
-            Padding = new Thickness(2),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
-        host.Child = row;
-
-        var buttons = new List<(Border Button, TextBlock Text)>();
-
-        void Apply(int active)
-        {
-            for (int i = 0; i < buttons.Count; i++)
-            {
-                bool on = i == active;
-                (Border button, TextBlock text) = buttons[i];
-                button.Background = on ? TermBgBrush() : ClearBrush();
-                button.BorderBrush = on ? PanelStrokeBrush() : ClearBrush();
-                button.BorderThickness = new Thickness(on ? 1 : 0);
-                text.Foreground = on ? TextStrongBrush() : TextBodyBrush();
-                text.FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal;
-            }
-        }
-
-        for (int i = 0; i < options.Length; i++)
-        {
-            int index = i;
-            var text = new TextBlock
-            {
-                Text = options[i],
-                Style = TextStyle(BodyStyle),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            var button = new Border
-            {
-                // With the host's 2 DIP padding this is the page's 32 DIP control height.
-                Height = 28,
-                Padding = new Thickness(10, 0, 10, 0),
-                CornerRadius = new CornerRadius(Theme.RadiusControl),
-                Background = ClearBrush(),
-                Child = text,
-            };
-            button.PointerPressed += (_, args) =>
-            {
-                args.Handled = true;
-                if (!IsPrimaryPress(args, button)) return;
-                Apply(index);
-                changed(index);
-            };
-            row.Children.Add(button);
-            buttons.Add((button, text));
-        }
-
-        Apply(selected);
-        return host;
     }
 
     private static T? FirstDescendant<T>(DependencyObject root) where T : DependencyObject

@@ -1,6 +1,6 @@
 ﻿---
 title: Shell 集成
-description: Gui 的一些功能需要 shell 配合。Gui 会自动为 PowerShell 和 bash 注入集成脚本。
+description: Gui 的一些功能需要 shell 配合。把 shell-integration 设为 detect 后，Gui 会为 PowerShell 和 bash 注入集成脚本。
 ---
 
 ## 功能
@@ -15,22 +15,22 @@ description: Gui 的一些功能需要 shell 配合。Gui 会自动为 PowerShel
 
 ## 注入 shell 集成
 
-Gui 会自动为 PowerShell（`powershell` 与 `pwsh`）和 bash 注入集成脚本。它用简单的字符串匹配，按即将运行的可执行文件名识别 shell。
+`shell-integration` 默认是 `none`，不会做任何注入。把它设为 `detect`，Gui 就会按即将运行的可执行文件名（简单的字符串匹配）自动为 PowerShell（`powershell` 与 `pwsh`）和 bash 注入集成脚本：
+
+~~~ini
+shell-integration = detect
+~~~
 
 - PowerShell 通过 `-NoExit -EncodedCommand` 内联接收脚本，既不用安装文件，也不用改 profile。
 - bash 读取一个生成在 `%TEMP%\gui` 下的 `--rcfile`。登录 shell（`bash -l`）会忽略 `--rcfile`，WSL 启动器打不开 Windows 路径，这两种情况都不做注入。
 
-如果用的是受支持的 shell，但可执行文件名不同，可以用 `shell-integration` 配置强制指定：
+如果用的是受支持的 shell，但可执行文件名不同，可以用 `shell-integration` 配置直接指定：
 
 ~~~ini
 shell-integration = bash
 ~~~
 
-如果想关闭自动注入：
-
-~~~ini
-shell-integration = none
-~~~
+设置页的「Shell 集成」字段直接显示这个值：没有写入配置时显示默认的 `none`，可以在这里填写 `detect` 或具体的 shell 名。
 
 `zsh`、`fish`、`elvish`、`nushell` 这些名字可以写，但 Gui 在 Windows 上没有对应的集成脚本：shell 会不带集成启动，并在日志里留一条提示。
 

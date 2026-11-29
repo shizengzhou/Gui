@@ -19,7 +19,7 @@ Where the tab rail sits — top, left or right.
 
 ## `compact`
 
-true (default) runs panes edge to edge with 1 DIP dividers; false floats them as rounded cards.
+true (default) runs panes edge to edge; false floats them as rounded cards.
 
 ## `sidebar-width-left`
 
@@ -46,7 +46,7 @@ language = zh-CN
 ```
 
 An empty value (the default) follows the system language: a Simplified Chinese
-system gets the Chinese strings, any other language gets English.
+system gets the Chinese, any other language gets English.
 
 Unlike Ghostty, the value can be reloaded at runtime; no restart is needed.
 
@@ -982,9 +982,9 @@ configuration: every argument after it becomes the command. For example:
 Controls when command finished notifications are sent. There are
 three options:
 
-* `never` - Never send notifications.
+* `never` - Never send notifications (the default).
 * `unfocused` - Only send notifications if the surface that the command is
-  running in is not focused (the default).
+  running in is not focused.
 * `always` - Always send notifications.
 
 Command finished notifications requires that either shell integration is
@@ -1934,7 +1934,7 @@ Allowable values are:
 
   * `bash`, `elvish`, `fish`, `nushell`, `zsh` - Use this specific shell injection scheme.
 
-The default value is `detect`.
+The default value is `none`.
 
 > **Gui**
 >

@@ -487,7 +487,8 @@ dragged, 120..480), `debug-tap` and `crash-dumps`.
   `search-selected-background`, and navigates with Enter / Shift+Enter. Esc or clicking the
   terminal closes it.
 - The pane header mirrors the shell's directory: cmd.exe is polled through its process
-  environment block, and a bare PowerShell shell is started with a prompt wrapper
+  environment block, and with `shell-integration = detect` a bare PowerShell shell is started
+  with a prompt wrapper
   (`-NoExit -EncodedCommand`) that reports the location over OSC 7 — the only cwd sequence
   libghostty-vt feeds into its pwd data, since it treats ConEmu's OSC 9;9 as a notification and
   PowerShell's `Set-Location` does not touch the process working directory. `ExecutableToken`
@@ -503,7 +504,8 @@ dragged, 120..480), `debug-tap` and `crash-dumps`.
   because CreateProcess cannot take a Linux path). Nothing launches these yet: the command
   palette rows are held back until the launch path has been exercised on a machine with both
   shells installed.
-- `shell-integration` (default `detect`) gates that wrapper; `none` leaves the shell alone and
+- `shell-integration` (default `none`) gates that wrapper; `none` leaves the shell alone and
+  lets a bare PowerShell print its own startup banner, `detect` wraps it, and
   `zsh` / `fish` / `elvish` / `nushell` are recognized with a Notice. PowerShell is wrapped
   inline (`-EncodedCommand`) and only as a bare command. bash reads a generated
   `%TEMP%\gui\bash-integration-<hash>.bash` through `--rcfile`, placed in front of `-i`

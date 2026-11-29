@@ -198,6 +198,7 @@ public static class Strings
     public static string SettingsCommand => Pick("Command", "启动命令");
     public static string SettingsCommandAuto => "pwsh/powershell/cmd";
     public static string SettingsWorkingDirectory => Pick("Working directory", "工作目录");
+    public static string SettingsShellIntegration => Pick("Shell integration", "Shell 集成");
     public static string SettingsShellFeatures => Pick("Shell integration features", "Shell 集成特性");
     public static string SettingsNewTabPosition => Pick("New tab position", "新标签页位置");
     public static string SettingsNewTabPositionCurrent => Pick("After current", "当前之后");

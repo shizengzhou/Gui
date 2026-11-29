@@ -68,7 +68,7 @@
   "en": "A theme name, or light:X,dark:Y for separate appearances; Ghostty themes ship with the app. Only the half window-theme selects is painted."
  },
  "shell-integration": {
-  "zh": "Windows 上只注入 PowerShell 和 bash；其它 shell 会给出提示，但不会被改动。",
-  "en": "On Windows only PowerShell and bash are injected; other shells get a notice and are left alone."
+  "zh": "默认是 none（Ghostty 为 detect），也就是不做自动注入；要注入请显式写成 detect 或具体的 shell 名。Windows 上只注入 PowerShell 和 bash；其它 shell 会给出提示，但不会被改动。",
+  "en": "The default is none (Ghostty's is detect), so nothing is injected unless you write detect or a specific shell name. On Windows only PowerShell and bash are injected; other shells get a notice and are left alone."
  }
 }

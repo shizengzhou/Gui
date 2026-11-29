@@ -274,7 +274,7 @@ public class ConfigSurfaceTests : IDisposable
     public void ShellIntegrationOptionsResolve()
     {
         Config defaults = Config.Load(Write(string.Empty));
-        Assert.Equal("detect", defaults.ShellIntegration);
+        Assert.Equal("none", defaults.ShellIntegration);
         Assert.Equal(ShellIntegrationFeatures.Default, defaults.ShellFeatures);
 
         Config config = Config.Load(Write(
@@ -313,7 +313,7 @@ public class ConfigSurfaceTests : IDisposable
     public void CommandFinishNotificationsResolve()
     {
         Config defaults = Config.Load(Write(string.Empty));
-        Assert.Equal("unfocused", defaults.NotifyOnCommandFinish);
+        Assert.Equal("never", defaults.NotifyOnCommandFinish);
         Assert.True(defaults.NotifyOnCommandFinishBell);
         Assert.True(defaults.NotifyOnCommandFinishToast);
         Assert.Equal(TimeSpan.FromSeconds(5), defaults.NotifyOnCommandFinishAfter);
