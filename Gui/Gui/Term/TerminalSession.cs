@@ -154,8 +154,12 @@ public sealed unsafe class TerminalSession : IDisposable
     /// </summary>
     public Action<int, int>? OnResizeWindow;
 
-    /// <summary>True between the command's output start (C) and its finish (D).</summary>
-    public bool CommandRunning => _marks.CommandRunning;
+    /// <summary>
+    /// True between the command's output start (C) and its finish (D), or while the shell has
+    /// a live child process. Shell integration reports the marks; with the default "none" the
+    /// process tree is the only sign that a program is still running.
+    /// </summary>
+    public bool CommandRunning => _marks.CommandRunning || (_pty?.HasChildProcesses ?? false);
 
     /// <summary>The OSC 7501 report to show, or null when the program reported nothing.</summary>
     public ProgramStatusInfo? ProgramStatus => _programStatus.Current;

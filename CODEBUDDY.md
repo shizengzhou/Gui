@@ -522,7 +522,10 @@ dragged, 120..480), `debug-tap` and `crash-dumps`.
   `cursor:steady`) and `title` (cwd as the title) parts; `sudo`, `ssh-*` and `path` are parsed
   but have no Windows behavior. Command finish feeds `notify-on-command-finish` (bell via
   `bell-features`, notify via the Windows app notification, with a taskbar-flash fallback) and
-  the running state feeds `confirm-close-surface` at window close.
+  the running state feeds `confirm-close-surface` at window close. `TerminalSession.CommandRunning`
+  is the marks or, so the default `shell-integration = none` still prompts, a live child process
+  of the shell (`ConPty.HasChildProcesses`, a Toolhelp32 parent scan, as Windows Terminal and
+  otty decide theirs).
 - 1.4 additions such as `link` (upstream is itself a TODO),
   `scrollback-compression`, `clipboard-write-limit-bytes`,
   and the new `gtk-*` keys are parsed without warnings, but this build has

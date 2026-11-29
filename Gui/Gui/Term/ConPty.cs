@@ -17,6 +17,7 @@ internal sealed class ConPty : IDisposable
     private const uint EXTENDED_STARTUPINFO_PRESENT = 0x00080000;
     private const uint CREATE_UNICODE_ENVIRONMENT = 0x00000400;
     private const int PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE = 0x00020016;
+    private const uint TH32CS_SNAPPROCESS = 0x00000002;
 
     /// <summary>
     /// CreatePseudoConsole flag: the console asks the terminal where its cursor is (DSR) and
@@ -130,6 +131,46 @@ internal sealed class ConPty : IDisposable
     public int ProcessId { get; }
 
     public IntPtr ProcessHandle => _process;
+
+    /// <summary>
+    /// True while a process other than the shell itself still runs under it. Shell integration
+    /// reports a running command over OSC 133; without it (the default "none") the process tree
+    /// is the only signal, which is what Windows Terminal and otty use for their close prompt.
+    /// </summary>
+    public bool HasChildProcesses
+    {
+        get
+        {
+            if (IsDisposed || ProcessId <= 0) return false;
+            if (!GetExitCodeProcess(_process, out uint code) || code != StillActive) return false;
+            return HasLiveChild(ProcessId);
+        }
+    }
+
+    /// <summary>Enumerates every process in the system to find one parented by the shell.</summary>
+    private static bool HasLiveChild(int parentProcessId)
+    {
+        IntPtr snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snapshot == new IntPtr(-1)) return false;
+        try
+        {
+            var entry = new PROCESSENTRY32
+            {
+                dwSize = (uint)Marshal.SizeOf<PROCESSENTRY32>(),
+                szExeFile = string.Empty,
+            };
+            if (!Process32First(snapshot, ref entry)) return false;
+            do
+            {
+                if ((int)entry.th32ParentProcessID == parentProcessId) return true;
+            } while (Process32Next(snapshot, ref entry));
+            return false;
+        }
+        finally
+        {
+            CloseHandle(snapshot);
+        }
+    }
 
     private ConPty(IntPtr pseudoConsole, IntPtr inputWrite, IntPtr outputRead, IntPtr process, int pid)
     {
@@ -510,6 +551,34 @@ internal sealed class ConPty : IDisposable
         public int dwProcessId;
         public int dwThreadId;
     }
+
+    /// <summary>PROCESSENTRY32W, the record CreateToolhelp32Snapshot hands out per process.</summary>
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct PROCESSENTRY32
+    {
+        public uint dwSize;
+        public uint cntUsage;
+        public uint th32ProcessID;
+        public IntPtr th32DefaultHeapID;
+        public uint th32ModuleID;
+        public uint cntThreads;
+        public uint th32ParentProcessID;
+        public int pcPriClassBase;
+        public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string szExeFile;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint processId);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool Process32First(IntPtr snapshot, ref PROCESSENTRY32 entry);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool Process32Next(IntPtr snapshot, ref PROCESSENTRY32 entry);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
