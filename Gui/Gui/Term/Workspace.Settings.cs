@@ -65,6 +65,15 @@ public sealed partial class Workspace
     private readonly List<SettingsNavEntry> _settingsNavEntries = new();
     private readonly List<(string Title, FrameworkElement View)> _settingsPagesList = new();
 
+    // Every page's rows, with the page that owns them, so the search can find and reveal one.
+    private readonly List<(string Page, string Title, string? Description, Grid Row)> _settingsRows = new();
+    private string _settingsBuildingPage = string.Empty;
+    private TextBox? _settingsSearchBox;
+    private ScrollViewer? _settingsSearchView;
+    private StackPanel? _settingsSearchResults;
+    /// <summary>The first hit of the current query; Enter in the field opens it.</summary>
+    private (string Page, Grid Row)? _settingsFirstHit;
+
     /// <summary>
     /// The settings page from the design: a card over the window body with a category rail
     /// on the left and one scrolling page on the right. It is not a tab; opening it covers
@@ -81,6 +90,11 @@ public sealed partial class Workspace
         _settingsLayer = null;
         _settingsNavEntries.Clear();
         _settingsPagesList.Clear();
+        _settingsRows.Clear();
+        _settingsSearchBox = null;
+        _settingsSearchView = null;
+        _settingsSearchResults = null;
+        _settingsFirstHit = null;
 
         _settingsLayer = new Grid
         {
@@ -179,7 +193,7 @@ public sealed partial class Workspace
         };
 
         var columns = new Grid();
-        columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(168) });
+        columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(220) });
         columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         card.Child = columns;
 
@@ -289,6 +303,25 @@ public sealed partial class Workspace
             Margin = new Thickness(10, 4, 0, 10),
         });
 
+        // Search across every page's rows. The matches replace the page until the field is
+        // cleared, and picking one opens its page at that row.
+        _settingsSearchBox = new TextBox
+        {
+            PlaceholderText = Strings.SettingsSearch,
+            Height = 32,
+            Margin = new Thickness(4, 0, 4, 8),
+        };
+        AutomationProperties.SetName(_settingsSearchBox, Strings.SettingsSearch);
+        _settingsSearchBox.TextChanged += (_, _) => UpdateSettingsSearch(_settingsSearchBox.Text);
+        _settingsSearchBox.KeyDown += (_, args) =>
+        {
+            // Enter opens the first hit, so the field works without reaching for the pointer.
+            if (args.Key != VirtualKey.Enter || _settingsFirstHit is not { } hit) return;
+            args.Handled = true;
+            RevealSettingsRow(hit.Page, hit.Row);
+        };
+        panel.Children.Add(_settingsSearchBox);
+
         panel.Children.Add(SettingsNavItem("general", '\uE713', Strings.SettingsNavGeneral));
         panel.Children.Add(SettingsNavItem("appearance", '\uE790', Strings.SettingsNavAppearance));
         panel.Children.Add(SettingsNavItem("terminal", '\uE756', Strings.SettingsNavTerminal));
@@ -371,6 +404,8 @@ public sealed partial class Workspace
             // A mouse press does not move focus on a chrome button, so hand it to the page
             // owner before the page being left collapses under the field that had it.
             _settingsFocus?.Focus(FocusState.Programmatic);
+            // A category always means "show that page", even while a search is up.
+            ClearSettingsSearch();
             SelectSettingsPage(page);
         };
         _chromeButtons.Add(button);
@@ -452,20 +487,38 @@ public sealed partial class Workspace
         _settingsPages = new Grid();
         AddStarRow(_settingsPages);
 
-        AddSettingsPage("general", BuildGeneralSettingsPage());
-        AddSettingsPage("appearance", BuildAppearanceSettingsPage());
-        AddSettingsPage("terminal", BuildTerminalSettingsPage());
-        AddSettingsPage("notifications", BuildNotificationsSettingsPage());
-        AddSettingsPage("keys", BuildKeysSettingsPage());
-        AddSettingsPage("about", BuildAboutSettingsPage());
+        AddSettingsPage("general", BuildGeneralSettingsPage);
+        AddSettingsPage("appearance", BuildAppearanceSettingsPage);
+        AddSettingsPage("terminal", BuildTerminalSettingsPage);
+        AddSettingsPage("notifications", BuildNotificationsSettingsPage);
+        AddSettingsPage("keys", BuildKeysSettingsPage);
+        AddSettingsPage("about", BuildAboutSettingsPage);
+
+        // The search results take the grid's only row while the field has text; the pages keep
+        // their scrollers so clearing the field puts the current one back without a rebuild.
+        _settingsSearchResults = SettingsPageStack();
+        _settingsSearchView = new ScrollViewer
+        {
+            Content = _settingsSearchResults,
+            Visibility = Visibility.Collapsed,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollMode = ScrollMode.Enabled,
+            HorizontalScrollMode = ScrollMode.Disabled,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        };
+        _settingsPages.Children.Add(_settingsSearchView);
 
         Grid.SetRow(_settingsPages, 1);
         main.Children.Add(_settingsPages);
         return main;
     }
 
-    private void AddSettingsPage(string page, FrameworkElement content)
+    private void AddSettingsPage(string page, Func<FrameworkElement> build)
     {
+        // Rows record the page that owns them while it is built, for the settings search.
+        _settingsBuildingPage = page;
+        FrameworkElement content = build();
         // The page title lives at the top of the scrolling content, the way the Windows
         // settings pages carry it: it scrolls away with the page instead of sitting in the
         // window-button band.
@@ -529,6 +582,130 @@ public sealed partial class Workspace
 
         foreach ((string title, FrameworkElement view) in _settingsPagesList)
             view.Visibility = title == page ? Visibility.Visible : Visibility.Collapsed;
+        // Selecting a page means leaving the search view.
+        if (_settingsSearchView is not null)
+            _settingsSearchView.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// Filters every page's rows by title and description and shows the matches in place of
+    /// the current page. An empty field brings the page back.
+    /// </summary>
+    private void UpdateSettingsSearch(string? query)
+    {
+        if (_settingsSearchView is null || _settingsSearchResults is null) return;
+
+        string needle = (query ?? string.Empty).Trim();
+        if (needle.Length == 0)
+        {
+            _settingsFirstHit = null;
+            _settingsSearchView.Visibility = Visibility.Collapsed;
+            SelectSettingsPage(_settingsPage);
+            return;
+        }
+
+        foreach ((string _, FrameworkElement view) in _settingsPagesList)
+            view.Visibility = Visibility.Collapsed;
+        _settingsSearchView.Visibility = Visibility.Visible;
+
+        _settingsSearchResults.Children.Clear();
+        _settingsFirstHit = null;
+        int hits = 0;
+        foreach (SettingsNavEntry entry in _settingsNavEntries)
+        {
+            var rows = new List<FrameworkElement>();
+            foreach ((string page, string title, string? description, Grid row) in _settingsRows)
+            {
+                if (page != entry.Page) continue;
+                if (!title.Contains(needle, StringComparison.OrdinalIgnoreCase) &&
+                    !(description?.Contains(needle, StringComparison.OrdinalIgnoreCase) ?? false))
+                {
+                    continue;
+                }
+                rows.Add(SettingsSearchResultRow(title, description, page, row));
+                _settingsFirstHit ??= (page, row);
+            }
+            if (rows.Count == 0) continue;
+            hits += rows.Count;
+            _settingsSearchResults.Children.Add(
+                SettingsGroup(entry.Label, SettingsCard(rows.ToArray())));
+        }
+
+        if (hits == 0)
+        {
+            _settingsSearchResults.Children.Add(
+                StyledLabel(Strings.SettingsSearchNoMatch, BodyStyle, TextFaintBrush()));
+        }
+    }
+
+    /// <summary>One hit: the row's own title and description, a click opens it.</summary>
+    private FrameworkElement SettingsSearchResultRow(
+        string title, string? description, string page, Grid target)
+    {
+        Grid row = SettingsRowCore(title, description, null);
+        row.Background = ClearBrush();
+        row.PointerEntered += (_, _) => row.Background = ChipHoverBrush();
+        row.PointerExited += (_, _) => row.Background = ClearBrush();
+        row.Tapped += (_, args) =>
+        {
+            args.Handled = true;
+            RevealSettingsRow(page, target);
+        };
+        AutomationProperties.SetName(row, title);
+        return row;
+    }
+
+    /// <summary>Leaves the search, opens the row's page and scrolls the row into view.</summary>
+    private void RevealSettingsRow(string page, Grid row)
+    {
+        ClearSettingsSearch();
+        SelectSettingsPage(page);
+        _settingsFocus?.Focus(FocusState.Programmatic);
+        if (_dispatcher is null) return;
+        _dispatcher.TryEnqueue(() =>
+            Diag.Guard("ws.settings.reveal", () => ScrollAndFlashSettingsRow(page, row)));
+    }
+
+    private void ScrollAndFlashSettingsRow(string page, Grid row)
+    {
+        foreach ((string title, FrameworkElement view) in _settingsPagesList)
+        {
+            if (title != page || view is not ScrollViewer scroller) continue;
+            if (scroller.Content is UIElement content)
+            {
+                try
+                {
+                    double y = row.TransformToVisual(content)
+                        .TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+                    scroller.ChangeView(null, Math.Max(0, y - 24), null, disableAnimation: true);
+                }
+                catch (Exception error)
+                {
+                    // A row whose subtree changed under the search simply stays where it is.
+                    Diag.Debug("ws.settings.reveal", error.Message);
+                }
+            }
+            break;
+        }
+
+        // Flash the row so the eye lands on it after the jump.
+        row.Background = ChipHoverBrush();
+        if (_dispatcher is null) return;
+        var timer = _dispatcher.CreateTimer();
+        timer.Interval = TimeSpan.FromMilliseconds(1400);
+        timer.IsRepeating = false;
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            row.Background = ClearBrush();
+        };
+        timer.Start();
+    }
+
+    /// <summary>Drops the query, if there is one, which puts the current page back.</summary>
+    private void ClearSettingsSearch()
+    {
+        if (_settingsSearchBox is { Text.Length: > 0 } box) box.Text = string.Empty;
     }
 
     /// <summary>
@@ -710,7 +887,7 @@ public sealed partial class Workspace
             SettingsRow(Strings.SettingsLanguage, null, language),
             SettingsRow(Strings.SettingsWindowAppearance, null, windowTheme),
             SettingsRow(Strings.SettingsTabPosition, null, placement),
-            SettingsRow(Strings.SettingsPaneHeader, Strings.SettingsPaneHeaderDescription, paneHeader),
+            SettingsRow(Strings.SettingsPaneHeader, null, paneHeader),
             SettingsRow(Strings.SettingsCompact, Strings.SettingsCompactDescription,
                 SettingsSwitch(_config.Compact, ApplyCompactChoice)))));
 
@@ -2485,6 +2662,14 @@ public sealed partial class Workspace
     }
 
     private Grid SettingsRow(string title, string? description, FrameworkElement? control)
+    {
+        Grid grid = SettingsRowCore(title, description, control);
+        // Recorded against the page being built, so the search can find and reveal this row.
+        _settingsRows.Add((_settingsBuildingPage, title, description, grid));
+        return grid;
+    }
+
+    private Grid SettingsRowCore(string title, string? description, FrameworkElement? control)
     {
         var grid = new Grid
         {

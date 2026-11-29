@@ -134,6 +134,8 @@ public static class Strings
 
     // ---- settings ----
     public static string SettingsTitle => Pick("Settings", "设置");
+    public static string SettingsSearch => Pick("Search settings", "搜索设置");
+    public static string SettingsSearchNoMatch => Pick("No matching settings", "没有匹配的设置");
     public static string SettingsNavGeneral => Pick("General", "通用");
     public static string SettingsNavAppearance => Pick("Appearance", "外观");
     public static string SettingsNavTerminal => Pick("Terminal", "终端");
@@ -164,10 +166,6 @@ public static class Strings
     public static string SettingsPaneHeader => Pick("Pane header", "窗格头部");
     public static string SettingsPaneHeaderShow => Pick("Show", "显示");
     public static string SettingsPaneHeaderHidden => Pick("Hidden", "隐藏");
-
-    public static string SettingsPaneHeaderDescription => Pick(
-        "The shell icon, working directory and pane actions above each terminal.",
-        "每个终端上方的 Shell 图标、工作目录与窗格操作按钮。");
 
     public static string SettingsThemes => Pick("Themes", "主题");
     public static string SettingsSearchThemes => Pick("Search themes", "搜索主题");
