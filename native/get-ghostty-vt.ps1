@@ -27,7 +27,7 @@
     treat an ARM64 payload as unverified until it has been started on Arm hardware.
 
 .PARAMETER Version
-    The libghostty-vt release to install, such as 1.0.1. The default is the version this
+    The libghostty-vt release to install, such as 1.0.2. The default is the version this
     build of Gui is developed and ABI-tested against.
 
 .PARAMETER Platform
@@ -46,7 +46,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [string]$Version = "1.0.1",
+    [string]$Version = "1.0.2",
 
     [string[]]$Platform = @("x64", "ARM64"),
 
