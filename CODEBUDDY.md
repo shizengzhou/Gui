@@ -274,6 +274,13 @@ grab area and show the move cursor — the text block is left-aligned so it meas
 visible glyphs, which makes the area follow the path after a `cd` — while the rest of the band
 and the action buttons keep the arrow. `Border` is sealed and `UIElement.ProtectedCursor` can
 only be set from a subclass, so the band and the actions host are cursor-only `Grid` subclasses.
+With `pane-header = hidden` the band is gone, so three faint dots at the top centre of the
+surface stand in as the grab handle (shown only while the pane is draggable, and dragging them
+starts the same flow as the header). The handle's hit area is the dots themselves — 3 dots of
+3 DIP with 5 DIP between them, a 19x3 DIP strip 3 DIP below the top edge — so the rest of the
+surface keeps its own input. It is only painted while the pointer is in the pane's top hover
+band (Ghostty's reveal rule: the top 20% of the pane, never less than 12 DIP) or while a press
+holds it, and it stays up for the whole drag because hiding it would drop the pointer capture.
 Grabbing the header and dragging hands over the whole tile to `Term/Workspace.Drag.cs`, which
 translates the pointer into the surface host and paints a floating card plus a soft accent
 overlay over the half of the target split the pane will take — the side is whichever offset from
@@ -358,10 +365,11 @@ cancelled composition sets `_imeDiscard` so its raw intermediate string is dropp
 typed. While a composition is open the key handler swallows every key (the IME owns them and
 re-injects what it does not use). When a real TextBox (the find bar,
 the palette) has focus the host passes every message through to XAML. The anchor is repositioned every 250 ms
-onto the focused pane's cursor. It sits above the shell and is exactly one cell wide, so a left
-press on the cursor cell would otherwise be swallowed (no selection could start there).
-`AddHandler(..., handledEventsToo: true)` on the anchor forwards press, move and release to the
-focused pane.
+onto the focused pane's cursor. It is added *behind* the shell: the sink is there for focus and
+text services, not for pointing. A TextBox captures the pointer on a press and its template is at
+least 64x32 DIP whatever Width/Height say, so while it sat on top it swallowed every press on its
+cell — the canvas under it could not start a selection and, with `pane-header = hidden`, the
+three-dot grab handle could not start a pane drag.
 
 ## Configuration and theming
 

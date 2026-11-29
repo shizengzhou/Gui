@@ -91,6 +91,20 @@ public sealed class TerminalPane
     private double _infoInset = -1;
     private Grid? _iconSlot;
     private DragHeader? _headerBar;
+
+    /// <summary>
+    /// Three dots at the top centre of the surface: with "pane-header = hidden" the band is
+    /// gone, so this stands in as the split's grab handle the way Ghostty's does. It is only
+    /// painted while the pointer is in the pane's top hover band (or while it is being
+    /// dragged), so the first rows stay unobstructed.
+    /// </summary>
+    private DragHeader? _grip;
+
+    /// <summary>True while the pointer is inside the band that reveals the grab handle.</summary>
+    private bool _gripRevealed;
+
+    /// <summary>The element that holds the pane drag's pointer capture (band or grip).</summary>
+    private FrameworkElement? _dragBar;
     private bool _dragEnabled;
     private bool _handlePressed;
     private bool _handleDragging;
@@ -887,15 +901,8 @@ public sealed class TerminalPane
         };
         header.PointerExited += headerExited;
         _unsubscribes.Add(() => header.PointerExited -= headerExited);
-        PointerEventHandler headerCaptureLost = (_, _) =>
-        {
-            _handlePressed = false;
-            if (!_handleDragging) return;
-            _handleDragging = false;
-            OnDragHandleCancel?.Invoke(this);
-        };
-        header.PointerCaptureLost += headerCaptureLost;
-        _unsubscribes.Add(() => header.PointerCaptureLost -= headerCaptureLost);
+        header.PointerCaptureLost += OnDragCaptureLost;
+        _unsubscribes.Add(() => header.PointerCaptureLost -= OnDragCaptureLost);
 
         _frameRoot = new Grid();
         _frameRoot.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -907,6 +914,46 @@ public sealed class TerminalPane
         _canvasHost.Children.Add(_canvas);
         Grid.SetRow(_canvasHost, 1);
         _frameRoot.Children.Add(_canvasHost);
+
+        // The hidden header's grab handle: three faint dots over the first rows of the grid.
+        // The handle is exactly the dots and nothing else: 3 dots of 3 DIP with 5 DIP between
+        // them, so only the 19x3 DIP the dots cover starts a drag and the rest of the surface
+        // keeps its own input (selection, links, mouse reporting).
+        var grip = new DragHeader
+        {
+            Width = 19,
+            Height = 3,
+            Margin = new Thickness(0, 3, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Top,
+            Visibility = Visibility.Collapsed,
+            Background = TransparentBrush(),
+        };
+        var gripDots = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 5,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Top,
+            IsHitTestVisible = false,
+        };
+        var gripBrush = new SolidColorBrush(Theme.TextFaint());
+        for (int i = 0; i < 3; i++)
+            gripDots.Children.Add(new Ellipse { Width = 3, Height = 3, Fill = gripBrush });
+        grip.Children.Add(gripDots);
+        Grid.SetRow(grip, 1);
+        _frameRoot.Children.Add(grip);
+        _grip = grip;
+        grip.PointerPressed += OnGripDragPressed;
+        _unsubscribes.Add(() => grip.PointerPressed -= OnGripDragPressed);
+        grip.PointerMoved += OnGripDragMoved;
+        _unsubscribes.Add(() => grip.PointerMoved -= OnGripDragMoved);
+        grip.PointerReleased += OnGripDragReleased;
+        _unsubscribes.Add(() => grip.PointerReleased -= OnGripDragReleased);
+        grip.PointerCaptureLost += OnDragCaptureLost;
+        _unsubscribes.Add(() => grip.PointerCaptureLost -= OnDragCaptureLost);
+        // Built after the header's own ApplyPaneHeader ran, so settle the handle's state here.
+        ApplyPaneHeader();
         Grid.SetRow(_scrollBar, 1);
         _frameRoot.Children.Add(_scrollBar);
         Grid.SetRow(_progressBar, 1);
@@ -937,6 +984,20 @@ public sealed class TerminalPane
         _unsubscribes.Add(() => _frame.PointerMoved -= OnFramePointerMoved);
         _frame.PointerExited += OnFramePointerExited;
         _unsubscribes.Add(() => _frame.PointerExited -= OnFramePointerExited);
+
+        // The hidden header's handle follows the pointer, and the canvas marks its own moves
+        // handled (hover, mouse reporting), so these have to be listened to regardless.
+        PointerEventHandler revealMoved = (_, args) =>
+            UpdateGripReveal(args.GetCurrentPoint(_frame).Position);
+        _frame.AddHandler(UIElement.PointerMovedEvent, revealMoved, true);
+        _unsubscribes.Add(() => _frame.RemoveHandler(UIElement.PointerMovedEvent, revealMoved));
+        PointerEventHandler revealEntered = (_, args) =>
+            UpdateGripReveal(args.GetCurrentPoint(_frame).Position);
+        _frame.AddHandler(UIElement.PointerEnteredEvent, revealEntered, true);
+        _unsubscribes.Add(() => _frame.RemoveHandler(UIElement.PointerEnteredEvent, revealEntered));
+        PointerEventHandler revealExited = (_, _) => UpdateGripReveal(null);
+        _frame.AddHandler(UIElement.PointerExitedEvent, revealExited, true);
+        _unsubscribes.Add(() => _frame.RemoveHandler(UIElement.PointerExitedEvent, revealExited));
 
         _host = new ContentControl
         {
@@ -1116,9 +1177,46 @@ public sealed class TerminalPane
     public void ApplyPaneHeader()
     {
         if (_headerBar is null) return;
-        _headerBar.Visibility = _config.PaneHeader == "hidden"
+        bool hidden = _config.PaneHeader == "hidden";
+        _headerBar.Visibility = hidden
             ? Visibility.Collapsed
             : Visibility.Visible;
+        ApplyGrip(hidden);
+    }
+
+    /// <summary>
+    /// The grip only means something with the band hidden, the pane draggable, and the
+    /// pointer in the hover band Ghostty reveals the handle from. While a press is held the
+    /// handle stays up: hiding it would drop the drag's pointer capture.
+    /// </summary>
+    private void ApplyGrip(bool headerHidden)
+    {
+        if (_grip is null) return;
+        bool show = headerHidden && _dragEnabled && (_gripRevealed || _handlePressed);
+        _grip.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        _grip.ShowMoveCursor(show);
+    }
+
+    /// <summary>
+    /// Ghostty's reveal band: the top 20% of the pane, but never less than the handle's own
+    /// 12 DIP, so a short split still has a band to aim at (SurfaceGrabHandle.swift).
+    /// </summary>
+    private double GripRevealHeight() =>
+        Math.Min(_frame.ActualHeight, Math.Max(12.0, _frame.ActualHeight * 0.20));
+
+    /// <summary>
+    /// Reveals or hides the grab handle for the pointer's place in the pane. A null position
+    /// means the pointer left the pane. Skipped while a drag is being pressed so the captured
+    /// handle cannot collapse under the drag.
+    /// </summary>
+    private void UpdateGripReveal(Point? position)
+    {
+        if (_handlePressed) return;
+
+        bool inside = position is { } point && point.Y <= GripRevealHeight();
+        if (inside == _gripRevealed) return;
+        _gripRevealed = inside;
+        ApplyGrip(_config.PaneHeader == "hidden");
     }
 
     /// <summary>Applies a live "pane-header" change to this pane's own config copy.</summary>
@@ -1135,8 +1233,14 @@ public sealed class TerminalPane
     /// </summary>
     internal Rect HeaderDragGap()
     {
-        if (_headerBar is null || _actions is null || _iconSlot is null || _pathText is null)
+        // A collapsed band has no gap. Its ActualWidth/Height can still hold the last arranged
+        // size, which would otherwise place a native drag bar over the pane's first rows --
+        // on top of the hidden header's grab handle.
+        if (_headerBar is not { Visibility: Visibility.Visible } ||
+            _actions is null || _iconSlot is null || _pathText is null)
+        {
             return Rect.Empty;
+        }
 
         Rect icon = DragBounds(_iconSlot);
         Rect text = DragBounds(_pathText);
@@ -1151,6 +1255,7 @@ public sealed class TerminalPane
     {
         _dragEnabled = enabled;
         if (!enabled) _headerBar?.ShowMoveCursor(false);
+        ApplyGrip(_config.PaneHeader == "hidden");
     }
 
     /// <summary>
@@ -1181,25 +1286,33 @@ public sealed class TerminalPane
     private void ShowDragCursor(Point position) =>
         _headerBar?.ShowMoveCursor(_dragEnabled && IsOverDragContent(position));
 
-    private void OnHeaderDragPressed(object sender, PointerRoutedEventArgs args)
-    {
-        if (!_dragEnabled || _headerBar is null) return;
+    private void OnHeaderDragPressed(object sender, PointerRoutedEventArgs args) =>
+        BeginPaneDrag(_headerBar, args, overContentOnly: true);
 
-        PointerPoint point = args.GetCurrentPoint(_headerBar);
+    private void OnGripDragPressed(object sender, PointerRoutedEventArgs args) =>
+        BeginPaneDrag(_grip, args, overContentOnly: false);
+
+    /// <summary>Starts a pane drag from the header band or from the hidden header's grip.</summary>
+    private void BeginPaneDrag(FrameworkElement? bar, PointerRoutedEventArgs args, bool overContentOnly)
+    {
+        if (!_dragEnabled || bar is null) return;
+
+        PointerPoint point = args.GetCurrentPoint(bar);
         // Right and middle presses belong to the shell (context menu, paste).
         if (point.Properties.IsRightButtonPressed || point.Properties.IsMiddleButtonPressed) return;
-        // Presses on the empty band stay ordinary chrome; only the icon and the path drag.
-        if (!IsOverDragContent(point.Position)) return;
+        // On the band only the icon and the path drag; the grip is drag content itself.
+        if (overContentOnly && !IsOverDragContent(point.Position)) return;
 
         // Swallow the press so it cannot start a selection, then take the focus the way a
         // click on the pane would before the drag can begin.
         args.Handled = true;
         OnFocus?.Invoke(this);
-        _headerBar.ShowMoveCursor(true);
+        if (bar is DragHeader drag) drag.ShowMoveCursor(true);
+        _dragBar = bar;
         _handlePressed = true;
         _handleDragging = false;
         _handlePressPoint = args.GetCurrentPoint(_host).Position;
-        _headerBar.CapturePointer(args.Pointer);
+        bar.CapturePointer(args.Pointer);
     }
 
     private void OnHeaderDragMoved(object sender, PointerRoutedEventArgs args)
@@ -1211,7 +1324,16 @@ public sealed class TerminalPane
             if (_headerBar is not null) ShowDragCursor(args.GetCurrentPoint(_headerBar).Position);
             return;
         }
+        ContinuePaneDrag(args);
+    }
 
+    private void OnGripDragMoved(object sender, PointerRoutedEventArgs args)
+    {
+        if (_handlePressed) ContinuePaneDrag(args);
+    }
+
+    private void ContinuePaneDrag(PointerRoutedEventArgs args)
+    {
         args.Handled = true;
 
         Point position = args.GetCurrentPoint(_host).Position;
@@ -1227,19 +1349,36 @@ public sealed class TerminalPane
         OnDragHandleMove?.Invoke(this, position);
     }
 
-    private void OnHeaderDragReleased(object sender, PointerRoutedEventArgs args)
+    private void OnHeaderDragReleased(object sender, PointerRoutedEventArgs args) => EndPaneDrag(args);
+
+    private void OnGripDragReleased(object sender, PointerRoutedEventArgs args) => EndPaneDrag(args);
+
+    private void EndPaneDrag(PointerRoutedEventArgs args)
     {
-        if (!_handlePressed || _headerBar is null) return;
+        if (!_handlePressed || _dragBar is null) return;
         args.Handled = true;
 
         bool dragging = _handleDragging;
         _handlePressed = false;
         _handleDragging = false;
+        FrameworkElement bar = _dragBar;
+        _dragBar = null;
         // Release before the drop: the workspace re-parents this pane, and a capture held
         // across that surgery would be lost anyway.
-        _headerBar.ReleasePointerCapture(args.Pointer);
-        _headerBar.ShowMoveCursor(false);
+        bar.ReleasePointerCapture(args.Pointer);
+        if (bar is DragHeader drag) drag.ShowMoveCursor(bar == _grip && _dragEnabled);
+        // The pointer may have left the reveal band while the press held the handle up.
+        UpdateGripReveal(args.GetCurrentPoint(_frame).Position);
         if (dragging) OnDragHandleDrop?.Invoke(this);
+    }
+
+    private void OnDragCaptureLost(object sender, PointerRoutedEventArgs args)
+    {
+        _dragBar = null;
+        _handlePressed = false;
+        if (!_handleDragging) return;
+        _handleDragging = false;
+        OnDragHandleCancel?.Invoke(this);
     }
 
     /// <summary>The tooltips show the chord the config leaves active for the action.</summary>
@@ -3687,22 +3826,6 @@ public sealed class TerminalPane
         RefreshLinkHover();
         args.Handled = true;
     }
-
-    /// <summary>
-    /// Starts a selection for a press that landed on the keyboard anchor. The anchor is a
-    /// sibling of the shell in the window's visual tree, so its press never bubbles to this
-    /// canvas. Capturing here makes the normal move/release handlers take over the drag.
-    /// </summary>
-    public void BeginSelectionFromAnchor(PointerRoutedEventArgs args) => OnPointerPressed(_canvas, args);
-
-    /// <summary>
-    /// The anchor keeps the pointer capture (a canvas that never received the press cannot
-    /// take it), so move and release keep arriving at the anchor and have to be forwarded too.
-    /// The handlers below are no-ops unless a selection is in progress.
-    /// </summary>
-    public void MoveSelectionFromAnchor(PointerRoutedEventArgs args) => OnPointerMoved(_canvas, args);
-
-    public void EndSelectionFromAnchor(PointerRoutedEventArgs args) => OnPointerReleased(_canvas, args);
 
     private void OnPointerPressed(object sender, PointerRoutedEventArgs args)
     {

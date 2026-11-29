@@ -705,6 +705,9 @@ public sealed partial class Workspace
         // with it gone the plate comes in. The chrome rebuild below would also bring this up,
         // but a reload that leaves the rail where it is does not rebuild.
         UpdateCaptionCorner();
+        // A band that just went away must take its native drag bar with it; a reload that
+        // keeps the rail as it is does not rebuild the chrome below.
+        InvalidateNonClientRegions();
 
         // The chrome is rebuilt here, so a failure must not take the app down with it:
         // ApplyTabPlacement logs its failing phase itself and puts the previous chrome back.
@@ -1435,13 +1438,17 @@ public sealed partial class Workspace
         }
 
         _root.Background = WindowMicaBrush();
-        _root.Children.Add(_shell);
-        ApplyBackgroundOpacity();
 
         // Invisible IME sink: a 1x1 TextBox at the cursor cell, never visible and never painted.
         // WinUI only feeds text services for a real text control, so this element is the only
         // way an IME can compose into a custom-drawn surface; the terminal still draws the
         // composition itself and the box is emptied as soon as its text is handed over.
+        // It is added *behind* the shell on purpose: the sink is here for focus and text
+        // services, not for pointing. A TextBox captures the pointer on a press and its
+        // template is at least 64x32 DIP however small Width/Height are, so while it sat on
+        // top it swallowed every press on its cell: the canvas under it could not start a
+        // selection, and with a hidden pane header the three-dot grab handle could not start
+        // a pane drag either.
         _imeSink = new TextBox
         {
             Opacity = 0.0,
@@ -1460,26 +1467,8 @@ public sealed partial class Workspace
         };
         _root.Children.Add(_imeSink);
 
-        // The sink sits above the whole window at the cursor cell. A press on it never
-        // reaches the pane's canvas (the canvas is inside the shell, not an ancestor of the
-        // sink), so forward it to the focused pane and let selection start there. The sink
-        // keeps its hit-testability, which text and IME input depend on.
-        _imeSink.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) =>
-        {
-            if (_paletteLayer is not null && _paletteLayer.Visibility == Visibility.Visible) return;
-            if (_tabs.Count == 0) return;
-            _tabs[_active].Focused?.BeginSelectionFromAnchor(args);
-        }), true);
-        _imeSink.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, args) =>
-        {
-            if (_tabs.Count == 0) return;
-            _tabs[_active].Focused?.MoveSelectionFromAnchor(args);
-        }), true);
-        _imeSink.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, args) =>
-        {
-            if (_tabs.Count == 0) return;
-            _tabs[_active].Focused?.EndSelectionFromAnchor(args);
-        }), true);
+        _root.Children.Add(_shell);
+        ApplyBackgroundOpacity();
 
         // The sink is only ever written by the IME: plain typing arrives as TextChanged, and a
         // composition commit lands in Text one dispatcher turn after TextCompositionEnded.

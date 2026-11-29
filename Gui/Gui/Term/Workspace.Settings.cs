@@ -2315,6 +2315,8 @@ public sealed partial class Workspace
             ForEachPane(tab, pane => pane.SetPaneHeader(value));
         // With the band gone the caption buttons need the plate behind them.
         UpdateCaptionCorner();
+        // And the bars that dragged the window by the empty band have to go with it.
+        InvalidateNonClientRegions();
         if (!_applyingConfig) App.ReloadOtherWindows(this);
     }
 
