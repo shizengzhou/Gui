@@ -137,6 +137,38 @@ public class KeybindEditTests
     }
 
     [Fact]
+    public void BindingAChordDropsAStaleUnbindLine()
+    {
+        // Clearing the cap writes "ctrl+shift+t=" to keep the default away; pressing the same
+        // chord on "+" afterwards must not leave that line above the binding it unbinds.
+        List<string> result = KeybindEdit.SetBinding(
+            new[] { "ctrl+shift+t=", "ctrl+shift+o=" }, "new_tab", null, "ctrl+shift+t");
+
+        Assert.Equal(new[] { "ctrl+shift+o=", "ctrl+shift+t=new_tab" }, result);
+    }
+
+    [Fact]
+    public void StealingADefaultChordLeavesNoUnbindLine()
+    {
+        // The settings page overwrites a built-in chord: removing it from its default action
+        // writes "ctrl+shift+t=", but the new binding shadows that default anyway.
+        List<string> result = KeybindEdit.StealBinding(
+            Array.Empty<string>(), "new_tab", "close_surface", null, "ctrl+shift+t");
+
+        Assert.Equal(new[] { "ctrl+shift+t=close_surface" }, result);
+    }
+
+    [Fact]
+    public void StealingAUserChordDropsTheOwnersLine()
+    {
+        List<string> result = KeybindEdit.StealBinding(
+            new[] { "ctrl+alt+y=copy_to_clipboard", "ctrl+shift+t=new_tab" },
+            "copy_to_clipboard", "new_tab", null, "ctrl+alt+y");
+
+        Assert.Equal(new[] { "ctrl+shift+t=new_tab", "ctrl+alt+y=new_tab" }, result);
+    }
+
+    [Fact]
     public void ClearingAChordThatIsAlreadyUnboundKeepsOneUnbindLine()
     {
         // A previous edit already left "shift+alt+plus=" behind; clearing the same chord

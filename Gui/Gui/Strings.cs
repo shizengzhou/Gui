@@ -277,6 +277,11 @@ public static class Strings
 
     public static string SettingsKeysUnbound => Pick("None", "未绑定");
     public static string SettingsKeysPress => Pick("Press keys…", "请按快捷键…");
+    public static string SettingsKeysInUseTitle => Pick("Shortcut already in use", "快捷键已被占用");
+    public static string SettingsKeysInUseBody(string chord, string label) => Pick(
+        $"\"{chord}\" is already bound to \"{label}\". Overwrite it?",
+        $"「{chord}」已绑定到「{label}」，要覆盖吗？");
+    public static string SettingsKeysOverwrite => Pick("Overwrite", "覆盖");
     public static string SettingsKeysHint => Pick(
         "Click a shortcut to replace it, or + to add another. Esc cancels, Delete clears the clicked one.",
         "点击快捷键可修改，点击 + 可添加；Esc 取消，Delete 清除所点的绑定。");

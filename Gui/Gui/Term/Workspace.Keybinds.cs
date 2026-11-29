@@ -44,6 +44,11 @@ public sealed partial class Workspace
         _keybinds = new Keybinds(_config);
         ClearPendingSequence();
 
+        // The pane headers read this instance from their action tooltips, which are looked up
+        // when the tip opens: a keybind edit has to reach the panes, not just the window.
+        foreach (Tab tab in _tabs)
+            ForEachPane(tab, pane => pane.ApplyKeybinds(_keybinds));
+
         // The "global:" set is registered with the OS once per process, and only a real
         // window owns it: the quick terminal rebuilds its config from the file alone (no
         // launch overrides), so applying that would drop every hotkey the app registered.

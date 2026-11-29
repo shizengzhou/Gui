@@ -373,10 +373,7 @@ public sealed class TerminalPane
     {
         public ChromeButton Button = null!;
         public TextBlock TipTitle = null!;
-        public TextBlock TipKey = null!;
         public Func<string> Tip = () => string.Empty;
-        public string? ActionId;
-        public string FallbackShortcut = string.Empty;
     }
 
     /// <summary>
@@ -1381,15 +1378,13 @@ public sealed class TerminalPane
         OnDragHandleCancel?.Invoke(this);
     }
 
-    /// <summary>The tooltips show the chord the config leaves active for the action.</summary>
-    internal void ApplyKeybinds()
+    /// <summary>
+    /// Takes the window's bindings, which the action tooltips read when they open. The
+    /// instance is shared read-only, so a keybind edit shows up without repainting the pane.
+    /// </summary>
+    internal void ApplyKeybinds(Keybinds keybinds)
     {
-        _keybinds = new Keybinds(_config);
-        foreach (ActionVisual action in _actionVisuals)
-        {
-            if (action.ActionId is not null)
-                action.TipKey.Text = _keybinds.Label(action.ActionId, action.FallbackShortcut);
-        }
+        _keybinds = keybinds;
     }
 
     /// <summary>True only for the primary button, so a right-click never fires an icon button.</summary>
@@ -1403,8 +1398,8 @@ public sealed class TerminalPane
         // rather than the window chrome.
         button.SetColors(Theme.PaneIconFaint, Theme.PaneIconStrong, hoverFill: Theme.ChipHover);
 
-        // Hover tooltip: the action and the keys it is bound to.
-        var (tipTitle, tipKey) = Tips.Set(button, tip(), _keybinds.Label(actionId, shortcut));
+        // Hover tooltip: the action and the keys it is bound to, read live when it opens.
+        var (tipTitle, _) = Tips.Set(button, tip(), () => _keybinds.Label(actionId, shortcut));
         button.SetAccessibleName(tip());
 
         RoutedEventHandler actionClick = (_, _) =>
@@ -1420,10 +1415,7 @@ public sealed class TerminalPane
         {
             Button = button,
             TipTitle = tipTitle,
-            TipKey = tipKey,
             Tip = tip,
-            ActionId = actionId,
-            FallbackShortcut = shortcut,
         });
         return button;
     }

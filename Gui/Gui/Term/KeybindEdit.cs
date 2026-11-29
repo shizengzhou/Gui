@@ -44,11 +44,32 @@ internal static class KeybindEdit
             && !unbound.Contains(oldChord) && Keybinds.IsDefaultChord(oldChord))
             result.Add(oldChord + "=");
 
+        // An earlier clear may have written "trigger=" to keep a built-in default away. Binding
+        // the chord now does that itself, and keeping the line reads as if it stayed unbound.
+        if (chord is not null)
+            result.RemoveAll(line => string.Equals(UnboundChord(line), chord, StringComparison.Ordinal));
+
         // Reusing a chord the action already has must not leave a duplicate line behind.
         if (chord is not null && !HasBinding(result, action, chord))
             result.Add(prefix + chord + "=" + action);
 
         return result;
+    }
+
+    /// <summary>
+    /// Gives <paramref name="chord"/> to <paramref name="action"/>, taking it away from
+    /// <paramref name="owner"/> first. Removing the owner's line can write an unbind line when
+    /// the chord also has a built-in default; the new binding shadows that default anyway, so
+    /// the line is dropped instead of left as noise (it would shadow the binding if it came
+    /// after it).
+    /// </summary>
+    public static List<string> StealBinding(IReadOnlyList<string> lines, string owner,
+        string action, string? oldChord, string chord)
+    {
+        List<string> result = SetBinding(lines, owner, chord, null);
+        string unbind = chord + "=";
+        result.RemoveAll(line => string.Equals(line.Trim(), unbind, StringComparison.Ordinal));
+        return SetBinding(result, action, oldChord, chord);
     }
 
     /// <summary>The canonical chord of a plain "trigger=" unbind line, or null for any other line.</summary>

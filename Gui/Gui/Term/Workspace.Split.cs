@@ -767,6 +767,32 @@ public sealed partial class Workspace
         tab.ChipText.MinWidth = Math.Min(width, 200.0);
     }
 
+    /// <summary>
+    /// Tooltip mirrors Windows Terminal's _UpdateToolTip: "&lt;shell name&gt;: &lt;title&gt;"
+    /// unless the two are equal, then the switch-to-tab chord on an italic line. The chord is
+    /// read from the live bindings, so the tip also follows a rebound goto_tab:1..8.
+    /// </summary>
+    private void UpdateChipTip(Tab tab)
+    {
+        int index = _tabs.IndexOf(tab);
+        string shortcut = index is >= 0 and < 8
+            ? _keybinds.Label("goto_tab:" + (index + 1), "alt+" + (index + 1))
+            : string.Empty;
+        string profile = tab.Focused is not null ? ShellDisplayName(tab.Focused.ShellCommand()) : string.Empty;
+        string heading = profile.Length == 0 || tab.Title == profile ? tab.Title : profile + ": " + tab.Title;
+        string content = shortcut.Length == 0 ? heading : heading + "\n" + shortcut;
+        if (content == tab.ChipTipContent) return;
+
+        tab.ChipTipContent = content;
+        tab.ChipTipText.Inlines.Clear();
+        tab.ChipTipText.Inlines.Add(new Run { Text = heading });
+        if (shortcut.Length > 0)
+        {
+            tab.ChipTipText.Inlines.Add(new LineBreak());
+            tab.ChipTipText.Inlines.Add(new Run { Text = shortcut, FontStyle = FontStyle.Italic });
+        }
+    }
+
     private void ApplyHeaders()
     {
         for (int index = 0; index < _tabs.Count; index++)
@@ -819,24 +845,7 @@ public sealed partial class Workspace
                 tab.ChipStatusDot.Visibility = Visibility.Collapsed;
             }
 
-            // Tooltip mirrors Windows Terminal's _UpdateToolTip: "<shell name>: <title>"
-            // unless the two are equal, then the switch-to-tab chord on an italic line.
-            // Ghostty binds Alt+1..8 to the tab slots; the ninth slot has no chord.
-            string profile = tab.Focused is not null ? ShellDisplayName(tab.Focused.ShellCommand()) : string.Empty;
-            string heading = profile.Length == 0 || tab.Title == profile ? tab.Title : profile + ": " + tab.Title;
-            string shortcut = index < 8 ? "alt+" + (index + 1) : string.Empty;
-            string content = shortcut.Length == 0 ? heading : heading + "\n" + shortcut;
-            if (content != tab.ChipTipContent)
-            {
-                tab.ChipTipContent = content;
-                tab.ChipTipText.Inlines.Clear();
-                tab.ChipTipText.Inlines.Add(new Run { Text = heading });
-                if (shortcut.Length > 0)
-                {
-                    tab.ChipTipText.Inlines.Add(new LineBreak());
-                    tab.ChipTipText.Inlines.Add(new Run { Text = shortcut, FontStyle = FontStyle.Italic });
-                }
-            }
+            UpdateChipTip(tab);
 
             tab.Chip.Background = active ? TermBgBrush()
                 : tab.Hovered ? ChromeChipHoverBrush() : ClearBrush();

@@ -47,6 +47,29 @@ public class KeybindTests : IDisposable
     }
 
     [Fact]
+    public void ActionForChordNamesTheActionHoldingAChord()
+    {
+        // The settings page asks this before it commits a recorded chord, so a default and a
+        // prefixed user line both have to answer while an unbound chord does not.
+        Keybinds defaults = Load();
+        Assert.Equal("new_tab", defaults.ActionForChord("ctrl+shift+t"));
+        Assert.Null(defaults.ActionForChord("ctrl+alt+n"));
+        Assert.Null(Load("keybind = ctrl+shift+t=").ActionForChord("ctrl+shift+t"));
+
+        Assert.Equal("new_tab", Load("keybind = all:ctrl+alt+y=new_tab")
+            .ActionForChord("ctrl+alt+y"));
+    }
+
+    [Fact]
+    public void ActionForChordIgnoresTablesAndSequences()
+    {
+        // Neither fires on its first chord alone in the default set, so neither may block a
+        // new binding of that chord.
+        Assert.Null(Load("keybind = foo/ctrl+a=new_tab").ActionForChord("ctrl+a"));
+        Assert.Null(Load("keybind = ctrl+a>n=new_tab").ActionForChord("ctrl+a"));
+    }
+
+    [Fact]
     public void EmptyActionUnbindsTheChord()
     {
         Keybinds binds = Load("keybind = ctrl+shift+t=");

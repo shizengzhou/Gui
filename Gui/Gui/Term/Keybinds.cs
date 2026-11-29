@@ -681,6 +681,23 @@ internal sealed class Keybinds
     public static string Display(string chord) => Pretty(chord);
 
     /// <summary>
+    /// The action a canonical chord already fires in the default set, or null. Sequences and
+    /// key-table bindings are excluded: their chords do not fire on their own, and the
+    /// settings page only edits the default set.
+    /// </summary>
+    public string? ActionForChord(string chord)
+    {
+        foreach ((string trigger, string action) in Effective())
+        {
+            if (trigger.Contains('/') || trigger.Contains('>')) continue;
+            if (string.Equals(StripPrefixes(trigger, out _, out _, out _, out _, out _), chord,
+                    StringComparison.Ordinal))
+                return action;
+        }
+        return null;
+    }
+
+    /// <summary>
     /// Every chord the config currently leaves active for one action, in display spelling.
     /// Empty when the action was never bound or the config unbound all of it.
     /// </summary>

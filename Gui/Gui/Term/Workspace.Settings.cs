@@ -1579,12 +1579,22 @@ public sealed partial class Workspace
     /// <summary>The slot that holds the "+" cap and the field replacing it.</summary>
     private Border? _keybindCaptureAddArea;
 
+    /// <summary>
+    /// The capture field whose LostFocus the "already in use" dialog caused. While set, that
+    /// focus loss must not end the capture: the dialog's answer decides what happens.
+    /// </summary>
+    private TextBox? _keybindConflictBox;
+
+    /// <summary>The chord column of every action row, so an overwrite can repaint both rows.</summary>
+    private readonly Dictionary<string, StackPanel> _keybindRows = new(StringComparer.Ordinal);
+
     /// <summary>Re-runs the keys page search, because an edit can change which rows match.</summary>
     private Action? _keybindFilter;
 
     private FrameworkElement BuildKeysSettingsPage()
     {
         var page = SettingsPageStack();
+        _keybindRows.Clear();
         page.Children.Add(StyledLabel(Strings.SettingsKeysHint, CaptionStyle, TextFaintBrush()));
 
         var search = new TextBox
@@ -1804,6 +1814,8 @@ public sealed partial class Workspace
             Spacing = 6,
             VerticalAlignment = VerticalAlignment.Center,
         };
+        // An overwrite has to repaint the row the chord was taken from too.
+        _keybindRows[action] = keys;
         FillKeybindChips(keys, action);
 
         // Kept in the layout at zero opacity, so revealing it does not shift the caps. The
@@ -1917,6 +1929,10 @@ public sealed partial class Workspace
             TextBox field = KeybindEditor(cap.ActualWidth, cap.ActualHeight);
             field.LostFocus += (_, _) => DeferSettingsChange(() =>
             {
+                // The conflict dialog borrowed the keyboard: its answer decides. A stale
+                // focus loss queued while it was open must not end a capture that came back.
+                if (ReferenceEquals(_keybindConflictBox, field)) return;
+                if (field.FocusState != FocusState.Unfocused) return;
                 // Restore only this slot: another cap in the same row may already be under
                 // the pointer, and repainting the row would destroy it before its Click.
                 if (ReferenceEquals(_keybindCaptureBox, field)) CancelKeybindCapture(restore: false);
@@ -1942,6 +1958,8 @@ public sealed partial class Workspace
             TextBox field = KeybindEditor(KeybindCapWidth, add.ActualHeight);
             field.LostFocus += (_, _) => DeferSettingsChange(() =>
             {
+                if (ReferenceEquals(_keybindConflictBox, field)) return;
+                if (field.FocusState != FocusState.Unfocused) return;
                 if (ReferenceEquals(_keybindCaptureBox, field)) CancelKeybindCapture(restore: false);
                 else if (ReferenceEquals(addArea.Child, field))
                 {
@@ -2060,32 +2078,115 @@ public sealed partial class Workspace
         }
 
         string? chord = Keybinds.Format(CurrentMods(), args.Key, KeyMap.UnshiftedCodepoint(args.Key));
-        if (chord is not null) ApplyKeybind(action, oldChord, chord);
+        if (chord is null) return true;
+
+        // A chord another action already fires would silently shadow that shortcut, so the
+        // user is asked before it moves over.
+        string? owner = _keybinds.ActionForChord(chord);
+        if (owner is not null && !string.Equals(owner, action, StringComparison.Ordinal))
+        {
+            _ = ResolveKeybindConflictAsync(action, oldChord, chord, owner);
+            return true;
+        }
+
+        ApplyKeybind(action, oldChord, chord);
         return true;
     }
 
     /// <summary>
-    /// Replaces (or clears, when <paramref name="chord"/> is null) one chord of an action;
-    /// the action's other chords stay bound.
+    /// Asks what to do with a chord another action owns: overwrite takes it away from that
+    /// action and binds it here, anything else empties the prompt so another chord can be
+    /// pressed.
     /// </summary>
-    private void ApplyKeybind(string action, string? oldChord, string? chord)
+    private async Task ResolveKeybindConflictAsync(
+        string action, string? oldChord, string chord, string owner)
+    {
+        TextBox? field = _keybindCaptureBox;
+        bool overwrite;
+        _keybindConflictBox = field;
+        try
+        {
+            overwrite = await AskKeybindConflictAsync(chord, owner);
+        }
+        finally
+        {
+            _keybindConflictBox = null;
+        }
+
+        if (overwrite)
+        {
+            ApplyKeybind(action, oldChord, chord, owner);
+            return;
+        }
+
+        // "No" keeps the capture open but empties it, so the next press starts over.
+        if (field is null || !ReferenceEquals(_keybindCaptureBox, field)) return;
+        field.Text = Strings.SettingsKeysPress;
+        field.Focus(FocusState.Programmatic);
+    }
+
+    /// <summary>Shows the "already in use" question; true answers "overwrite".</summary>
+    private async Task<bool> AskKeybindConflictAsync(string chord, string owner)
+    {
+        XamlRoot? root = _root.XamlRoot;
+        if (root is null) return false;
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = root,
+                Title = Strings.SettingsKeysInUseTitle,
+                Content = new TextBlock
+                {
+                    Text = Strings.SettingsKeysInUseBody(Keybinds.Display(chord),
+                        KeybindLabel(KeybindActionLabels(), owner)),
+                    TextWrapping = TextWrapping.Wrap,
+                    MaxWidth = 420,
+                },
+                PrimaryButtonText = Strings.SettingsKeysOverwrite,
+                CloseButtonText = Strings.Cancel,
+                DefaultButton = ContentDialogButton.Close,
+            };
+            return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        }
+        catch (Exception error)
+        {
+            // A dialog that cannot show must not take the chord away from its owner.
+            Diag.LogException("Workspace.keybindConflict", error);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Replaces (or clears, when <paramref name="chord"/> is null) one chord of an action;
+    /// the action's other chords stay bound. <paramref name="owner"/> is the action the chord
+    /// is taken away from when the user chose to overwrite.
+    /// </summary>
+    private void ApplyKeybind(string action, string? oldChord, string? chord, string? owner = null)
     {
         StackPanel? keys = _keybindCaptureKeys;
+        StackPanel? ownerKeys = owner is not null && _keybindRows.TryGetValue(owner, out StackPanel? row)
+            ? row
+            : null;
         CancelKeybindCapture(restore: false);
 
         var lines = new List<string>();
         if (_config.Values.TryGetValue("keybind", out List<string>? current)) lines.AddRange(current);
-        lines = KeybindEdit.SetBinding(lines, action, oldChord, chord);
+        lines = owner is not null && chord is not null
+            ? KeybindEdit.StealBinding(lines, owner, action, oldChord, chord)
+            : KeybindEdit.SetBinding(lines, action, oldChord, chord);
 
         Config.SaveList("keybind", lines);
         _config.ReplaceValues("keybind", lines);
         RefreshKeybinds();
 
         // The edited row can now match a different query (the new chord was nowhere on the
-        // page before), so the filter runs again instead of leaving stale results.
+        // page before), so the filter runs again instead of leaving stale results. An
+        // overwrite also repaints the row the chord was taken from.
         DeferSettingsChange(() =>
         {
             if (keys is not null) FillKeybindChips(keys, action);
+            if (ownerKeys is not null && owner is not null) FillKeybindChips(ownerKeys, owner);
             _keybindFilter?.Invoke();
             // The field that recorded the press is gone after the repaint; hand the keyboard
             // back to the page rather than leaving focus on a detached element.

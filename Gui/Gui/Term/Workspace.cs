@@ -697,7 +697,6 @@ public sealed partial class Workspace
                 pane.ApplyImageSettings();
                 pane.ApplyClipboardSettings();
                 pane.ApplyProgramQueries();
-                pane.ApplyKeybinds();
                 pane.ApplyPaneHeader();
             });
 
@@ -1302,7 +1301,7 @@ public sealed partial class Workspace
     /// Hover label for a rail tool button: the action's name above its key chord.
     /// </summary>
     private void RailTip(ChromeButton button, string title, string actionId, string fallback) =>
-        Tips.Set(button, title, _keybinds.Label(actionId, fallback));
+        Tips.Set(button, title, () => _keybinds.Label(actionId, fallback));
 
     private ChromeButton ToolButton(Path icon, Func<Color> iconColor, Func<Color> hoverFill)
     {
@@ -3155,6 +3154,10 @@ public sealed partial class Workspace
             TextAlignment = TextAlignment.Center,
         };
         var chipTip = new ToolTip { Content = tab.ChipTipText };
+        // The chord line is rebuilt before the tip shows and again when it opens, so a rebound
+        // goto_tab:N reads its new key without waiting for the chip to repaint.
+        tab.Chip.PointerEntered += (_, _) => UpdateChipTip(tab);
+        chipTip.Opened += (_, _) => UpdateChipTip(tab);
         // Remember the platform's own anchor, so a move back to the top strip lands on the
         // old behaviour; a rail pins the label to the chip's right edge (see the helper).
         tab.ChipTipDefaultPlacement = chipTip.Placement;
