@@ -3926,10 +3926,23 @@ public sealed partial class Workspace
         ClearLayouts(tab.Root);
     }
 
+    /// <summary>
+    /// Removes the children the next placement pass re-parents: panes and nested split grids.
+    /// A split's own chrome — the compact divider and the resize grip — stays, because the
+    /// placement pass never puts it back. Clearing it is what used to leave a split without a
+    /// draggable boundary after a later relayout (a second split, a close, a zoom).
+    /// </summary>
     private static void ClearLayouts(SplitNode node)
     {
         if (node.Pane is not null) return;
-        node.Layout?.Children.Clear();
+        if (node.Layout is { } layout)
+        {
+            for (int i = layout.Children.Count - 1; i >= 0; i--)
+            {
+                if (layout.Children[i] is ResizeGrip or Border) continue;
+                layout.Children.RemoveAt(i);
+            }
+        }
         ClearLayouts(node.First!);
         ClearLayouts(node.Second!);
     }
