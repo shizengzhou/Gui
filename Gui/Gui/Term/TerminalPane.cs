@@ -131,6 +131,14 @@ public sealed class TerminalPane
 
     private readonly DispatcherQueue? _dispatcher;
     private DispatcherQueueTimer? _blinkTimer;
+
+    /// <summary>Coalesces the grid/PTY resize while a divider or the window is being dragged.</summary>
+    private DispatcherQueueTimer? _resizeTimer;
+    private ushort _resizeCols;
+    private ushort _resizeRows;
+    private bool _resizePending;
+
+    private const int ResizeCoalesceMs = 25;
     private DispatcherQueueTimer? _cwdTimer;
     private DispatcherQueueTimer? _imageTimer;
     private DispatcherQueueTimer? _shaderTimer;
@@ -2214,6 +2222,11 @@ public sealed class TerminalPane
             _session.Dispose();
         }
 
+        // A coalesced resize still in flight would land on a session that is going away.
+        _resizePending = false;
+        _resizeTimer?.Stop();
+        _resizeTimer = null;
+
         // Detach last: a control the UI still holds keeps these delegates, and through them
         // `this`, so leaving them subscribed roots the pane after its tab and shell are gone.
         // Running here means a failing unsubscribe can no longer skip the shell teardown
@@ -2442,6 +2455,54 @@ public sealed class TerminalPane
             $"canvas={width:0.#}x{height:0.#} cell={metrics.Width}x{metrics.Height} " +
             $"scale={RasterizationScale:0.##} grid={cols}x{rows} cur={_cols}x{_rows}");
 
+        ScheduleResize(cols, rows);
+    }
+
+    /// <summary>
+    /// Applies a new grid size at most once per <see cref="ResizeCoalesceMs"/>, the latest size
+    /// winning. Ghostty coalesces the same way on its IO thread (25 ms, termio/Thread.zig): a
+    /// divider drag changes the cell count about sixty times a second, and each change
+    /// reallocates the terminal grid, resizes the PTY and rebuilds every visible line, which is
+    /// what makes the drag cost a couple of milliseconds per pointer move. Only the size the
+    /// drag ends on matters, so the timer applies that one.
+    /// </summary>
+    private void ScheduleResize(ushort cols, ushort rows)
+    {
+        // The first size is the one the shell has to start at; nothing to coalesce yet.
+        if (_cols == 0 || _dispatcher is null)
+        {
+            ApplyResize(cols, rows);
+            return;
+        }
+
+        _resizeCols = cols;
+        _resizeRows = rows;
+        if (_resizePending) return;
+        _resizePending = true;
+
+        if (_resizeTimer is null)
+        {
+            _resizeTimer = _dispatcher.CreateTimer();
+            _resizeTimer.Interval = TimeSpan.FromMilliseconds(ResizeCoalesceMs);
+            _resizeTimer.IsRepeating = false;
+            _resizeTimer.Tick += (_, _) => Diag.Guard("pane.resize", FlushResize);
+        }
+        _resizeTimer.Start();
+    }
+
+    /// <summary>Applies the size the last layout pass asked for, unless it is already current.</summary>
+    private void FlushResize()
+    {
+        _resizePending = false;
+        _resizeTimer?.Stop();
+        if (_resizeCols == _cols && _resizeRows == _rows) return;
+        ApplyResize(_resizeCols, _resizeRows);
+    }
+
+    /// <summary>Hands a size to the terminal and the PTY, and repaints at it.</summary>
+    private void ApplyResize(ushort cols, ushort rows)
+    {
+        if (cols < 2 || rows < 2) return;
         _cols = cols;
         _rows = rows;
         _session.Resize(cols, rows, PhysicalCellMetrics());
