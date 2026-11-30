@@ -4100,6 +4100,7 @@ public sealed partial class Workspace
             // not snap the split under it.
             grab = (node.Vertical ? point.Y : point.X) - (node.Ratio * (extent - gap) + gap / 2.0);
             dragging = true;
+            _splitterDragging = true;
             grip.CapturePointer(args.Pointer);
         };
         grip.PointerMoved += (_, args) =>
@@ -4121,9 +4122,15 @@ public sealed partial class Workspace
             if (!dragging) return;
             args.Handled = true;
             dragging = false;
+            EndSplitterDrag();
             grip.ReleasePointerCapture(args.Pointer);
         };
-        grip.PointerCaptureLost += (_, _) => dragging = false;
+        grip.PointerCaptureLost += (_, _) =>
+        {
+            if (!dragging) return;
+            dragging = false;
+            EndSplitterDrag();
+        };
         return grip;
     }
 

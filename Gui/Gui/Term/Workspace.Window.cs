@@ -75,6 +75,13 @@ public sealed partial class Workspace
     private bool _inMoveLoop;
 
     /// <summary>
+    /// True while a split boundary is dragged by its grip. The caption regions and the window
+    /// drag strips do not follow a divider, so registering them again on every pointer frame
+    /// only costs time; the chrome is refreshed once when the drag ends.
+    /// </summary>
+    private bool _splitterDragging;
+
+    /// <summary>
     /// Whether the current move loop is being timed. Off by default: set GUI_DRAG_LOG=1, or drop
     /// an empty "gui-drag-log" file in %TEMP%, and the next drag records every window move with
     /// its gap, so a drag that trails can be attributed to the work between moves.
@@ -161,6 +168,10 @@ public sealed partial class Workspace
         if (_nonClient is null) return;
         // The move loop re-registers everything when it ends; nothing to queue up here.
         if (_inMoveLoop) return;
+        // A divider drag never moves the caption buttons, and the strips a pane header
+        // publishes are corrected by EndSplitterDrag; re-registering per pointer frame is
+        // what makes the drag cost several milliseconds a move.
+        if (_splitterDragging) return;
         if (_nonClientDirty) return;
         _nonClientDirty = true;
         // The chrome rebuild that prompted this can make WinUI rebuild its non-client pointer
@@ -189,6 +200,17 @@ public sealed partial class Workspace
     }
 
     /// <summary>
+    /// Releases the divider drag's hold on the chrome: the pane headers are at their final
+    /// width, so the strips they publish are placed once here instead of on every pointer move.
+    /// </summary>
+    private void EndSplitterDrag()
+    {
+        if (!_splitterDragging) return;
+        _splitterDragging = false;
+        RefreshNonClientRegions();
+    }
+
+    /// <summary>
     /// Re-registers the three window buttons, which are the only non-client area left: the drag
     /// itself belongs to the native drag bar windows (see DragBar), because a caption region or a
     /// press handed to Win32 as WM_NCLBUTTONDOWN/HTCAPTION is served by WinUI's window procedure,
@@ -198,6 +220,8 @@ public sealed partial class Workspace
     private void UpdateNonClientRegions()
     {
         if (_nonClient is null || _hwnd == IntPtr.Zero) return;
+        // A queued update from before the press still has to be turned away.
+        if (_splitterDragging) return;
 
         // Nothing to measure before the tree is rooted: the first layout pass registers again.
         XamlRoot? xamlRoot = _root.XamlRoot;
