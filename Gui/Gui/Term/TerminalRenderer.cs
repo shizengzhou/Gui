@@ -230,20 +230,6 @@ public sealed unsafe class TerminalRenderer
     };
     private float _fontSize = 13f;
     private float _rasterizationScale = 1f;
-
-    /// <summary>Last complete frame, presented again while only the surface size changes.</summary>
-    private CanvasRenderTarget? _frameCache;
-    private float _frameCacheW;
-    private float _frameCacheH;
-    private float _frameCacheDpi;
-    private float _framePixelsW;
-    private float _framePixelsH;
-    private long _frameCacheRevision = -1;
-    private long _frameCacheEpoch = -1;
-    private long _frameEpoch;
-    private ulong _frameScrollTop;
-    private bool _frameCacheCursor;
-
     private float _textOffsetY;
     private Config? _config;
     private CellMetrics _metrics = new(8, 16);
@@ -306,9 +292,6 @@ public sealed unsafe class TerminalRenderer
     /// </summary>
     public void SetSearchSpans(IReadOnlyList<SearchSpan>? spans)
     {
-        // Highlights change what a frame looks like without moving the terminal's revision,
-        // so the cached frame has to be considered stale.
-        _frameEpoch++;
         _searchByRow.Clear();
         if (spans is null) return;
 
@@ -339,7 +322,6 @@ public sealed unsafe class TerminalRenderer
     {
         if (_imeComposition == text) return false;
         _imeComposition = text;
-        _frameEpoch++;
         return true;
     }
 
@@ -376,7 +358,6 @@ public sealed unsafe class TerminalRenderer
     public void ApplyConfig(Config config)
     {
         _config = config;
-        _frameEpoch++;
 
         // A font installed since the last reload has to be seen by the style chains below.
         _familyExists.Clear();
@@ -487,7 +468,6 @@ public sealed unsafe class TerminalRenderer
 
     private void Rebuild()
     {
-        _frameEpoch++;
         // Layouts bake in the face, size and per-range overrides, so any metric change
         // invalidates all of them.
         InvalidateLayouts();
@@ -1535,32 +1515,9 @@ public sealed unsafe class TerminalRenderer
         // The canvas clears itself before every Draw, so a frame must always be painted.
         bool changed = session.UpdateRenderState();
 
-        float scale = _rasterizationScale;
-        float pixelWidth = MathF.Round(viewportWidth * scale);
-        float pixelHeight = MathF.Round(viewportHeight * scale);
-
-        // A divider drag resizes the surface on every pointer frame while the terminal's own
-        // grid is coalesced (25 ms), so most of those frames have nothing new to draw: the same
-        // pixels, on a surface a pixel or two bigger or smaller. Present them again instead of
-        // rasterizing the whole grid, which is where a drag spends most of its time.
-        //
-        // The core calls itself dirty whenever its pixel size moves, so "the content did not
-        // change" has to come from the session: its revision only advances on output, a
-        // selection change or an applied resize.
-        bool pixelsMoved = MathF.Abs(pixelWidth - _framePixelsW) > 0.5f ||
-                           MathF.Abs(pixelHeight - _framePixelsH) > 0.5f;
-        if (_shaderEffects.Count == 0 && _frameCache is not null && pixelsMoved &&
-            _frameCacheRevision == session.Revision && _frameCacheEpoch == _frameEpoch &&
-            _frameScrollTop == ScrollTop(session) &&
-            _frameCacheCursor == cursorOn && PresentFrameCache(ds))
-        {
-            return true;
-        }
-
         if (_shaderEffects.Count == 0)
         {
-            RenderToFrameCache(ds, state, session, cursorOn, viewportWidth, viewportHeight,
-                resources, changed, pixelWidth, pixelHeight);
+            RenderScene(ds, state, session, cursorOn, viewportWidth, viewportHeight, resources, changed);
             return true;
         }
 
@@ -1576,126 +1533,6 @@ public sealed unsafe class TerminalRenderer
 
         DrawShaderChain(ds, _shaderTarget, viewportWidth, viewportHeight);
         return true;
-    }
-
-    /// <summary>
-    /// Presents the cached frame. A target that cannot be drawn any more (a lost device) is
-    /// dropped so the next frame renders the scene from scratch.
-    /// </summary>
-    private bool PresentFrameCache(CanvasDrawingSession ds)
-    {
-        try
-        {
-            ds.DrawImage(_frameCache!);
-            return true;
-        }
-        catch (Exception error)
-        {
-            Diag.Debug("render.cache", error.Message);
-            ReleaseFrameCache();
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// Draws one complete frame into <see cref="_frameCache"/> and presents it. Keeping the
-    /// pixels costs one extra blit on a frame that drew the grid anyway, and is what lets the
-    /// frames between two coalesced resizes present themselves for free (see <see cref="Render"/>).
-    /// </summary>
-    private void RenderToFrameCache(CanvasDrawingSession ds, IntPtr state, TerminalSession session,
-        bool cursorOn, float viewportWidth, float viewportHeight, ICanvasResourceCreator resources,
-        bool changed, float pixelWidth, float pixelHeight)
-    {
-        CanvasRenderTarget? target = EnsureFrameCache(resources, pixelWidth, pixelHeight);
-        if (target is null)
-        {
-            RenderScene(ds, state, session, cursorOn, viewportWidth, viewportHeight, resources, changed);
-            return;
-        }
-
-        using (CanvasDrawingSession inner = target.CreateDrawingSession())
-        {
-            // The canvas clears itself every Draw; a target keeps the last frame.
-            inner.Clear(Microsoft.UI.Colors.Transparent);
-            RenderScene(inner, state, session, cursorOn, viewportWidth, viewportHeight, resources, changed);
-        }
-
-        try
-        {
-            // 1:1: the target is allocated in pixels at the same DPI and rounds up to a block.
-            ds.DrawImage(target);
-        }
-        catch (Exception error)
-        {
-            Diag.Debug("render.cache", error.Message);
-            ReleaseFrameCache();
-            RenderScene(ds, state, session, cursorOn, viewportWidth, viewportHeight, resources, changed);
-            return;
-        }
-
-        _frameCacheCursor = cursorOn;
-        _frameCacheRevision = session.Revision;
-        _frameCacheEpoch = _frameEpoch;
-        _frameScrollTop = ScrollTop(session);
-        _framePixelsW = pixelWidth;
-        _framePixelsH = pixelHeight;
-    }
-
-    /// <summary>
-    /// The frame cache, or null when no target can be created (a lost device falls back to
-    /// drawing straight to the canvas). Rounded up to a 256 px block so a drag, which changes
-    /// the size by a pixel or two per frame, does not allocate a new target per frame.
-    /// </summary>
-    private CanvasRenderTarget? EnsureFrameCache(ICanvasResourceCreator resources, float pixelWidth, float pixelHeight)
-    {
-        const int Block = 256;
-        float width = MathF.Max(Block, MathF.Ceiling(pixelWidth / Block) * Block);
-        float height = MathF.Max(Block, MathF.Ceiling(pixelHeight / Block) * Block);
-        float dpi = 96f * _rasterizationScale;
-
-        if (_frameCache is not null &&
-            MathF.Abs(width - _frameCacheW) < 0.5f &&
-            MathF.Abs(height - _frameCacheH) < 0.5f &&
-            MathF.Abs(dpi - _frameCacheDpi) < 0.01f)
-        {
-            return _frameCache;
-        }
-
-        ReleaseFrameCache();
-        try
-        {
-            _frameCache = new CanvasRenderTarget(resources, width, height, dpi);
-            _frameCacheW = width;
-            _frameCacheH = height;
-            _frameCacheDpi = dpi;
-        }
-        catch (Exception error)
-        {
-            Diag.Debug("render.cache", error.Message);
-            return null;
-        }
-        return _frameCache;
-    }
-
-    /// <summary>
-    /// Top row of the viewport. Scrolling moves the content without advancing the session's
-    /// revision, so it is part of what the cached frame shows.
-    /// </summary>
-    private static ulong ScrollTop(TerminalSession session) =>
-        session.Scrollbar(out _, out ulong offset, out _) ? offset : 0;
-
-    /// <summary>Drops the cached frame; the next one renders the scene in full.</summary>
-    private void ReleaseFrameCache()
-    {
-        _frameCache?.Dispose();
-        _frameCache = null;
-        _frameCacheW = 0;
-        _frameCacheH = 0;
-        _frameCacheDpi = 0;
-        _frameCacheRevision = -1;
-        _frameCacheEpoch = -1;
-        _framePixelsW = 0;
-        _framePixelsH = 0;
     }
 
     /// <summary>Draws the terminal itself, either directly or into the shader scene target.</summary>
