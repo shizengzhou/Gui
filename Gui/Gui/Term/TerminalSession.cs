@@ -335,6 +335,7 @@ public sealed unsafe class TerminalSession : IDisposable
         if (_terminal == IntPtr.Zero || _pty is not null) return false;
 
         if (string.IsNullOrEmpty(command)) command = DefaultShellPath();
+        command = PreferGitBash(command);
         string executable = ExecutableToken(command);
         _shellExecutable = executable;
         // The wrapper decides for itself whether it can add anything: a shell with arguments
@@ -2057,8 +2058,30 @@ public sealed unsafe class TerminalSession : IDisposable
     /// </summary>
     internal static string PreferredShellPath(string command)
     {
-        string path = string.IsNullOrEmpty(command) ? DefaultShellPath() : ExecutableToken(command);
+        string path = string.IsNullOrEmpty(command) ? DefaultShellPath() : ExecutableToken(PreferGitBash(command));
         return FollowAlias(ResolveExecutable(path));
+    }
+
+    /// <summary>
+    /// Windows resolves a bare "bash" to the WSL launcher in System32 before it looks at
+    /// PATH, so a profile that names bash would quietly start WSL. When Git for Windows is
+    /// installed, the command is pointed at its bash.exe; everything after the shell word
+    /// (flags, scripts) is kept as the user wrote it.
+    /// </summary>
+    private static string PreferGitBash(string command)
+    {
+        string trimmed = command.Trim();
+        string token = FirstToken(trimmed);
+        if (token.Length == 0) return command;
+        if (token.IndexOf('\\') >= 0 || token.IndexOf('/') >= 0) return command;
+        if (!Path.GetFileNameWithoutExtension(token).Equals("bash", StringComparison.OrdinalIgnoreCase))
+            return command;
+        // Only a leading, unquoted token is replaced; anything else is left alone.
+        if (!trimmed.StartsWith(token, StringComparison.OrdinalIgnoreCase)) return command;
+        if (ShellProfiles.GitBashExecutable() is not { } bash) return command;
+
+        string rest = trimmed.Length > token.Length ? trimmed[token.Length..] : string.Empty;
+        return "\"" + bash + "\"" + rest;
     }
 
     private static string ResolveExecutable(string path)

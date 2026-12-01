@@ -26,6 +26,7 @@ public class StringsTests
     private static readonly string[] Untranslated =
     {
         nameof(Strings.SettingsCommandAuto),
+        nameof(Strings.SettingsProfileDirectoryPlaceholder),
     };
 
     private static PropertyInfo[] TranslatedProperties => TextProperties

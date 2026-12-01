@@ -142,6 +142,7 @@ public static class Strings
     public static string SettingsNavKeys => Pick("Key bindings", "快捷键");
     public static string SettingsNavAbout => Pick("About", "关于");
     public static string SettingsNavNotifications => Pick("Notifications", "通知");
+    public static string SettingsNavProfiles => Pick("Profiles", "配置文件");
     public static string SettingsWindow => Pick("Window", "窗口");
     public static string SettingsWindowSaveState => Pick("Save window state", "保存窗口状态");
     public static string SettingsConfirmClose => Pick("Confirm before closing", "关闭前确认");
@@ -207,6 +208,28 @@ public static class Strings
         Pick("Inherit working directory in new tabs", "新标签页继承工作目录");
     public static string SettingsSplitInheritWorkingDirectory =>
         Pick("Inherit working directory in new splits", "新分屏继承工作目录");
+
+    // ---- profiles ----
+    public static string SettingsProfilesDescription => Pick(
+        "Right-click the new-tab button or use the command palette.",
+        "右键“新建标签页”按钮和命令面板中可用。");
+    public static string SettingsProfileName => Pick("Name", "名称");
+    public static string SettingsProfileCommand => Pick("Command", "命令");
+    public static string SettingsProfileWorkingDirectory => Pick("Working directory", "工作目录");
+    public static string SettingsProfileAdministrator => Pick("Run as administrator", "以管理员运行");
+    public static string SettingsProfileAdminHint => Pick(
+        "Opens in a separate elevated window", "在单独的提权窗口中打开");
+    public static string SettingsProfileAdd => Pick("Add profile", "添加配置文件");
+    public static string SettingsProfileSave => Pick("Save", "保存");
+    public static string SettingsProfileEdit => Pick("Edit", "编辑");
+    public static string SettingsProfileDelete => Pick("Delete", "删除");
+    public static string SettingsProfileDeleteTitle => Pick("Delete profile?", "删除配置文件？");
+    public static string SettingsProfileAddTitle => Pick("Add profile", "添加配置文件");
+    public static string SettingsProfileEditTitle => Pick("Edit profile", "编辑配置文件");
+    public static string SettingsProfileDirectoryPlaceholder => "%USERPROFILE%";
+    public static string NewTabWithProfile(string name) =>
+        Pick("New tab: " + name, "新建标签页：" + name);
+    public static string NewTabWith => Pick("New tab with", "使用配置文件新建标签页");
     public static string SettingsRightClickAction => Pick("Right-click action", "右键菜单");
     public static string SettingsRightClickContextMenu => Pick("Context menu", "上下文菜单");
     public static string SettingsRightClickPaste => Pick("Paste", "粘贴");

@@ -702,6 +702,7 @@ public sealed partial class Workspace
         {
             if (_paletteLayer is { Visibility: Visibility.Visible }) HideCommandPalette();
             CloseMainMenu();
+            CloseNewTabMenu();
             if (!_composing) return;
             _imeDiscard = true;
             ShowImeComposition();
@@ -1110,7 +1111,7 @@ public sealed partial class Workspace
                 },
                 PrimaryButtonText = Strings.CloseWindow,
                 CloseButtonText = Strings.Cancel,
-                DefaultButton = ContentDialogButton.Close,
+                DefaultButton = ContentDialogButton.Primary,
             };
             return await dialog.ShowAsync() == ContentDialogResult.Primary;
         }
@@ -1154,7 +1155,7 @@ public sealed partial class Workspace
                 },
                 PrimaryButtonText = Strings.CloseTerminal,
                 CloseButtonText = Strings.Cancel,
-                DefaultButton = ContentDialogButton.Close,
+                DefaultButton = ContentDialogButton.Primary,
             };
             return await dialog.ShowAsync() == ContentDialogResult.Primary;
         }
@@ -1915,6 +1916,44 @@ public sealed partial class Workspace
 
     [DllImport("user32.dll")]
     private static extern short GetKeyState(int key);
+
+    private const uint TokenQuery = 0x0008;
+    private const int TokenElevationInformation = 20;
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool GetTokenInformation(IntPtr token, int infoClass, out int info,
+        int length, out int lengthNeeded);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll")]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    /// <summary>
+    /// True when this process runs elevated. Windows Terminal badges the tabs of an
+    /// elevated window with a shield, and the profile launcher opens such a window for a
+    /// profile marked "run as administrator".
+    /// </summary>
+    private static readonly bool Elevated = DetectElevation();
+
+    private static bool DetectElevation()
+    {
+        if (!OpenProcessToken(GetCurrentProcess(), TokenQuery, out IntPtr token)) return false;
+        try
+        {
+            // TOKEN_ELEVATION is a single DWORD.
+            return GetTokenInformation(token, TokenElevationInformation, out int elevated, 4, out _) &&
+                elevated != 0;
+        }
+        finally
+        {
+            CloseHandle(token);
+        }
+    }
 
     [DllImport("user32.dll")]
     private static extern IntPtr SendMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);

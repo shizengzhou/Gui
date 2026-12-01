@@ -53,7 +53,12 @@ internal static class ShellProfiles
         return profiles;
     }
 
-    private static ShellProfile? GitBash()
+    /// <summary>
+    /// Git for Windows' bash.exe, or null when it is not installed. A bare "bash" is resolved
+    /// to the WSL launcher in System32 before PATH, so a command that means Git Bash has to
+    /// point at this file instead.
+    /// </summary>
+    internal static string? GitBashExecutable()
     {
         string? install = ReadString(Registry.LocalMachine, GitKey, "InstallPath")
             ?? ReadString(Registry.CurrentUser, GitKey, "InstallPath");
@@ -64,7 +69,13 @@ internal static class ShellProfiles
         }
 
         string bash = Path.Combine(install, "bin", "bash.exe");
-        if (!File.Exists(bash)) return null;
+        return File.Exists(bash) ? bash : null;
+    }
+
+    private static ShellProfile? GitBash()
+    {
+        string? bash = GitBashExecutable();
+        if (bash is null) return null;
 
         // The command line Git's own Windows Terminal fragment uses.
         string command = "\"" + bash.Replace('\\', '/') + "\" -i -l";

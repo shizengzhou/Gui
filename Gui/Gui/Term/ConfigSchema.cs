@@ -244,6 +244,7 @@ public static class ConfigSchema
         new("debug-tap", ConfigKind.Bool, ConfigPlatform.All, "record the raw VT byte stream"),
         new("crash-dumps", ConfigKind.Bool, ConfigPlatform.All, "ask Windows for a full crash dump"),
         new("notify-on-program-status", ConfigKind.Text, ConfigPlatform.All, "OSC 7501 status notifications"),
+        new("profile", ConfigKind.List, ConfigPlatform.All, "profile ids for new tabs"),
     };
 
     private static readonly Dictionary<string, ConfigOption> Index = BuildIndex();

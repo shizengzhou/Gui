@@ -721,6 +721,13 @@ public sealed partial class Workspace
         MakeRow(Strings.ToggleQuickTerminal, _keybinds.Label("toggle_quick_terminal", string.Empty),
             _paletteItems, QuickTerminal.Toggle);
         MakeRow(Strings.NewTab, "Ctrl+Shift+T", _paletteItems, () => Activate(IndexOf(NewTab())));
+        // One row per profile, so the configured shells are reachable without the pointer.
+        foreach (TerminalProfile profile in _config.Profiles)
+        {
+            TerminalProfile captured = profile;
+            MakeRow(Strings.NewTabWithProfile(profile.Name), string.Empty, _paletteItems,
+                () => OpenProfile(captured));
+        }
         MakeRow(Strings.HelpCheckForUpdates, string.Empty, _paletteItems,
             () => _ = RunUpdateCheckAsync(userInitiated: true));
         MakeRow(Strings.Settings, "Ctrl+,", _paletteItems, ShowSettings);
@@ -1659,6 +1666,17 @@ public sealed partial class Workspace
     }
 
     /// <summary>
+    /// Closes the right-click profile menu from a caption press. Like the hamburger menu, the
+    /// flyout's light dismiss never sees a press on a drag-bar window.
+    /// </summary>
+    private void CloseNewTabMenu()
+    {
+        MenuFlyout? menu = _newTabMenu;
+        _newTabMenu = null;
+        menu?.Hide();
+    }
+
+    /// <summary>
     /// The hamburger menu shared by the title bar and the rail.
     /// </summary>
     private MenuFlyout BuildMainMenu()
@@ -1680,6 +1698,7 @@ public sealed partial class Workspace
         };
         newTab.Click += (_, _) => Activate(IndexOf(NewTab()));
         file.Items.Add(newTab);
+        if (BuildNewTabWithMenu() is { } newTabWith) file.Items.Add(newTabWith);
 
         var newWindow = new MenuFlyoutItem
         {

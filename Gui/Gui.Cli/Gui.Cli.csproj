@@ -47,6 +47,7 @@
     <Compile Include="../Gui/Strings.cs" Link="Strings.cs" />
     <Compile Include="../Gui/Diag.cs" Link="Diag.cs" />
     <Compile Include="../Gui/Term/Config.cs" Link="Config.cs" />
+    <Compile Include="../Gui/Term/TerminalProfiles.cs" Link="TerminalProfiles.cs" />
     <Compile Include="../Gui/Term/ConfigSchema.cs" Link="ConfigSchema.cs" />
     <Compile Include="../Gui/Term/ColorReport.cs" Link="ColorReport.cs" />
     <Compile Include="../Gui/Term/FontCatalog.cs" Link="FontCatalog.cs" />

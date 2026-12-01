@@ -274,6 +274,9 @@ public static class Theme
     /// </summary>
     public static Color CloseHover() => Rgba(255, 0xE8, 0x11, 0x23);
 
+    /// <summary>WinUI's critical (danger) red, used as the fill of a destructive button.</summary>
+    public static Color Danger() => Rgba(255, 0xC4, 0x2B, 0x1C);
+
     /// <summary>
     /// Minimize/maximize hover: the native title bar's roughly 10% black (light) and 9%
     /// white (dark), kept as a tint so a custom theme still colours the chrome.

@@ -115,6 +115,8 @@ public sealed class Config
     public Language Language = Language.English;   // "language"; unset follows the system
     public string InitialCommand = string.Empty;   // empty: same as Command
     public string WorkingDirectory = string.Empty; // empty: %USERPROFILE%
+    public List<TerminalProfile> Profiles = new(); // "profile" ids, resolved from ProfilesDirectory
+    public string ProfilesDirectory = string.Empty; // the profiles folder beside the config file
     public string WindowTitle = string.Empty;      // empty: follow the active pane title
     public bool Maximize;                          // "maximize": start maximized
     public bool Fullscreen;                        // "fullscreen": start fullscreen
@@ -504,6 +506,7 @@ public sealed class Config
 
         var config = new Config();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        config.ProfilesDirectory = TerminalProfiles.DirectoryFor(all.Count > 0 ? all[0] : ConfigFile());
         foreach (string file in all) config.LoadFile(file, seen, 0);
         config.Resolve();
         return config;
@@ -520,6 +523,8 @@ public sealed class Config
         Language = other.Language;
         InitialCommand = other.InitialCommand;
         WorkingDirectory = other.WorkingDirectory;
+        Profiles = new List<TerminalProfile>(other.Profiles);
+        ProfilesDirectory = other.ProfilesDirectory;
         WindowTitle = other.WindowTitle;
         Maximize = other.Maximize;
         Fullscreen = other.Fullscreen;
@@ -715,6 +720,7 @@ public sealed class Config
     public static Config Load(string file)
     {
         var config = new Config();
+        config.ProfilesDirectory = TerminalProfiles.DirectoryFor(file);
         bool present;
         try
         {
@@ -1221,6 +1227,7 @@ public sealed class Config
             : _languageRejected ? Language.English : DetectSystemLanguage();
         InitialCommand = Last("initial-command") ?? string.Empty;
         WorkingDirectory = Last("working-directory") ?? string.Empty;
+        Profiles = TerminalProfiles.Load(_values, ProfilesDirectory);
         WindowTitle = Last("title") ?? string.Empty;
         Maximize = GetBool("maximize", false);
         Fullscreen = ParseFullscreen(Last("fullscreen"));

@@ -245,6 +245,9 @@ public sealed partial class Workspace
 
     /// <summary>The hamburger menu while it is open.</summary>
     private MenuFlyout? _mainMenu;
+
+    /// <summary>The right-click profile menu on the new-tab button, while it is open.</summary>
+    private MenuFlyout? _newTabMenu;
     private ChromeButton? _closeCaption;
 
 
@@ -1777,6 +1780,11 @@ public sealed partial class Workspace
             RailTip(add, Strings.NewTab, "new_tab", "Ctrl+Shift+T");
             add.SetAccessibleName(Strings.NewTab);
             add.Click += (_, _) => RequestNewTab();
+            add.RightTapped += (_, args) =>
+            {
+                args.Handled = true;
+                ShowNewTabProfilesMenu(add);
+            };
             topTools.Children.Add(add);
 
             // The hamburger holds the window's main menu (File, command palette, settings,
@@ -1965,6 +1973,11 @@ public sealed partial class Workspace
         RailTip(add, Strings.NewTab, "new_tab", "Ctrl+Shift+T");
         add.SetAccessibleName(Strings.NewTab);
         add.Click += (_, _) => Activate(IndexOf(NewTab()));
+        add.RightTapped += (_, args) =>
+        {
+            args.Handled = true;
+            ShowNewTabProfilesMenu(add);
+        };
         tools.Children.Add(add);
 
         // The hamburger opens the main menu here too; the rail's own new-tab button stays
@@ -2706,6 +2719,173 @@ public sealed partial class Workspace
         return AddTab(ShellDisplayName(_config.Command), null, pane, new SplitNode { Pane = pane });
     }
 
+    /// <summary>
+    /// Opens a tab from a profile. An elevated profile cannot share this window's console
+    /// (a ConPTY child inherits Gui's integrity level), so it opens an elevated window,
+    /// which is what Windows Terminal does for its administrator profiles.
+    /// </summary>
+    internal void OpenProfile(TerminalProfile profile)
+    {
+        if (profile.Administrator)
+        {
+            LaunchElevatedWindow(profile);
+            return;
+        }
+
+        OpenTab(ProfileDirectory(profile),
+            string.IsNullOrWhiteSpace(profile.Command) ? null : profile.Command,
+            profile.Name);
+    }
+
+    private void LaunchElevatedWindow(TerminalProfile profile)
+    {
+        string exe = Environment.ProcessPath ?? "Gui.exe";
+        var arguments = new StringBuilder("--no-session-save");
+        if (ProfileDirectory(profile) is { } directory)
+            arguments.Append(" --working-directory=").Append(QuoteLaunchArg(directory));
+        if (!string.IsNullOrWhiteSpace(profile.Command))
+            arguments.Append(" -e ").Append(QuoteLaunchArg(profile.Command));
+
+        var info = new ProcessStartInfo(exe)
+        {
+            UseShellExecute = true,
+            Verb = "runas",
+            Arguments = arguments.ToString(),
+        };
+        try
+        {
+            Process.Start(info);
+        }
+        catch (System.ComponentModel.Win32Exception error) when (error.NativeErrorCode == 1223)
+        {
+            // The user declined the elevation prompt; the window simply does not open.
+            Diag.Debug("profile.elevate", "cancelled");
+        }
+        catch (Exception error)
+        {
+            Diag.Warn("profile.elevate", error.Message);
+        }
+    }
+
+    /// <summary>The profile's starting directory with "~" and "%VAR%" expanded, or null.</summary>
+    private static string? ProfileDirectory(TerminalProfile profile)
+    {
+        string directory = profile.WorkingDirectory.Trim();
+        if (directory.Length == 0) return null;
+
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (directory == "~") directory = home;
+        else if (directory.StartsWith("~/", StringComparison.Ordinal) ||
+                 directory.StartsWith("~\\", StringComparison.Ordinal))
+            directory = System.IO.Path.Combine(home, directory[2..]);
+        return Environment.ExpandEnvironmentVariables(directory);
+    }
+
+    /// <summary>
+    /// Quotes one argument the way CommandLineToArgvW reads it back, so a path with spaces
+    /// and a command that already carries quotes both reach the new process intact.
+    /// </summary>
+    private static string QuoteLaunchArg(string value)
+    {
+        if (value.Length > 0 && value.IndexOfAny(new[] { ' ', '\t', '"' }) < 0) return value;
+
+        var builder = new StringBuilder(value.Length + 8);
+        builder.Append('"');
+        int backslashes = 0;
+        foreach (char c in value)
+        {
+            if (c == '\\')
+            {
+                backslashes++;
+                continue;
+            }
+            if (c == '"')
+            {
+                builder.Append('\\', backslashes * 2 + 1);
+                builder.Append('"');
+                backslashes = 0;
+                continue;
+            }
+            builder.Append('\\', backslashes);
+            backslashes = 0;
+            builder.Append(c);
+        }
+        builder.Append('\\', backslashes * 2);
+        builder.Append('"');
+        return builder.ToString();
+    }
+
+    /// <summary>
+    /// Right-click on either new-tab button: the profiles, like Windows Terminal's dropdown.
+    /// A plain left click keeps opening the config's own tab.
+    /// </summary>
+    private void ShowNewTabProfilesMenu(ChromeButton anchor)
+    {
+        var menu = new MenuFlyout
+        {
+            Placement = _placement == TabPlacement.Left
+                ? Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft
+                : Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight,
+        };
+
+        var plain = new MenuFlyoutItem
+        {
+            Text = Strings.NewTab,
+            KeyboardAcceleratorTextOverride = _keybinds.Label("new_tab", "Ctrl+Shift+T"),
+        };
+        plain.Click += (_, _) => RequestNewTab();
+        menu.Items.Add(plain);
+
+        IReadOnlyList<TerminalProfile> profiles = _config.Profiles;
+        if (profiles.Count > 0) menu.Items.Add(new MenuFlyoutSeparator());
+        foreach (TerminalProfile profile in profiles)
+        {
+            TerminalProfile captured = profile;
+            var item = new MenuFlyoutItem { Text = profile.Name };
+            if (profile.Administrator)
+            {
+                // Windows Terminal's admin badge: the "Admin" glyph (a window with a shield).
+                item.Icon = new FontIcon { Glyph = "\uE7EF" };
+                ToolTipService.SetToolTip(item, Strings.SettingsProfileAdministrator);
+            }
+            item.Click += (_, _) => OpenProfile(captured);
+            menu.Items.Add(item);
+        }
+
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_newTabMenu, menu)) _newTabMenu = null;
+        };
+        _newTabMenu = menu;
+        menu.ShowAt(anchor);
+    }
+
+    /// <summary>
+    /// The "New tab with" submenu: one entry per profile, each opening a tab with that
+    /// profile's command, directory and elevation. Null when the list is empty.
+    /// </summary>
+    private MenuFlyoutSubItem? BuildNewTabWithMenu()
+    {
+        IReadOnlyList<TerminalProfile> profiles = _config.Profiles;
+        if (profiles.Count == 0) return null;
+
+        var submenu = new MenuFlyoutSubItem { Text = Strings.NewTabWith };
+        foreach (TerminalProfile profile in profiles)
+        {
+            TerminalProfile captured = profile;
+            var item = new MenuFlyoutItem { Text = profile.Name };
+            if (profile.Administrator)
+            {
+                // Windows Terminal's admin badge: the "Admin" glyph (a window with a shield).
+                item.Icon = new FontIcon { Glyph = "\uE7EF" };
+                ToolTipService.SetToolTip(item, Strings.SettingsProfileAdministrator);
+            }
+            item.Click += (_, _) => OpenProfile(captured);
+            submenu.Items.Add(item);
+        }
+        return submenu;
+    }
+
     /// <summary>Rebuilds a tab another window handed over, keeping its running sessions.</summary>
     private Tab NewTabFrom(MovedTab moved)
     {
@@ -3006,6 +3186,9 @@ public sealed partial class Workspace
 
         var chipGrid = new Grid();
         AddAutoColumn(chipGrid);
+        // The elevation badge has its own slot, so a plain tab keeps the same title position
+        // as an elevated one.
+        AddAutoColumn(chipGrid);
         AddStarColumn(chipGrid);
         AddAutoColumn(chipGrid);
         AddAutoColumn(chipGrid);
@@ -3044,10 +3227,19 @@ public sealed partial class Workspace
 
         chipGrid.Children.Add(iconSlot);
 
+        // Windows Terminal's elevated badge: every tab of an elevated window carries a shield
+        // in front of its title. The unit is the profile launcher's admin window.
+        var elevationBadge = Glyph('\uE7EF', 12, ChromeTextBodyBrush());
+        elevationBadge.VerticalAlignment = VerticalAlignment.Center;
+        elevationBadge.Margin = new Thickness(0, 0, 4, 0);
+        elevationBadge.Visibility = Elevated ? Visibility.Visible : Visibility.Collapsed;
+        Grid.SetColumn(elevationBadge, 1);
+        chipGrid.Children.Add(elevationBadge);
+
         tab.ChipText = Label(tab.Title, Theme.FontBody, ChromeTextBodyBrush());
         tab.ChipText.FontFamily = TitleFontFamily();
         tab.ChipText.Margin = new Thickness(0, 0, 8, 0);
-        Grid.SetColumn(tab.ChipText, 1);
+        Grid.SetColumn(tab.ChipText, 2);
         chipGrid.Children.Add(tab.ChipText);
 
         // Inline rename: the label swaps for a TextBox in the same column, so the title is
@@ -3089,7 +3281,7 @@ public sealed partial class Workspace
         tab.ChipEditor.LostFocus += (_, _) => EndRename(self, true);
         // Keep the press inside the editor; the chip would otherwise start a tab drag.
         tab.ChipEditor.PointerPressed += (_, args) => args.Handled = true;
-        Grid.SetColumn(tab.ChipEditor, 1);
+        Grid.SetColumn(tab.ChipEditor, 2);
         chipGrid.Children.Add(tab.ChipEditor);
 
         tab.ChipClose = new ChromeButton(Glyph('\uE711', 10, ChromeIconFaintBrush()), 16, 16,
@@ -3116,7 +3308,7 @@ public sealed partial class Workspace
                 if (index >= 0) CloseTab(index);
             });
         };
-        Grid.SetColumn(tab.ChipClose, 2);
+        Grid.SetColumn(tab.ChipClose, 3);
         chipGrid.Children.Add(tab.ChipClose);
 
         // A thin separator between two inactive tabs. It lives in the 2px gutter *before*
