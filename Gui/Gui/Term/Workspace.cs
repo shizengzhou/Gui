@@ -1063,6 +1063,10 @@ public sealed partial class Workspace
         foreach (var entry in _themedBrushes)
             entry.Brush.Color = entry.Color();
 
+        // The settings page builds two resources from raw colours (the focused field's
+        // underline); refresh them in the same pass.
+        RefreshSettingsBrushes();
+
         // A rebuilt page leaves its old buttons behind; drop them as they go.
         for (int i = _chromeButtons.Count - 1; i >= 0; i--)
         {

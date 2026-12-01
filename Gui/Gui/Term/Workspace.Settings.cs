@@ -13,6 +13,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Windows.Foundation;
 using Windows.System;
 
 namespace Gui.Term;
@@ -59,6 +60,12 @@ public sealed partial class Workspace
     private Grid? _settingsPages;
     private string _settingsPage = "general";
 
+    /// <summary>
+    /// The focused field's underline. It is a gradient of two fixed colours rather than a
+    /// shared themed brush, so a theme change has to recolour its stops in place.
+    /// </summary>
+    private LinearGradientBrush? _fieldFocusRing;
+
     /// <summary>A profile dialog is already up; WinUI refuses a second ContentDialog.</summary>
     private bool _profileDialogOpen;
 
@@ -98,6 +105,7 @@ public sealed partial class Workspace
         _settingsSearchView = null;
         _settingsSearchResults = null;
         _settingsFirstHit = null;
+        _fieldFocusRing = null;
 
         _settingsLayer = new Grid
         {
@@ -124,7 +132,6 @@ public sealed partial class Workspace
         // the cards around it. The page root carries them, so each control inherits the set.
         Brush fieldStroke = PanelStrokeBrush();
         Brush fieldStrokeStrong = StrokeStrongBrush();
-        Brush fieldAccent = AccentBrush();
         foreach (string key in new[]
                  {
                      "TextControlBorderBrush", "TextControlBorderBrushDisabled",
@@ -141,10 +148,22 @@ public sealed partial class Workspace
         {
             _settingsLayer.Resources[key] = fieldStrokeStrong;
         }
-        foreach (string key in new[] { "TextControlBorderBrushFocused" })
+
+        // Fluent's focused field is a grey outline with a 2 DIP accent line under the text, and
+        // it gets there with a gradient that only paints the bottom edge. A solid accent brush
+        // lights the whole outline like a ring instead, so keep the stock gradient shape and
+        // swap only its two colours for the theme's accent and stroke.
+        var focusedRing = new LinearGradientBrush
         {
-            _settingsLayer.Resources[key] = fieldAccent;
-        }
+            MappingMode = BrushMappingMode.Absolute,
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(0, 2),
+            RelativeTransform = new ScaleTransform { ScaleY = -1, CenterY = 0.5 },
+        };
+        focusedRing.GradientStops.Add(new GradientStop { Offset = 1.0, Color = Theme.Accent() });
+        focusedRing.GradientStops.Add(new GradientStop { Offset = 1.0, Color = Theme.Stroke() });
+        _settingsLayer.Resources["TextControlBorderBrushFocused"] = focusedRing;
+        _fieldFocusRing = focusedRing;
 
         // The fill behind a field: flat on the card until the pointer is on it, then the same
         // subtle tint a row takes, so hovering no longer brings Fluent's white back.
@@ -366,6 +385,18 @@ public sealed partial class Workspace
         _settingsNav = nav;
 
         return nav;
+    }
+
+    /// <summary>
+    /// Recolours the page resources that were built from theme colours instead of a shared
+    /// themed brush, so an open settings page follows a theme change like the rest of the
+    /// window (the shared brushes are refreshed by the caller).
+    /// </summary>
+    private void RefreshSettingsBrushes()
+    {
+        if (_fieldFocusRing is not { GradientStops.Count: 2 } ring) return;
+        ring.GradientStops[0].Color = Theme.Accent();
+        ring.GradientStops[1].Color = Theme.Stroke();
     }
 
     private ChromeButton SettingsNavItem(string page, char glyph, string label)

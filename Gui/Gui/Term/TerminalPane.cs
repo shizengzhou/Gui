@@ -198,6 +198,8 @@ public sealed class TerminalPane
     private Border? _searchField;
     private TextBox? _searchBox;
     private TextBlock? _searchCount;
+    /// <summary>The find bar's previous/next/close buttons, so a theme pass can recolour them.</summary>
+    private readonly List<ChromeButton> _searchButtons = new();
     private DispatcherQueueTimer? _searchTimer;
     private bool _searchActive;
     private bool _searchSelectPending;
@@ -1438,9 +1440,11 @@ public sealed class TerminalPane
             FontSize = Theme.FontSmall,
         };
         var button = new ChromeButton(icon, 24, 24, new CornerRadius(Theme.RadiusChip));
-        // The find bar sits on the terminal surface, so its hover follows that palette.
-        button.SetColors(Theme.TextFaint, Theme.TextStrong, hoverFill: Theme.ChipHover);
+        // Same treatment as the pane's header icon buttons: neutral chrome icons that follow
+        // the window's brightness, not the terminal theme's colours.
+        button.SetColors(Theme.PaneIconFaint, Theme.PaneIconStrong, hoverFill: Theme.ChipHover);
         button.SetAccessibleName(name);
+        _searchButtons.Add(button);
         RoutedEventHandler searchButtonClick = (_, _) => handler();
         button.Click += searchButtonClick;
         _unsubscribes.Add(() => button.Click -= searchButtonClick);
@@ -2984,10 +2988,13 @@ public sealed class TerminalPane
         if (_searchCount is not null)
             _searchCount.Foreground = new SolidColorBrush(Theme.TextFaint());
 
-        // The find-bar glyphs own shared brushes created when the bar was built; recolor
-        // them here or they keep the previous theme's colour and vanish on a theme switch.
+        // The header actions and the find bar's glyph buttons own brushes created when they
+        // were built; recolour them here or they keep the previous theme's colour and vanish
+        // on a theme switch.
         foreach (ActionVisual action in _actionVisuals)
             action.Button.ApplyTheme();
+        foreach (ChromeButton button in _searchButtons)
+            button.ApplyTheme();
 
         ApplyFocusState();
 
