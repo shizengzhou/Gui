@@ -117,6 +117,28 @@ internal sealed class ChromeButton : Button
         ApplyTheme();
     }
 
+    /// <summary>
+    /// Returns the button to its resting face for a hide, and reports whether it was hovered.
+    /// Collapsing an element under the pointer raises no PointerExited, so the template stays
+    /// in PointerOver - and the click's own state update re-asserts it even after a reset, on
+    /// its own schedule. The frame the button was last rendered with therefore carries the
+    /// hover chip, and a hidden host presents that retained frame for the first moments of its
+    /// next show. Recolouring the very brush instances the PointerOver storyboard paints makes
+    /// that frame restful whatever the state machine does; <see cref="ApplyTheme"/> brings the
+    /// hover colours back for the next show.
+    /// </summary>
+    public bool ResetHover()
+    {
+        bool hovered = _hovered;
+        _hovered = false;
+        ApplyTheme();
+        VisualStateManager.GoToState(this, "Normal", false);
+        _hoverFill.Color = _fill.Color;
+        _pressedFill.Color = _fill.Color;
+        PaintIcon(_iconBrush);
+        return hovered;
+    }
+
     /// <summary>Re-reads every colour. Called from the chrome's theme pass.</summary>
     public void ApplyTheme()
     {

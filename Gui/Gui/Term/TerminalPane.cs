@@ -202,6 +202,8 @@ public sealed class TerminalPane
     private readonly List<ChromeButton> _searchButtons = new();
     private DispatcherQueueTimer? _searchTimer;
     private bool _searchActive;
+    private bool _searchCollapsePending;
+    private int _searchCollapseSkips;
     private bool _searchSelectPending;
     private bool _searchComposing;
     private string _searchQuery = string.Empty;
@@ -1465,6 +1467,10 @@ public sealed class TerminalPane
 
         _searchActive = true;
         _searchComposing = false;
+        _searchBar.IsHitTestVisible = true;
+        // HideSearch recolours the buttons for the hidden frame it leaves behind; put the
+        // hover colours back before the bar can be seen again.
+        foreach (ChromeButton button in _searchButtons) button.ApplyTheme();
         _searchBar.Visibility = Visibility.Visible;
         _searchBox.Focus(FocusState.Programmatic);
         _searchBox.SelectAll();
@@ -1487,7 +1493,26 @@ public sealed class TerminalPane
         _searchSelectPending = false;
         _searchTimer?.Stop();
         _searchQuery = string.Empty;
-        if (_searchBar is not null) _searchBar.Visibility = Visibility.Collapsed;
+        bool anyHovered = false;
+        foreach (ChromeButton button in _searchButtons) anyHovered |= button.ResetHover();
+        // A hovered button's last rendered frame would carry the hover chip, and a hidden
+        // host presents that retained frame for the first moments of its next show. Keep the
+        // bar on screen for one more rendered frame so the resting face actually lands, then
+        // collapse; without hover there is nothing stale to keep out.
+        if (_searchBar is not null && !_searchCollapsePending)
+        {
+            _searchBar.IsHitTestVisible = false;
+            if (anyHovered)
+            {
+                _searchCollapsePending = true;
+                _searchCollapseSkips = 1;
+                CompositionTarget.Rendering += CollapseSearchBarSoon;
+            }
+            else
+            {
+                _searchBar.Visibility = Visibility.Collapsed;
+            }
+        }
         if (_searchCount is not null) _searchCount.Text = string.Empty;
         UpdateSearchFieldPadding();
 
@@ -1495,6 +1520,16 @@ public sealed class TerminalPane
         _renderer.SetSearchSpans(null);
         Redraw();
         OnSearchFocusReleased?.Invoke(this);
+    }
+
+    /// <summary>The first render after a hide still holds the click's frame; collapse after it.</summary>
+    private void CollapseSearchBarSoon(object? sender, object e)
+    {
+        if (_searchCollapseSkips-- > 0) return;
+        CompositionTarget.Rendering -= CollapseSearchBarSoon;
+        _searchCollapsePending = false;
+        if (_searchActive || _searchBar is null) return;
+        _searchBar.Visibility = Visibility.Collapsed;
     }
 
     private void OnSearchKeyDown(object sender, KeyRoutedEventArgs args)
