@@ -1659,6 +1659,11 @@ public sealed unsafe class TerminalRenderer
                 int col = 0;
                 bool spacer = false;
                 byte[]? widths = null;
+                // Search matches are reported in grid coordinates and cover a double-width
+                // glyph's head cell only; its trailing spacer cell is a separate run that
+                // would otherwise keep its plain background. Remember the head's highlight
+                // so the tail can inherit it and both cells paint as one full-width block.
+                Color? wideHeadBg = null;
 
                 while (GhosttyNative.ghostty_render_state_row_cells_next(cells))
                 {
@@ -1743,12 +1748,27 @@ public sealed unsafe class TerminalRenderer
 
                     // Search highlights win over normal and selected cell colors. The selected
                     // match gets its own pair, exactly like Ghostty's find bar.
-                    if (_searchByRow.TryGetValue(viewportY, out List<SearchSpan>? searchRow) &&
-                        FindSearchSpan(searchRow, col, out bool searchSelected))
+                    bool searchHit = false;
+                    bool searchSelected = false;
+                    if (_searchByRow.TryGetValue(viewportY, out List<SearchSpan>? searchRow))
+                        searchHit = FindSearchSpan(searchRow, col, out searchSelected);
+                    if (searchHit)
                     {
                         Color cellBg = bg;
                         bg = SearchBackgroundColor(searchSelected, cellBg);
                         textFg = SearchForegroundColor(searchSelected, fg, cellBg);
+                    }
+
+                    // A wide glyph's tail spacer cell has no glyph of its own and the match
+                    // span stops at the head, so carry the head's highlight onto the tail.
+                    // Both runs then share one background colour and merge into a single
+                    // full-width rectangle instead of highlighting only the left half.
+                    if (wide)
+                        wideHeadBg = searchHit ? bg : null;
+                    else if (!searchHit && wideHeadBg.HasValue)
+                    {
+                        bg = wideHeadBg.Value;
+                        wideHeadBg = null;
                     }
 
                     // "minimum-contrast" lifts text that would otherwise sit too close to its
