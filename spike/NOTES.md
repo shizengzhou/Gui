@@ -174,11 +174,16 @@ ENDED 之后的 TextBox 文本（现版 C# 用“下一 dispatcher turn 读取�
 
 ### P0 剩余
 
-- 100% DPI：Win2D probe 96 DPI 60 fps；reactor app 200% DPI 58.4（面板上限）；待用
-  `SPIKE_DPI=unaware` 的 Win2D app 复测 100%。
+- 100% DPI：Win2D probe 200x50 @96 DPI **60.0 fps**；reactor Win2D app 在
+  `SPIKE_DPI=unaware` 下 scale=1.0、200x49 **59.1 fps**（XAML SwapChainPanel 上限）。
+  200% DPI 下 reactor app 58.4 fps；canvas 53 fps。
 - 无边框自定义 chrome：reactor 0.101 的 `WindowPolicy` 无边框/标题栏控件；需要
   AppWindow/OverlappedPresenter（WASDK winmd 绑定）或裸 Win32 + 自绘 header，未实现。
 - Toast：AppNotification 是 WASDK winmd，windows-rs 默认不投影；unpackaged 激活链路需要
   CLSID/AUMID 与 COM activator，未实现。
-- ARM64：需 `aarch64-pc-windows-msvc` target + build.rs 按架构复制 ghostty/conpty/Win2D；
-  `windows-reactor-setup` 的 ARM64 运行时铺设待验证。
+- ARM64：已验证。`aarch64-pc-windows-msvc` target 经 rsproxy 镜像安装，VS ARM64 链接器存在；
+  `cargo build --target aarch64-pc-windows-msvc --release --bin gui-spike` 成功，exe 为
+  **AA64**（3.3MB），build.rs 按架构复制了 ARM64 的 ghostty-vt.dll、conpty.dll 和
+  Microsoft.Graphics.Canvas.dll（win-arm64）；`windows-reactor-setup` 铺设 ARM64 WASDK
+  运行时。尚未在真实 ARM64 设备上运行/验证 Win2D 与 ConPTY。
+- 无边框/toast：未实现；见上。
