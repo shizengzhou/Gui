@@ -77,7 +77,7 @@ ENDED 之后的 TextBox 文本（现版 C# 用“下一 dispatcher turn 读取�
 
 | 路线 | 空闲 FPS | flood emitter | UI 解析 16MB | 备注 |
 | --- | --- | --- | --- | --- |
-| 现版 C# Gui（HEAD 干净构建） | — | 47.7 MB/s（pipe），endToEnd 0.87s，peak 173.4MB | — | `tests/perf-terminals.ps1 -Terminal gui -Mode emit -MB 16` |
+| 现版 C# Gui（main `ed43459` 干净构建） | — | 49.6 MB/s（pipe），endToEnd 0.85s，peak 128.9MB | — | `tests/perf-terminals.ps1 -Terminal gui -Mode emit -MB 16`；b7cca6f 为 47.7/0.87/173.4 |
 | Win2D COM 探针（96 DPI） | **60.0** | 257.8 ms（~65 MB/s） | 首秒内完成，平均 46.9 fps | 窗口 1100x616，WindowId=HWND，reg-free 激活 |
 | windows-canvas（96 DPI，DPI-unaware） | **53.0**（200x49） | 229.7 ms（~73 MB/s） | 首秒 10.5MB、3.9 fps；约 2 秒完成 | scale 1.0 |
 | windows-canvas（200% DPI） | 51-52 | 229.7 ms | 同上 | 交换链 2200x1236 |
@@ -91,7 +91,7 @@ ENDED 之后的 TextBox 文本（现版 C# 用“下一 dispatcher turn 读取�
 3. Win2D COM 路线可行：`Microsoft.Graphics.Canvas.dll` 放在 exe 旁即可 reg-free 激活
    （windows-core 的 FactoryCache 会回退到 `DllGetActivationFactory`）；`CanvasSwapChain`
    可直接用 `WindowId = HWND` 建到普通 Win32 窗口上。这复用了现版的 D2D/DirectWrite 思路。
-4. 现版 Gui 的 47.7 MB/s 是 reader-thread 的 pipe acceptance，endToEnd 0.87s；本 spike 的
+4. 现版 Gui（ed43459）的 49.6 MB/s 是 reader-thread 的 pipe acceptance，endToEnd 0.85s；本 spike 的
    emitter 结果也是 pipe 口径，UI 解析行才是可比项（Win2D 首秒 vs canvas 约 2 秒）。
 
 ## 卡点/限制
