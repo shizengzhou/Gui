@@ -1,0 +1,8 @@
+/target
+/tools/bindgen/target
+/ref
+/flood.txt
+*.png
+*.log
+*.txt
+tools/patch_ime*.py

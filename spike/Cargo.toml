@@ -1,0 +1,19 @@
+[package]
+name = "gui-spike"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1"
+portable-pty = "0.9.0"
+windows-canvas = { version = "0.101", features = ["reactor"] }
+windows-reactor = "0.101"
+windows-text = "0.101"
+
+[build-dependencies]
+windows-reactor-setup = "0.101"
+
+# P0 spike only: the vendored copy lazy-loads the Windows 11-only PackageDependency APIs,
+# which otherwise make the stock 0.101 binary fail to load on Windows 10.
+[patch.crates-io]
+windows-reactor = { path = "vendor/windows-reactor" }
