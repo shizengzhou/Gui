@@ -126,7 +126,7 @@ internal static class BackgroundImageCache
 /// One pane's reference to a shared background bitmap. Releasing is idempotent, and the
 /// callback is dropped entirely when the lease is released before the decode finishes.
 /// </summary>
-internal sealed class BackgroundImageLease : IDisposable
+internal sealed partial class BackgroundImageLease : IDisposable
 {
     private readonly List<Action<CanvasBitmap?>> _waiters = new();
 

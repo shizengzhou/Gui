@@ -47,7 +47,7 @@ public sealed partial class Workspace
     /// entries on screen, so the several hundred theme names never become several hundred
     /// controls.
     /// </summary>
-    private sealed class PaletteThemeOption : INotifyPropertyChanged
+    private sealed partial class PaletteThemeOption : INotifyPropertyChanged
     {
         private double _checkOpacity;
 

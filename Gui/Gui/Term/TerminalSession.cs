@@ -31,7 +31,7 @@ public readonly record struct SearchSpan(int Row, int StartX, int EndX, bool Sel
 /// terminal calls happen on the thread that owns this object (the UI thread); PTY bytes
 /// are queued by a reader thread and drained there.
 /// </summary>
-public sealed unsafe class TerminalSession : IDisposable
+public sealed unsafe partial class TerminalSession : IDisposable
 {
     /// <summary>
     /// Identity carried by a notification instead of the pane's, because moving a tab to
@@ -260,7 +260,10 @@ public sealed unsafe class TerminalSession : IDisposable
             _terminal, GhosttyNative.OPT_CLIPBOARD_WRITE_MAX_BYTES, &limit);
     }
 
-    private void SetFunctionPointer(int option, Delegate callback)
+    // Generic so AOT can emit the marshalling stub for the concrete delegate type; the
+    // non-generic GetFunctionPointerForDelegate(Delegate) requires dynamic code.
+    private void SetFunctionPointer<TDelegate>(int option, TDelegate callback)
+        where TDelegate : Delegate
     {
         IntPtr functionPointer = Marshal.GetFunctionPointerForDelegate(callback);
         GhosttyNative.ghostty_terminal_set(_terminal, option, (void*)functionPointer);

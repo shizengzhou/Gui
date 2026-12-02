@@ -12,7 +12,7 @@ namespace Gui.Term;
 /// <summary>
 /// Hosts a child shell inside a Windows pseudoconsole (ConPTY, Windows 10 1809+).
 /// </summary>
-internal sealed class ConPty : IDisposable
+internal sealed partial class ConPty : IDisposable
 {
     private const uint EXTENDED_STARTUPINFO_PRESENT = 0x00080000;
     private const uint CREATE_UNICODE_ENVIRONMENT = 0x00000400;

@@ -16,7 +16,7 @@ namespace Gui.Term;
 /// failure to create the pipe (another session owning the name, a locked-down policy) only
 /// costs the "+new-tab" command, so it is logged and swallowed.
 /// </summary>
-internal sealed class IpcServer : IDisposable
+internal sealed partial class IpcServer : IDisposable
 {
     private readonly string _pipeName;
     private readonly DispatcherQueue _queue;

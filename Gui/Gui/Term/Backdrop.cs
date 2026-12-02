@@ -16,7 +16,7 @@ namespace Gui.Term;
 /// configured opacity is applied exactly once instead of being multiplied by the system
 /// acrylic tint.
 /// </summary>
-internal sealed class TerminalBackdrop : SystemBackdrop
+internal sealed partial class TerminalBackdrop : SystemBackdrop
 {
     private readonly Color _tint;
     private readonly float _opacity;

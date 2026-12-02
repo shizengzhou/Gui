@@ -31,7 +31,7 @@ namespace Gui.Term;
 /// ConPTY session and renderer. The workspace owns focus and the keyboard anchor, so keys
 /// and committed text are pushed in for the focused pane only.
 /// </summary>
-public sealed class TerminalPane
+public sealed partial class TerminalPane
 {
     private readonly Config _config;
     private float _fontSizeDip = 13.0f;
@@ -393,7 +393,7 @@ public sealed class TerminalPane
     /// protected member of UIElement, so the band has to be a small subclass to show the
     /// move cursor while (and only while) dragging is enabled.
     /// </summary>
-    private sealed class DragHeader : Grid
+    private sealed partial class DragHeader : Grid
     {
         private static readonly InputCursor MoveCursor =
             InputSystemCursor.Create(InputSystemCursorShape.SizeAll);
@@ -417,7 +417,7 @@ public sealed class TerminalPane
     /// Keeps the arrow over the header actions instead of the band's move cursor, and gives
     /// the terminal surface a hand while a link is hovered.
     /// </summary>
-    private sealed class CursorGrid : Grid
+    private sealed partial class CursorGrid : Grid
     {
         private static readonly InputCursor ArrowCursor =
             InputSystemCursor.Create(InputSystemCursorShape.Arrow);

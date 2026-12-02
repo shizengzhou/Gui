@@ -10,7 +10,7 @@ namespace Gui.Term;
 /// chord as WM_HOTKEY to the window that registered it, so this class owns a hidden message
 /// window on the UI thread and hands the chord back to the caller.
 /// </summary>
-internal sealed class GlobalHotkey : IDisposable
+internal sealed partial class GlobalHotkey : IDisposable
 {
     private const uint WM_HOTKEY = 0x0312;
     private const uint MOD_ALT = 0x0001;

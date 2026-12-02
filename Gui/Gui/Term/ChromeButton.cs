@@ -18,7 +18,7 @@ namespace Gui.Term;
 /// their colour changes, because a ThemeResource lookup keeps the instance it resolved: mutating
 /// the brush repaints the states, replacing it would not.
 /// </summary>
-internal sealed class ChromeButton : Button
+internal sealed partial class ChromeButton : Button
 {
     private readonly SolidColorBrush _fill = new();
     private readonly SolidColorBrush _hoverFill = new();

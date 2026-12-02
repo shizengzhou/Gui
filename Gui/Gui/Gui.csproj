@@ -102,6 +102,14 @@
     <!-- Never trim the app: WinUI's XAML support is not trim-safe. the CLI is trimmed in its
          own publish below, where the trimmer sees the IL it actually needs. -->
     <PublishTrimmed>False</PublishTrimmed>
+
+    <!-- EXPERIMENT (native-aot): Native AOT removes the .NET runtime dependency. AOT is
+         built on trimming, and is mutually exclusive with ReadyToRun, so override both. -->
+    <PublishAot>true</PublishAot>
+    <PublishTrimmed>true</PublishTrimmed>
+    <PublishReadyToRun>false</PublishReadyToRun>
+    <IlcOptimizationPreference>Size</IlcOptimizationPreference>
+    <CsWinRTAotWarningLevel>2</CsWinRTAotWarningLevel>
   </PropertyGroup>
 
   <!-- A self-contained Windows App SDK is extracted from the framework MSIX, and that MSIX also
