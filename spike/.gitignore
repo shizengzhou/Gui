@@ -4,6 +4,7 @@
 !/ref/win2d.rs
 !/ref/appwindow.rs
 !/ref/appnotifications.rs
+!/ref/applifecycle.rs
 /flood.txt
 *.png
 *.log

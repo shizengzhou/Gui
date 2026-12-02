@@ -44,6 +44,8 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 const WM_SETCURSOR: u32 = 0x0020;
 const WM_APP_FOCUS: u32 = 0x8001;
 const WM_APP_PRESENTER: u32 = 0x8002;
+const WM_APP_TOAST: u32 = 0x8020;
+const WM_COPYDATA: u32 = 0x004A;
 const WM_TIMER: u32 = 0x0113;
 const WM_INPUT: u32 = 0x00FF;
 const RID_INPUT: u32 = 0x10000003;
@@ -119,6 +121,13 @@ struct PointerInfo {
     key_states: u32,
     performance_count: u64,
     button_change_type: i32,
+}
+
+#[repr(C)]
+struct CopyDataStruct {
+    data: usize,
+    size: u32,
+    pointer: *const c_void,
 }
 
 #[repr(C)]
@@ -1018,6 +1027,25 @@ unsafe extern "system" fn chrome_proc(
         WM_INPUT => {
             unsafe { handle_raw_input(hwnd, lparam) };
             unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+        }
+        WM_COPYDATA => {
+            let data = unsafe { &*(lparam as *const CopyDataStruct) };
+            let argument = if data.size > 0 && !data.pointer.is_null() {
+                String::from_utf8_lossy(unsafe {
+                    std::slice::from_raw_parts(data.pointer as *const u8, data.size as usize)
+                })
+                .to_string()
+            } else {
+                String::new()
+            };
+            eprintln!("toast invoked (forwarded) argument={argument:?}");
+            activate();
+            1
+        }
+        WM_APP_TOAST => {
+            eprintln!("toast invoked (forwarded)");
+            activate();
+            0
         }
         WM_NCDESTROY => {
             unsafe {

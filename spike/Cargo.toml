@@ -14,6 +14,7 @@ windows-canvas = { version = "0.101", features = ["reactor"] }
 windows-collections = { version = "0.101", default-features = false, features = ["std"] }
 windows-core = { version = "0.101", default-features = false }
 windows-future = { version = "0.101", default-features = false }
+windows-link = "0.2"
 windows-reference = { version = "0.101", default-features = false, features = ["std"] }
 windows-numerics = "0.101"
 windows-reactor = "0.101"

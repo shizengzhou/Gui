@@ -59,6 +59,7 @@ dependencies = [
  "windows-collections",
  "windows-core",
  "windows-future",
+ "windows-link 0.2.1",
  "windows-numerics",
  "windows-reactor",
  "windows-reactor-setup",

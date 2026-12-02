@@ -91,4 +91,15 @@ fn main() {
         ])
         .output(format!("{root}/ref/appnotifications.rs"))
         .write();
+
+    builder()
+        .input("C:/Users/szz/.nuget/packages/microsoft.windowsappsdk.foundation/2.6.5/metadata/Microsoft.Windows.AppLifecycle.winmd")
+        .input_default()
+        .filters([
+            "Microsoft.Windows.AppLifecycle.AppInstance",
+            "Microsoft.Windows.AppLifecycle.AppActivationArguments",
+            "Microsoft.Windows.AppLifecycle.ExtendedActivationKind",
+        ])
+        .output(format!("{root}/ref/applifecycle.rs"))
+        .write();
 }

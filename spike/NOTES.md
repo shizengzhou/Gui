@@ -325,3 +325,20 @@ SPIKE_DPI=unaware ...                        # 旧 DPI-unaware 对照
 
 - ARM64 交叉编译已验（AA64 exe + payload）；无真实设备，待办。
 - 剩余：toast 点击激活、XAML 指针上游修复、真实 ARM64 设备。
+
+## Round 6: toast 激活收尾 + P0 状态/go-no-go
+
+- ShellLink 的 IPropertyStore（不是 .lnk 文件属性存储）写入 `System.AppUserModel.ID` 成功：
+  `toast-shortcut/make-shortcut.ps1`，读回 `aumid=GuiSpike.P0`；快捷方式在 Start 菜单。
+- 点击横幅：shell 确实按 AUMID 启动了激活进程（日志出现第二条 `toast: aumid`，多出 13MB/36K
+  的 gui-spike 进程），但激活进程在 `AppInstance.GetCurrent()/GetActivatedEventArgs()` 处挂住，
+  未到达 `WM_COPYDATA` 参数转发/前台聚焦。AppLifecycle 第二进程路径在 C# 里是在 XAML App 启动
+  之前读取，Rust 侧同样的前置读取仍挂起；替代路径（Inno 快捷方式、手工 COM activator）已记录在
+  `docs/p0-status-and-go-no-go.md`，本轮不再耗时间。
+- 已实现（代码）：`ref/applifecycle.rs` 绑定、`toast::forward_activation()`（AppInstance 参数 →
+  查找运行窗口 → SetForegroundWindow + WM_COPYDATA → 激活进程退出）、首实例 `WM_COPYDATA`/
+  `WM_APP_TOAST` 处理 + `chrome::activate()`。快捷方式脚本与 docs/P0 状态表已提交。
+- P0 结论：**不启动全量迁移，维持 C# Gui**；理由：XAML 指针 DPI、reactor 原生事件/Presenter
+  时序、unpackaged toast 激活三条都需要上游/大量 Win32 复写，而性能无净收益（58-59 fps 是
+  XAML 合成上限，C# 同样）。P0 状态表、证据路径、go/no-go 与替代路径见
+  `docs/p0-status-and-go-no-go.md`。

@@ -18,6 +18,8 @@ use windows_text::{TextFormat, TextLayout, WordWrapping};
 mod appwindow;
 #[path = "../ref/appnotifications.rs"]
 mod appnotifications;
+#[path = "../ref/applifecycle.rs"]
+mod applifecycle;
 
 #[cfg(not(feature = "canvas"))]
 #[path = "../ref/win2d.rs"]
@@ -39,7 +41,7 @@ use win2d_renderer::Win2dRenderer;
 
 const FONT_FAMILY: &str = "Consolas";
 const FONT_SIZE: f32 = 16.0;
-const TITLE: &str = "Gui spike - reactor/ConPTY/ghostty";
+pub(crate) const TITLE: &str = "Gui spike - reactor/ConPTY/ghostty";
 
 pub(crate) const PALETTE_WIDTH: f32 = 380.0;
 pub(crate) const PALETTE_TOP: f32 = 24.0;
@@ -920,6 +922,13 @@ impl Component for Spike {
 
 fn main() {
     toast::set_identity();
+    // The AppLifecycle activation factory needs the WinRT apartment before the XAML app.
+    windows_link::link!("combase.dll" "system" fn RoInitialize(init: i32) -> i32);
+    let ro = unsafe { RoInitialize(0) };
+    eprintln!("com RoInitialize result={ro}");
+    if toast::forward_activation() {
+        return;
+    }
     // The C# Gui carries a PerMonitorV2 manifest. Without it a plain exe is DPI-unaware:
     // GetDpiForWindow reports 96 while the monitor is at 200%, the XAML lays out in physical
     // pixels and the swapchain is created at twice the panel size (everything renders 2x).
