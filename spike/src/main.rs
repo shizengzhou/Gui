@@ -6,6 +6,8 @@ use std::rc::Rc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+use portable_pty::CommandBuilder;
+
 use windows_canvas::{animated_canvas, ColorF, DrawContext, Rect};
 use windows_reactor::*;
 use windows_text::{TextFormat, TextLayout, WordWrapping};
@@ -39,12 +41,27 @@ struct Core {
     composing: bool,
     base_text: String,
     sink_text: String,
+    parsed: u64,
+    scale: f32,
 }
 
 impl Core {
     fn new() -> Result<Self, String> {
-        let term = Terminal::new(80, 24)?;
-        let pty = pty::PtySession::spawn(80, 24)?;
+        let emit = std::env::var("SPIKE_EMIT").is_ok();
+        let (cols, rows) = if emit { (200, 50) } else { (80, 24) };
+        let term = Terminal::new(cols, rows)?;
+        let pty = if emit {
+            let mut command = CommandBuilder::new("cmd.exe");
+            command.env("TERM", "xterm-256color");
+            command.arg("/c");
+            command.arg(r"D:/source/repos/Gui-spike/tests/perf-emitter/bin/Release/net10.0/emit.exe");
+            command.arg("16");
+            command.arg(r"D:/source/repos/Gui-spike/spike/canvas_result.txt");
+            pty::PtySession::spawn_with(cols, rows, command)?
+        } else {
+            pty::PtySession::spawn(cols, rows)?
+        };
+
         let font_size = std::env::var("SPIKE_FONT")
             .ok()
             .and_then(|value| value.parse::<f32>().ok())
@@ -64,7 +81,7 @@ impl Core {
             overlay,
             cell_w,
             cell_h,
-            grid: (80, 24),
+            grid: (cols, rows),
             frames: 0,
             last_stat: Instant::now(),
             last_bytes: 0,
@@ -73,6 +90,8 @@ impl Core {
             composing: false,
             base_text: String::new(),
             sink_text: String::new(),
+            parsed: 0,
+            scale: 0.0,
         })
     }
 
@@ -80,10 +99,12 @@ impl Core {
         // 1. Feed everything the reader thread queued since the last frame.
         let bytes = self.pty.drain();
         if !bytes.is_empty() {
+            self.parsed += bytes.len() as u64;
             self.term.write(&bytes);
         }
 
         // 2. Resize the grid to the surface.
+        self.scale = ctx.scale();
         let cols = ((ctx.width / self.cell_w).floor() as u16).clamp(1, 500);
         let rows = ((ctx.height / self.cell_h).floor() as u16).clamp(1, 500);
         if (cols, rows) != self.grid {
@@ -136,8 +157,8 @@ impl Core {
             self.frames = 0;
             self.last_stat = Instant::now();
             eprintln!(
-                "fps {:.1} | {:.2} MB/s | total {} B | grid {}x{} | cell {:.2}x{:.2}",
-                self.fps, self.mbps, total, cols, rows, cell_w, cell_h
+                "fps {:.1} | {:.2} MB/s | total {} B | parsed {} B | grid {}x{} | cell {:.2}x{:.2} | scale {:.1}",
+                self.fps, self.mbps, total, self.parsed, cols, rows, cell_w, cell_h, self.scale
             );
         }
 
@@ -355,6 +376,16 @@ impl Component for Spike {
 }
 
 fn main() {
+    if std::env::var("SPIKE_DPI").as_deref() == Ok("unaware") {
+        unsafe {
+            #[link(name = "user32")]
+            unsafe extern "system" {
+                fn SetProcessDpiAwarenessContext(value: isize) -> i32;
+            }
+            let result = SetProcessDpiAwarenessContext(-1);
+            eprintln!("dpi unaware result {result}");
+        }
+    }
     let (width, height) = std::env::var("SPIKE_CLIENT")
         .ok()
         .and_then(|value| {

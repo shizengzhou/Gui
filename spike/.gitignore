@@ -1,6 +1,7 @@
 /target
 /tools/bindgen/target
-/ref
+/ref/*
+!/ref/win2d.rs
 /flood.txt
 *.png
 *.log

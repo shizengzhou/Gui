@@ -20,6 +20,12 @@ pub struct PtySession {
 
 impl PtySession {
     pub fn spawn(cols: u16, rows: u16) -> Result<Self, String> {
+        let mut command = CommandBuilder::new("cmd.exe");
+        command.env("TERM", "xterm-256color");
+        Self::spawn_with(cols, rows, command)
+    }
+
+    pub fn spawn_with(cols: u16, rows: u16, command: CommandBuilder) -> Result<Self, String> {
         let pty_system = native_pty_system();
         let size = PtySize {
             rows,
@@ -31,12 +37,10 @@ impl PtySession {
             .openpty(size)
             .map_err(|error| format!("openpty: {error}"))?;
 
-        let mut command = CommandBuilder::new("cmd.exe");
-        command.env("TERM", "xterm-256color");
         let child = pair
             .slave
             .spawn_command(command)
-            .map_err(|error| format!("spawn cmd.exe: {error}"))?;
+            .map_err(|error| format!("spawn command: {error}"))?;
         drop(pair.slave);
 
         let mut reader = pair

@@ -56,9 +56,14 @@ dependencies = [
  "anyhow",
  "portable-pty",
  "windows-canvas",
+ "windows-collections",
+ "windows-core",
+ "windows-numerics",
  "windows-reactor",
  "windows-reactor-setup",
+ "windows-reference",
  "windows-text",
+ "windows-window",
 ]
 
 [[package]]
