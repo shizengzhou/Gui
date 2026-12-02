@@ -122,3 +122,30 @@ TEXT "n" -> "ni" -> "ni'h" -> "ni'ha" -> "ni'hao"
 The patch is against the published `windows-reactor` 0.101.0 source (MIT/Apache-2.0). The
 `ITextBox` IID is unchanged (`{873af7c2-ab89-5d76-8dbe-3d6325669df5}`), so the appended slots are
 source-compatible with the existing projection.
+
+## Spike verification (2026-12-02, Win10 1909, 200% DPI)
+
+Vendored 0.101 with the patch, driven through a real ConPTY shell at 192 DPI:
+
+- Composition start/changed/ended fire for Microsoft Pinyin (`a'b'c`, `ni'hao`); the raw preedit
+  never reaches the shell.
+- Commit: Shift to English, type `echo `, Shift back, pinyin `nihao`, Space ->
+  `ime ended text="echo 你好"`, then `request_text` two frames later ->
+  `ime read base="echo " text="echo 你好" suffix="你好"` -> shell prints `你好`.
+- Cancel: Esc on `a'b'c` -> a second START, then ENDED with the pre-composition text;
+  `ime read ... suffix=""` -> nothing sent.
+- Double START (candidate selection/cancel) is real; `base_text` must only be taken on the first
+  START of a composition.
+- ASCII mixed input keeps working through `TextChanged` while no composition is open; a
+  composition consumes every key until it ends, so a custom terminal must let Enter/Space/Esc
+  through to the IME while composing.
+
+Two app-level notes that are easy to get wrong (not part of the API):
+
+1. The composition events are useless without `request_text`/`request_set_text`; the ENDED
+   payload still contains the preedit on cancel, and the sink has to be cleared after each read.
+2. Do not apply `AppWindow`/`OverlappedPresenter` from `create` before the XAML content exists:
+   on Win10 that silently stops TextBox TextChanged/Composition and Button Click (routed events
+   still work). Defer it one frame; see `docs/reactor-dpi-findings.md`.
+
+No PR has been opened from the spike; this draft is the review copy for the Gui owner.

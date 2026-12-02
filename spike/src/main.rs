@@ -14,6 +14,9 @@ use windows_canvas::{animated_canvas, ColorF, DrawContext, Rect};
 #[cfg(feature = "canvas")]
 use windows_text::{TextFormat, TextLayout, WordWrapping};
 
+#[path = "../ref/appwindow.rs"]
+mod appwindow;
+
 #[cfg(not(feature = "canvas"))]
 #[path = "../ref/win2d.rs"]
 mod win2d;
@@ -22,6 +25,7 @@ mod win2d_native;
 #[cfg(not(feature = "canvas"))]
 mod win2d_renderer;
 
+mod chrome;
 mod ghostty;
 mod pty;
 
@@ -31,10 +35,12 @@ use win2d_renderer::Win2dRenderer;
 
 const FONT_FAMILY: &str = "Consolas";
 const FONT_SIZE: f32 = 16.0;
+const TITLE: &str = "Gui spike - reactor/ConPTY/ghostty";
 
 #[derive(Clone, Copy)]
 enum Message {
     Focus,
+    Chrome,
 }
 
 struct Core {
@@ -227,11 +233,15 @@ impl Core {
         if width < 1.0 || height < 1.0 {
             return;
         }
+        // The reactor reports the panel's DIP extent (XAML ActualWidth/Height); Win2D sizes
+        // the swapchain in DIPs at 96*scale too, so the two stay 1:1.
+        let scale = scale.max(1.0);
         if let Err(error) = self.win2d.set_metrics(panel, width, height, scale) {
             eprintln!("win2d metrics failed: {error:?}");
             return;
         }
         self.scale = scale;
+        chrome::set_scale(scale);
         let (cols, rows) = self.win2d.grid_size();
         if (cols, rows) != self.grid {
             self.grid = (cols, rows);
@@ -267,6 +277,12 @@ impl Core {
     }
 
     fn on_key(&self, info: KeyEventInfo) -> bool {
+        // While an IME composition is open the input method owns every key: Enter/Space
+        // select or commit the candidate and Esc cancels it. Intercepting them here would
+        // send them to the shell and leave the composition stuck in the TextBox.
+        if self.composing {
+            return false;
+        }
         let key = info.key.0;
         let ctrl = info.modifiers.contains(InputModifiers::CONTROL);
 
@@ -296,30 +312,21 @@ impl Core {
         true
     }
 
-    fn on_character(&mut self, info: CharacterEventInfo) -> bool {
-        let code = info.character;
-        if code < 0x20 || code == 0x7f {
-            return false;
-        }
-        if self.composing {
-            return false;
-        }
-        if (0xd800..=0xdfff).contains(&code) {
-            return false;
-        }
-        if let Some(character) = char::from_u32(code as u32) {
-            let mut buffer = [0u8; 4];
-            self.pty
-                .send(character.encode_utf8(&mut buffer).as_bytes());
-        }
-        false
-    }
-
     /// TextChanged only tracks the sink. Regular characters are sent by CharacterReceived and IME
     /// commits by TextCompositionEnded, so preedit text can never leak to the shell.
     fn on_sink_text(&mut self, text: &str) {
+        eprintln!("sink {:?} composing={} pending={}", text, self.composing, self.pending_ime);
         self.sink_text = text.to_string();
-        if !self.composing && self.pending_ime == 0 {
+        if self.composing || self.pending_ime > 0 {
+            return;
+        }
+        if text.starts_with(&self.base_text) {
+            let suffix = &text[self.base_text.len()..];
+            if !suffix.is_empty() {
+                self.pty.send(suffix.as_bytes());
+            }
+            self.base_text = text.to_string();
+        } else {
             self.base_text = text.to_string();
         }
     }
@@ -426,6 +433,13 @@ impl Component for Spike {
         let focus = ElementRef::new();
         let core = Rc::new(RefCell::new(core));
         core.borrow_mut().ime_sink = Some(focus.clone());
+        let chrome_focus = focus.clone();
+        if !context.run_window(move |window| {
+            chrome::install(window.as_raw(), chrome_focus);
+            Message::Chrome
+        }) {
+            eprintln!("chrome: run_window was not queued");
+        }
         Self {
             core,
             focus,
@@ -445,23 +459,22 @@ impl Component for Spike {
                     eprintln!("focus {result:?}");
                 });
                 self.focus_attempts += 1;
-                // The first request can land while the window is still inactive. Retry briefly so
-                // the sink takes keyboard focus as soon as the window is activated.
-                if self.focus_attempts < 120 {
+                // Initial attempts; later activation is handled by the WM_ACTIVATE hook.
+                if self.focus_attempts < 4 {
                     self.focus_timer =
                         Some(context.set_timeout(Duration::from_millis(500), Message::Focus));
                 }
             }
+            Message::Chrome => {}
         }
     }
 
-    fn view(&self, _: &(), context: &mut ViewContext<Self>) -> View {
+    fn view(&self, _: &(), _context: &mut ViewContext<Self>) -> View {
         let text_core = Rc::clone(&self.core);
         let started_core = Rc::clone(&self.core);
         let changed_core = Rc::clone(&self.core);
         let ended_core = Rc::clone(&self.core);
         let key_core = Rc::clone(&self.core);
-        let character_core = Rc::clone(&self.core);
 
         let sink = TextBox::new()
             .width(1.0)
@@ -527,29 +540,86 @@ impl Component for Spike {
             Grid::new().children((panel, sink))
         };
 
-        let root = Border::new()
+        let header = Grid::new()
+            .height(38.0)
+            .columns([
+                GridLength::STAR,
+                GridLength::Pixel(46.0),
+                GridLength::Pixel(46.0),
+                GridLength::Pixel(46.0),
+            ])
+            .children((
+                TextBlock::new()
+                    .text(TITLE)
+                    .margin(Thickness::new(12.0, 0.0, 0.0, 0.0))
+                    .vertical_alignment(VerticalAlignment::Center),
+                Border::new()
+                    .grid_column(1)
+                    .width(46.0)
+                    .height(38.0)
+                    .is_tab_stop(false)
+                    .focus_on_pointer_release(false)
+                    .content(
+                        TextBlock::new()
+                            .text("—")
+                            .horizontal_alignment(HorizontalAlignment::Center)
+                            .vertical_alignment(VerticalAlignment::Center),
+                    ),
+                Border::new()
+                    .grid_column(2)
+                    .width(46.0)
+                    .height(38.0)
+                    .is_tab_stop(false)
+                    .focus_on_pointer_release(false)
+                    .content(
+                        TextBlock::new()
+                            .text("□")
+                            .horizontal_alignment(HorizontalAlignment::Center)
+                            .vertical_alignment(VerticalAlignment::Center),
+                    ),
+                Border::new()
+                    .grid_column(3)
+                    .width(46.0)
+                    .height(38.0)
+                    .is_tab_stop(false)
+                    .focus_on_pointer_release(false)
+                    .content(
+                        TextBlock::new()
+                            .text("✕")
+                            .horizontal_alignment(HorizontalAlignment::Center)
+                            .vertical_alignment(VerticalAlignment::Center),
+                    ),
+            ));
+
+        let content = Border::new()
             .on_preview_key_down(RoutedCallback::new(move |info: KeyEventInfo| {
                 key_core.borrow().on_key(info)
             }))
-            .on_character_received(RoutedCallback::new(move |info: CharacterEventInfo| {
-                character_core.borrow_mut().on_character(info)
-            }))
             .content(content);
 
-        context.window_frame("Gui spike - reactor/ConPTY/ghostty", root)
+        let root = Grid::new()
+            .rows([GridLength::Auto, GridLength::STAR])
+            .children((header, Border::new().grid_row(1).content(content)));
+        root.into()
     }
 }
 
 fn main() {
-    if std::env::var("SPIKE_DPI").as_deref() == Ok("unaware") {
-        unsafe {
-            #[link(name = "user32")]
-            unsafe extern "system" {
-                fn SetProcessDpiAwarenessContext(value: isize) -> i32;
-            }
-            let result = SetProcessDpiAwarenessContext(-1);
-            eprintln!("dpi unaware result {result}");
+    // The C# Gui carries a PerMonitorV2 manifest. Without it a plain exe is DPI-unaware:
+    // GetDpiForWindow reports 96 while the monitor is at 200%, the XAML lays out in physical
+    // pixels and the swapchain is created at twice the panel size (everything renders 2x).
+    unsafe {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn SetProcessDpiAwarenessContext(value: isize) -> i32;
         }
+        let context = if std::env::var("SPIKE_DPI").as_deref() == Ok("unaware") {
+            -1 // DPI_AWARENESS_CONTEXT_UNAWARE (comparison only)
+        } else {
+            -4 // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+        };
+        let result = SetProcessDpiAwarenessContext(context);
+        eprintln!("dpi awareness context {context} result {result}");
     }
     let (width, height) = std::env::var("SPIKE_CLIENT")
         .ok()
@@ -557,10 +627,10 @@ fn main() {
             let (w, h) = value.split_once('x')?;
             Some((w.parse::<f64>().ok()?, h.parse::<f64>().ok()?))
         })
-        .unwrap_or((1200.0, 800.0));
+        .unwrap_or((560.0, 320.0));
     let policy = WindowPolicy::new()
-        .title("Gui spike - reactor/ConPTY/ghostty")
+        .title(TITLE)
         .client_size(width, height)
-        .minimum_client_size(640.0, 400.0);
+        .minimum_client_size(320.0, 240.0);
     App::run_component_with_policy::<Spike>((), policy).unwrap();
 }

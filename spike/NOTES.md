@@ -187,3 +187,93 @@ ENDED 之后的 TextBox 文本（现版 C# 用“下一 dispatcher turn 读取�
   Microsoft.Graphics.Canvas.dll（win-arm64）；`windows-reactor-setup` 铺设 ARM64 WASDK
   运行时。尚未在真实 ARM64 设备上运行/验证 Win2D 与 ConPTY。
 - 无边框/toast：未实现；见上。
+
+## Round 4: 无边框 chrome + activation hook + DPI/IME 修正
+
+### fps 门槛（已决定）
+
+- **接受 58–59 fps** 作为 XAML `SwapChainPanel` 的合成上限（2026-12-02）。依据：同一内容的
+  裸 Win32 Win2D 窗口 60.0 fps；reactor Win2D 200x50 @200% 58.4、@100% 59.1；windows-canvas
+  51–53。子 HWND 承载方案暂停（复杂度/收益不划算），保留为后续选项。
+- 当前默认窗口 560x320 DIP（@200% 为 1120x640 物理），101x26 网格，空闲 59 fps。
+
+### DPI：先修进程 awareness（根因）
+
+- reactor 0.101 的 exe 没有 app.manifest，Win32 默认 **DPI-unaware**：`GetDpiForWindow`
+  返回 96，XAML 按 1:1 物理像素布局，而 `SwapChainPanel` 的 rasterization scale 仍是 2，
+  于是窗口只有 640 物理、swapchain 却是 1280、内容整体 2x 且右侧/下方截断。
+- `main` 开头默认 `SetProcessDpiAwarenessContext(-4)`（PerMonitorV2，等价 C# Gui 的
+  app.manifest）；`SPIKE_DPI=unaware` 保留作对照。修正后 560x320 DIP 窗口 =
+  1120x640 物理，panel metrics 560x304.5 DIP @192，网格 101x26，59 fps。
+- Win2D 渲染器：reactor 的 panel metrics 是 **XAML DIP**，不是物理像素；直接用它创建
+  `CanvasSwapChain`（DPI = 96*scale）。此前误按物理像素除以 scale 会让终端只占左半屏
+  （58 列）；已撤回，恢复 101/116 列铺满。
+
+### 无边框自定义 chrome
+
+- `ref/appwindow.rs`：从 `Microsoft.UI.winmd` 用 `tools/bindgen` 生成 AppWindow /
+  OverlappedPresenter 绑定；`chrome::apply_presenter` 调 `SetBorderAndTitleBar(true, false)`。
+- **关键时序**：presenter 不能在 `create`（XAML 内容尚未创建）里调用——实测会让 TextBox 的
+  原生 `TextChanged`/`TextComposition*` 与 Button `Click` **全部停止送达**（只有路由事件还通）。
+  改为 `PostMessage(WM_APP_PRESENTER)` 在首帧后执行，事件恢复。之后再用
+  `SetWindowLong(GWL_STYLE) & ~WS_CAPTION` + `SWP_FRAMECHANGED` 强制去掉 Win10 上仍残留的
+  系统 caption。
+- 自定义 38 DIP header 由 XAML 画（标题 + 三个 Border）；一整条 **分层 owned popup**
+  覆盖 header（`GuiSpikeDragBar`，`WS_EX_LAYERED|NOACTIVATE|TOOLWINDOW`，alpha=1）做命中：
+  `WM_NCHITTEST` 左侧 `HTCAPTION`（系统拖动/贴靠），右侧三格 `HTMINBUTTON`/`HTMAXBUTTON`/
+  `HTCLOSE`；`WM_NCLBUTTONDOWN` 里直接调 `chrome::minimize/maximize/close`（WinUI 窗口的
+  DefWindowProc 不执行 NC 命令，转发无效）。header 宽度/高度用 panel 的 rasterization scale
+  （`chrome::set_scale`），因为 `GetDpiForWindow` 在 Rust 侧仍返回 96。
+- 200% DPI 实测（DPI-aware 脚本）：拖动 0,0→160,120；最小化 iconic=True；最大化 zoomed=True；
+  关闭进程退出；右边缘缩放 1000→880（presenter 保留 resize border）；拖到顶部贴靠
+  zoomed=True；工作区居中。caption 字形（—/□/✕）可见；hover/pressed 状态未做（XAML 指针
+  在 200% 下坐标不缩放，见下）。
+- **已知残留**：Win10 上 WinUI 仍保留默认 TitleBar 区（约 36 px）在自定义 header 上方；
+  presenter/原生 style 都去不掉。需要在 reactor 层调用
+  `Window.SetExtendsContentIntoTitleBar(true)`（或不带 TitleBar 控件的等价路径）。Windows 11
+  的 snap layouts Regions flyout 在 Win10 1909 不可用；Aero Snap 正常。
+
+### XAML 指针输入的 DPI 问题（重要发现）
+
+- PerMonitorV2 + 200% 下，reactor 的 XAML **指针输入没有按 DPI 缩放**：点击 client (410,38)
+  物理坐标，`PointerEventInfo.window_y` = 38.5（DIP 空间的 header 高 38，点落在 content），
+  视觉上 caption 在 1004..1280 物理却点不到；终端 selection/未来的 palette 同样会偏 2x。
+  键盘/IME 不受影响。当前 chrome 用 Win32 overlay 绕开；长期需要上游修复（见
+  `docs/reactor-dpi-findings.md`）。
+
+### IME 端到端（本轮补跑）
+
+- 中文提交：Shift 切英文输入 `echo `，再切中文拼音 `ni'hao`，空格选词 → `ime changed ...
+  echo 你好`，`ime ended`，`ime read base="echo " text="echo 你好" suffix="你好"`，shell
+  `echo 你好` 输出（total 168→303）。
+- 取消：拼音 `a'b'c` 后 Esc → 第二次 START、ENDED，`ime read ... suffix=""`，不上屏。
+- ASCII 混输：英文 `echo ` 走 TextChanged 逐字发送，中文提交只发后缀。
+- 组合期间（composing）所有按键放行给 IME；Enter/Space 选词/提交、Esc 取消，不再被
+  content Border 的 PreviewKeyDown 截走。
+- 附带修的 bug：组合中的第二次 START（候选/取消）不再覆盖 `base_text`。
+
+### Activation hook
+
+- chrome 在 `WM_ACTIVATE`/`WM_SETFOCUS` 里 `PostMessage(WM_APP_FOCUS)`，由 WndProc 调
+  `ElementRef<TextBox>::request_focus()`；组件内重试从 40（20s）/60s 降到 **4 次（2s）** 仅
+  覆盖首帧。实测 20s 后（重试早已结束）切到 notepad 再切回，直接输入 `xyz` 触发
+  `ime start/changed`，焦点恢复，无 60s 轮询。
+
+### 运行与验证
+
+```bash
+cargo build --release
+target/release/gui-spike.exe                 # 默认 560x320 DIP, PerMonitorV2
+SPIKE_DPI=unaware ...                        # 旧 DPI-unaware 对照
+```
+
+- 截图：`final_shot.png`（居中窗口）、`rev_shot.png`（116 列铺满）。
+- 鼠标坐标脚本必须**先 SetProcessDpiAwarenessContext(-4)**，否则 PowerShell 的
+  GetWindowRect/SetCursorPos 被虚拟化一半，全部点偏。
+
+### 仍未完成
+
+- Win10 默认 TitleBar 区去掉（`SetExtendsContentIntoTitleBar`）。
+- caption hover/pressed 视觉；Windows 11 的 snap-layouts Regions。
+- Toast（AppNotification 激活链路）尚未开始。
+- 真实 ARM64 设备运行；XAML DPI 输入的上游修复。

@@ -36,6 +36,21 @@ fn main() {
         .output(format!("{root}/ref/ime_args.rs"))
         .write();
 
+
+    builder()
+        .input("C:/Users/szz/.nuget/packages/microsoft.windowsappsdk.interactiveexperiences/2.6.5/metadata/10.0.18362.0/Microsoft.UI.winmd")
+        .input("C:/Users/szz/.nuget/packages/microsoft.windowsappsdk.interactiveexperiences/2.6.5/metadata/10.0.18362.0/Microsoft.Foundation.winmd")
+        .input_default()
+        .filters([
+            "Microsoft.UI.Windowing.AppWindow",
+            "Microsoft.UI.Windowing.OverlappedPresenter",
+            "Microsoft.UI.Windowing.AppWindowPresenterKind",
+            "Microsoft.UI.Windowing.OverlappedPresenterState",
+            "Microsoft.UI.WindowId",
+        ])
+        .output(format!("{root}/ref/appwindow.rs"))
+        .write();
+
     builder()
         .input(format!(
             "{NUGET}/microsoft.graphics.win2d/1.4.0/lib/uap10.0/Microsoft.Graphics.Canvas.winmd"
