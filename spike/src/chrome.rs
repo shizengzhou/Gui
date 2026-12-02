@@ -29,14 +29,38 @@ const WM_NCLBUTTONUP: u32 = 0x00A2;
 const WM_NCLBUTTONDBLCLK: u32 = 0x00A3;
 const WM_NCRBUTTONDOWN: u32 = 0x00A4;
 const WM_NCRBUTTONUP: u32 = 0x00A5;
+const WM_MOUSEMOVE: u32 = 0x0200;
+const WM_LBUTTONDOWN: u32 = 0x0201;
+const WM_LBUTTONUP: u32 = 0x0202;
+const WM_POINTERUPDATE: u32 = 0x0245;
+const WM_POINTERDOWN: u32 = 0x0246;
+const WM_POINTERUP: u32 = 0x0247;
+const WM_POINTERLEAVE: u32 = 0x024A;
 const WM_MOUSEACTIVATE: u32 = 0x0021;
 const WM_PAINT: u32 = 0x000F;
 const WM_ERASEBKGND: u32 = 0x0014;
 const WM_CLOSE: u32 = 0x0010;
+const WM_MOUSELEAVE: u32 = 0x02A3;
+const WM_SETCURSOR: u32 = 0x0020;
 const WM_APP_FOCUS: u32 = 0x8001;
 const WM_APP_PRESENTER: u32 = 0x8002;
+const WM_TIMER: u32 = 0x0113;
+const WM_INPUT: u32 = 0x00FF;
+const RID_INPUT: u32 = 0x10000003;
+const RIDEV_INPUTSINK: u32 = 0x00000100;
+const HID_USAGE_PAGE_GENERIC: u16 = 0x01;
+const HID_USAGE_GENERIC_MOUSE: u16 = 0x02;
+const RI_MOUSE_LEFT_BUTTON_DOWN: u16 = 0x0001;
+const RI_MOUSE_LEFT_BUTTON_UP: u16 = 0x0002;
+const TIMER_HOOK: usize = 1;
+const TME_LEAVE: u32 = 0x0002;
+const TME_NONCLIENT: u32 = 0x0010;
+const WM_NCMOUSEMOVE: u32 = 0x00A0;
+const WM_NCMOUSELEAVE: u32 = 0x02A2;
+const IDC_IBEAM: *const u16 = 32513 as *const u16;
 
 const HTCAPTION: LResult = 2;
+const HTCLIENT: i32 = 1;
 const HTMINBUTTON: LResult = 8;
 const HTMAXBUTTON: LResult = 9;
 const HTCLOSE: LResult = 20;
@@ -70,9 +94,76 @@ struct Rect {
 }
 
 #[repr(C)]
+#[derive(Default)]
 struct Point {
     x: i32,
     y: i32,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct PointerInfo {
+    pointer_type: u32,
+    pointer_id: u32,
+    frame_id: u32,
+    pointer_flags: u32,
+    source_device: Hwnd,
+    target: Hwnd,
+    pt_pixel_location: Point,
+    pt_himetric_location: Point,
+    pt_pixel_location_raw: Point,
+    pt_himetric_location_raw: Point,
+    time: u32,
+    history_count: u32,
+    input_state: i32,
+    key_states: u32,
+    performance_count: u64,
+    button_change_type: i32,
+}
+
+#[repr(C)]
+struct TrackMouseEventData {
+    cb_size: u32,
+    flags: u32,
+    track: Hwnd,
+    hover_time: u32,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct RawInputHeader {
+    kind: u32,
+    size: u32,
+    device: Hwnd,
+    wparam: usize,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct RawMouse {
+    flags: u16,
+    _pad: u16,
+    button_flags: u16,
+    button_data: u16,
+    raw_buttons: u32,
+    last_x: i32,
+    last_y: i32,
+    extra: u32,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct RawInput {
+    header: RawInputHeader,
+    mouse: RawMouse,
+}
+
+#[repr(C)]
+struct RawInputDevice {
+    usage_page: u16,
+    usage: u16,
+    flags: u32,
+    target: Hwnd,
 }
 
 #[repr(C)]
@@ -136,6 +227,32 @@ unsafe extern "system" {
     fn IsZoomed(hwnd: Hwnd) -> i32;
     fn PostMessageW(hwnd: Hwnd, msg: u32, wparam: WParam, lparam: LParam) -> i32;
     fn LoadCursorW(instance: Hwnd, name: *const u16) -> Hwnd;
+    fn SetCursor(cursor: Hwnd) -> Hwnd;
+    fn SetCapture(hwnd: Hwnd) -> Hwnd;
+    fn ReleaseCapture() -> i32;
+    fn GetCapture() -> Hwnd;
+    fn TrackMouseEvent(event: *mut TrackMouseEventData) -> i32;
+    fn GetPointerInfo(pointer_id: u32, pointer_info: *mut PointerInfo) -> i32;
+    fn FindWindowExW(
+        parent: Hwnd,
+        child_after: Hwnd,
+        class_name: *const u16,
+        window_name: *const u16,
+    ) -> Hwnd;
+    fn SetTimer(hwnd: Hwnd, id: usize, elapse: u32, proc: *mut c_void) -> usize;
+    fn KillTimer(hwnd: Hwnd, id: usize) -> i32;
+    fn RegisterRawInputDevices(devices: *const RawInputDevice, count: u32, size: u32) -> i32;
+    fn GetRawInputData(
+        raw: *mut c_void,
+        command: u32,
+        data: *mut c_void,
+        size: *mut u32,
+        header_size: u32,
+    ) -> u32;
+    fn GetCursorPos(point: *mut Point) -> i32;
+    fn GetForegroundWindow() -> Hwnd;
+    fn SetForegroundWindow(hwnd: Hwnd) -> i32;
+    fn IsIconic(hwnd: Hwnd) -> i32;
 }
 
 #[link(name = "kernel32")]
@@ -165,7 +282,11 @@ struct Chrome {
 thread_local! {
     static CHROME: RefCell<Option<Chrome>> = const { RefCell::new(None) };
     static ACTIVATION_FOCUS: RefCell<Option<ElementRef<TextBox>>> = const { RefCell::new(None) };
+    static POINTER: RefCell<Option<Box<dyn Fn(u32, f64, f64) -> bool>>> = const { RefCell::new(None) };
+    static HOVER: RefCell<Option<Box<dyn Fn(u32)>>> = const { RefCell::new(None) };
 }
+
+static HOVER_CELL: AtomicU32 = AtomicU32::new(u32::MAX);
 
 static TOP_HWND: AtomicIsize = AtomicIsize::new(0);
 static UI_SCALE: AtomicU32 = AtomicU32::new(0); // rasterization scale from the XAML panel, f32 bits
@@ -176,12 +297,18 @@ const CAPTION_BUTTON_DIP: f64 = 46.0;
 const CAPTION_BUTTONS: f64 = 3.0;
 
 const DRAG_CLASS_NAME: &str = "GuiSpikeDragBar";
+const XAML_CHILD_CLASS: &str = "Microsoft.UI.Content.DesktopChildSiteBridge";
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-pub fn install(top: Hwnd, focus: ElementRef<TextBox>) {
+pub fn install(
+    top: Hwnd,
+    focus: ElementRef<TextBox>,
+    pointer: Box<dyn Fn(u32, f64, f64) -> bool>,
+    hover: Box<dyn Fn(u32)>,
+) {
     if top.is_null() {
         eprintln!("chrome: no window handle");
         return;
@@ -189,6 +316,12 @@ pub fn install(top: Hwnd, focus: ElementRef<TextBox>) {
     TOP_HWND.store(top as isize, Ordering::Relaxed);
     ACTIVATION_FOCUS.with(|slot| {
         *slot.borrow_mut() = Some(focus);
+    });
+    POINTER.with(|slot| {
+        *slot.borrow_mut() = Some(pointer);
+    });
+    HOVER.with(|slot| {
+        *slot.borrow_mut() = Some(hover);
     });
 
     // OverlappedPresenter: keep the resize border, drop the system title bar. This must wait
@@ -249,6 +382,261 @@ fn apply_presenter(top: Hwnd) {
     // native TextChanged/Composition events stop arriving).
     fallback_remove_caption(top);
     center_in_work_area(top);
+    register_raw_mouse(top);
+    if !hook_xaml_child(top) {
+        unsafe {
+            SetTimer(top, TIMER_HOOK, 700, std::ptr::null_mut());
+        }
+    }
+}
+
+/// WinUI 3 routes pointer/keyboard input through CoreMessaging/raw input, so the classic
+/// WM_MOUSE/WM_POINTER messages never reach the window procs. The Win32 pointer layer owns
+/// a raw mouse registration instead: WM_INPUT -> GetCursorPos -> client DIPs.
+fn register_raw_mouse(top: Hwnd) {
+    let device = RawInputDevice {
+        usage_page: HID_USAGE_PAGE_GENERIC,
+        usage: HID_USAGE_GENERIC_MOUSE,
+        flags: RIDEV_INPUTSINK,
+        target: top,
+    };
+    let ok = unsafe {
+        RegisterRawInputDevices(&device, 1, std::mem::size_of::<RawInputDevice>() as u32)
+    };
+    if ok == 0 {
+        eprintln!("chrome: RegisterRawInputDevices failed");
+    }
+}
+
+unsafe fn handle_raw_input(hwnd: Hwnd, lparam: LParam) {
+    let header_size = std::mem::size_of::<RawInputHeader>() as u32;
+    let mut size = 0u32;
+    if GetRawInputData(
+        lparam as *mut c_void,
+        RID_INPUT,
+        std::ptr::null_mut(),
+        &mut size,
+        header_size,
+    ) != 0
+    {
+        return;
+    }
+    if size < std::mem::size_of::<RawInput>() as u32 || size > 512 {
+        return;
+    }
+    let mut buffer = [0u8; 512];
+    let mut written = size;
+    let copied = GetRawInputData(
+        lparam as *mut c_void,
+        RID_INPUT,
+        buffer.as_mut_ptr() as *mut c_void,
+        &mut written,
+        header_size,
+    );
+    if copied != written || written > 512 {
+        return;
+    }
+    let raw = &*(buffer.as_ptr() as *const RawInput);
+    if raw.header.kind != 0 {
+        return; // mouse only
+    }
+    if GetForegroundWindow() != hwnd {
+        return;
+    }
+    let mut point = Point::default();
+    if GetCursorPos(&mut point) == 0 {
+        return;
+    }
+    let mut rect = Rect {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    if GetClientRect(hwnd, &mut rect) == 0 {
+        return;
+    }
+    let mut client = point;
+    if ScreenToClient(hwnd, &mut client) == 0 {
+        return;
+    }
+    if client.x < 0 || client.y < 0 || client.x >= rect.right || client.y >= rect.bottom {
+        return;
+    }
+    let flags = raw.mouse.button_flags;
+    let kind = if flags & RI_MOUSE_LEFT_BUTTON_DOWN != 0 {
+        0
+    } else if flags & RI_MOUSE_LEFT_BUTTON_UP != 0 {
+        2
+    } else {
+        1
+    };
+    let scale = current_scale();
+    let (x, y) = (client.x as f64 / scale, client.y as f64 / scale);
+    eprintln!("raw kind {kind} {x:.1},{y:.1}");
+    POINTER.with(|slot| {
+        let borrow = slot.borrow();
+        if let Some(handler) = borrow.as_ref() {
+            handler(kind, x, y);
+        }
+    });
+}
+
+/// The WinUI 3 XAML content lives in a DesktopChildSiteBridge child HWND and all pointer
+/// input goes there, not to the top-level window. The input-site HWND appears a frame later.
+/// Subclass both; returns true once both are hooked.
+fn hook_xaml_child(top: Hwnd) -> bool {
+    let bridge_class = wide(XAML_CHILD_CLASS);
+    let bridge = unsafe {
+        FindWindowExW(
+            top,
+            std::ptr::null_mut(),
+            bridge_class.as_ptr(),
+            std::ptr::null(),
+        )
+    };
+    if bridge.is_null() {
+        eprintln!("chrome: {XAML_CHILD_CLASS} not found");
+        return false;
+    }
+    let mut complete = true;
+    unsafe {
+        if SetWindowSubclass(bridge, Some(child_proc), 2, 0) == 0 {
+            eprintln!("chrome: {XAML_CHILD_CLASS} subclass failed");
+            complete = false;
+        }
+    }
+
+    let input_class = wide("InputSiteWindowClass");
+    let mut input = unsafe {
+        FindWindowExW(
+            bridge,
+            std::ptr::null_mut(),
+            input_class.as_ptr(),
+            std::ptr::null(),
+        )
+    };
+    if input.is_null() {
+        input = unsafe {
+            FindWindowExW(
+                top,
+                std::ptr::null_mut(),
+                input_class.as_ptr(),
+                std::ptr::null(),
+            )
+        };
+    }
+    if input.is_null() {
+        eprintln!("chrome: InputSiteWindowClass not found");
+        return false;
+    }
+    unsafe {
+        if SetWindowSubclass(input, Some(child_proc), 3, 0) == 0 {
+            eprintln!("chrome: InputSiteWindowClass subclass failed");
+            complete = false;
+        }
+    }
+    complete
+}
+
+unsafe extern "system" fn child_proc(
+    hwnd: Hwnd,
+    msg: u32,
+    wparam: WParam,
+    lparam: LParam,
+    id: usize,
+    _data: usize,
+) -> LResult {
+    match msg {
+        WM_POINTERDOWN => {
+            eprintln!("child ptr down");
+            if dispatch_pointer_at(0, hwnd, wparam) {
+                unsafe {
+                    SetCapture(hwnd);
+                }
+                0
+            } else {
+                unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+            }
+        }
+        WM_POINTERUPDATE => {
+            if dispatch_pointer_at(1, hwnd, wparam) {
+                0
+            } else {
+                unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+            }
+        }
+        WM_POINTERUP => {
+            let handled = dispatch_pointer_at(2, hwnd, wparam);
+            if unsafe { GetCapture() } == hwnd {
+                unsafe {
+                    ReleaseCapture();
+                }
+            }
+            if handled {
+                0
+            } else {
+                unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+            }
+        }
+        WM_POINTERLEAVE => {
+            dispatch_pointer(3, hwnd, lparam);
+            unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+        }
+        WM_SETCURSOR => {
+            let hit = (lparam as u32 & 0xffff) as u16 as i16 as i32;
+            if hit == HTCLIENT {
+                unsafe {
+                    SetCursor(LoadCursorW(std::ptr::null_mut(), IDC_IBEAM));
+                }
+                return 1;
+            }
+            unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+        }
+        WM_LBUTTONDOWN => {
+            let handled = dispatch_pointer(0, hwnd, lparam);
+            if handled {
+                unsafe {
+                    SetCapture(hwnd);
+                }
+                0
+            } else {
+                unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+            }
+        }
+        WM_MOUSEMOVE => {
+            if dispatch_pointer(1, hwnd, lparam) {
+                0
+            } else {
+                unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+            }
+        }
+        WM_LBUTTONUP => {
+            let handled = dispatch_pointer(2, hwnd, lparam);
+            if unsafe { GetCapture() } == hwnd {
+                unsafe {
+                    ReleaseCapture();
+                }
+            }
+            if handled {
+                0
+            } else {
+                unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+            }
+        }
+        WM_NCDESTROY => {
+            unsafe {
+                RemoveWindowSubclass(hwnd, Some(child_proc), id);
+            }
+            unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+        }
+        _ => {
+            if is_input_message(msg) {
+                eprintln!("child msg {msg:#06x}");
+            }
+            unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+        }
+    }
 }
 
 fn center_in_work_area(top: Hwnd) {
@@ -419,6 +807,76 @@ fn reposition(top: Hwnd) {
     }
 }
 
+fn is_input_message(msg: u32) -> bool {
+    matches!(
+        msg,
+        0x0100..=0x0109 | 0x0200..=0x020E | 0x0240..=0x0250 | 0x02A3
+    )
+}
+
+fn current_scale() -> f64 {
+    let bits = UI_SCALE.load(Ordering::Relaxed);
+    let scale = f32::from_bits(bits) as f64;
+    if scale > 0.0 {
+        return scale;
+    }
+    unsafe {
+        let top = TOP_HWND.load(Ordering::Relaxed) as Hwnd;
+        if top.is_null() {
+            return 1.0;
+        }
+        (GetDpiForWindow(top).max(96) as f64) / 96.0
+    }
+}
+
+fn client_point(lparam: LParam) -> (f64, f64) {
+    let x = (lparam as u32 & 0xffff) as u16 as i16 as i32 as f64;
+    let y = ((lparam as u32 >> 16) & 0xffff) as u16 as i16 as i32 as f64;
+    (x, y)
+}
+
+/// Forwards a physical client point to the app as DIPs (the reactor's XAML input is not
+/// DPI-scaled at 200%, so the terminal/palette pointer lives here instead).
+fn dispatch_pointer(kind: u32, _hwnd: Hwnd, lparam: LParam) -> bool {
+    let (x, y) = match kind {
+        3 => (0.0, 0.0),
+        _ => client_point(lparam),
+    };
+    let scale = current_scale();
+    let (x, y) = (x / scale, y / scale);
+    POINTER.with(|slot| {
+        let borrow = slot.borrow();
+        if let Some(handler) = borrow.as_ref() {
+            handler(kind, x, y)
+        } else {
+            false
+        }
+    })
+}
+
+/// Converts a WM_POINTER message's screen position to client DIPs for the app pointer layer.
+fn dispatch_pointer_at(kind: u32, hwnd: Hwnd, wparam: WParam) -> bool {
+    let id = (wparam & 0xffff) as u32;
+    let mut info = PointerInfo::default();
+    if unsafe { GetPointerInfo(id, &mut info) } == 0 {
+        return false;
+    }
+    let mut point = info.pt_pixel_location;
+    if unsafe { ScreenToClient(hwnd, &mut point) } == 0 {
+        return false;
+    }
+    let scale = current_scale();
+    let (x, y) = (point.x as f64 / scale, point.y as f64 / scale);
+    POINTER.with(|slot| {
+        let borrow = slot.borrow();
+        if let Some(handler) = borrow.as_ref() {
+            handler(kind, x, y)
+        } else {
+            false
+        }
+    })
+}
+
 unsafe extern "system" fn chrome_proc(
     hwnd: Hwnd,
     msg: u32,
@@ -456,8 +914,109 @@ unsafe extern "system" fn chrome_proc(
             apply_presenter(hwnd);
             unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
         }
+        WM_TIMER => {
+            if wparam == TIMER_HOOK && hook_xaml_child(hwnd) {
+                unsafe {
+                    KillTimer(hwnd, TIMER_HOOK);
+                }
+            }
+            unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+        }
         WM_SIZE | WM_MOVE | WM_WINDOWPOSCHANGED | WM_DPICHANGED => {
             reposition(hwnd);
+            unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+        }
+        WM_MOUSELEAVE => {
+            dispatch_pointer(3, hwnd, lparam);
+            unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+        }
+        WM_SETCURSOR => {
+            let hit = (lparam as u32 & 0xffff) as u16 as i16 as i32;
+            if hit == HTCLIENT {
+                unsafe {
+                    SetCursor(LoadCursorW(std::ptr::null_mut(), IDC_IBEAM));
+                }
+                return 1;
+            }
+            unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+        }
+        WM_LBUTTONDOWN => {
+            let handled = dispatch_pointer(0, hwnd, lparam);
+            if handled {
+                unsafe {
+                    SetCapture(hwnd);
+                }
+                0
+            } else {
+                unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+            }
+        }
+        WM_MOUSEMOVE => {
+            let mut track = TrackMouseEventData {
+                cb_size: std::mem::size_of::<TrackMouseEventData>() as u32,
+                flags: TME_LEAVE,
+                track: hwnd,
+                hover_time: 0,
+            };
+            unsafe {
+                TrackMouseEvent(&mut track);
+            }
+            if dispatch_pointer(1, hwnd, lparam) {
+                0
+            } else {
+                unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+            }
+        }
+        WM_LBUTTONUP => {
+            let handled = dispatch_pointer(2, hwnd, lparam);
+            if unsafe { GetCapture() } == hwnd {
+                unsafe {
+                    ReleaseCapture();
+                }
+            }
+            if handled {
+                0
+            } else {
+                unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+            }
+        }
+        WM_POINTERDOWN => {
+            eprintln!("ptr down");
+            if dispatch_pointer_at(0, hwnd, wparam) {
+                unsafe {
+                    SetCapture(hwnd);
+                }
+                0
+            } else {
+                unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+            }
+        }
+        WM_POINTERUPDATE => {
+            if dispatch_pointer_at(1, hwnd, wparam) {
+                0
+            } else {
+                unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+            }
+        }
+        WM_POINTERUP => {
+            let handled = dispatch_pointer_at(2, hwnd, wparam);
+            if unsafe { GetCapture() } == hwnd {
+                unsafe {
+                    ReleaseCapture();
+                }
+            }
+            if handled {
+                0
+            } else {
+                unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+            }
+        }
+        WM_POINTERLEAVE => {
+            dispatch_pointer(3, hwnd, lparam);
+            unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+        }
+        WM_INPUT => {
+            unsafe { handle_raw_input(hwnd, lparam) };
             unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
         }
         WM_NCDESTROY => {
@@ -468,8 +1027,24 @@ unsafe extern "system" fn chrome_proc(
             TOP_HWND.store(0, Ordering::Relaxed);
             unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
         }
-        _ => unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) },
+        _ => {
+            if is_input_message(msg) {
+                eprintln!("top msg {msg:#06x}");
+            }
+            unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+        }
     }
+}
+
+fn send_hover(cell: u32) {
+    if HOVER_CELL.swap(cell, Ordering::Relaxed) == cell {
+        return;
+    }
+    HOVER.with(|slot| {
+        if let Some(callback) = slot.borrow().as_ref() {
+            callback(cell);
+        }
+    });
 }
 
 unsafe extern "system" fn drag_proc(
@@ -534,6 +1109,74 @@ unsafe extern "system" fn drag_proc(
             }
             0
         }
+        WM_NCMOUSEMOVE => {
+            let hit = wparam as LResult;
+            let cell = if hit == HTMINBUTTON {
+                1
+            } else if hit == HTMAXBUTTON {
+                2
+            } else if hit == HTCLOSE {
+                3
+            } else {
+                0
+            };
+            send_hover(cell);
+            let mut track = TrackMouseEventData {
+                cb_size: std::mem::size_of::<TrackMouseEventData>() as u32,
+                flags: TME_LEAVE | TME_NONCLIENT,
+                track: hwnd,
+                hover_time: 0,
+            };
+            unsafe {
+                TrackMouseEvent(&mut track);
+            }
+            0
+        }
+        WM_NCMOUSELEAVE => {
+            send_hover(0);
+            0
+        }
+        WM_MOUSEMOVE => {
+            let mut rect = Rect {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            if unsafe { GetClientRect(hwnd, &mut rect) } != 0 {
+                let x = (lparam as u32 & 0xffff) as u16 as i16 as i32;
+                let scale = current_scale();
+                let one = (CAPTION_BUTTON_DIP * scale).round() as i32;
+                let caption = one * CAPTION_BUTTONS as i32;
+                let cell = if x >= rect.right - caption {
+                    let from_right = rect.right - x;
+                    if from_right <= one {
+                        3
+                    } else if from_right <= one * 2 {
+                        2
+                    } else {
+                        1
+                    }
+                } else {
+                    0
+                };
+                send_hover(cell);
+            }
+            let mut track = TrackMouseEventData {
+                cb_size: std::mem::size_of::<TrackMouseEventData>() as u32,
+                flags: TME_LEAVE,
+                track: hwnd,
+                hover_time: 0,
+            };
+            unsafe {
+                TrackMouseEvent(&mut track);
+            }
+            0
+        }
+        WM_MOUSELEAVE => {
+            send_hover(0);
+            0
+        }
         WM_PAINT => {
             unsafe {
                 ValidateRect(hwnd, std::ptr::null());
@@ -551,6 +1194,22 @@ pub fn minimize() {
         unsafe {
             ShowWindow(hwnd, SW_MINIMIZE);
         }
+    }
+}
+
+/// Notification click activation: bring the window back and re-request the keyboard focus.
+pub fn activate() {
+    let hwnd = TOP_HWND.load(Ordering::Relaxed) as Hwnd;
+    if hwnd.is_null() {
+        return;
+    }
+    unsafe {
+        if IsIconic(hwnd) != 0 {
+            ShowWindow(hwnd, SW_RESTORE);
+        }
+        let foreground = SetForegroundWindow(hwnd);
+        eprintln!("toast: SetForegroundWindow {foreground}");
+        PostMessageW(hwnd, WM_APP_FOCUS, 0, 0);
     }
 }
 

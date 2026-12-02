@@ -76,4 +76,19 @@ fn main() {
         ])
         .output(format!("{root}/ref/win2d.rs"))
         .write();
+
+    builder()
+        .input("C:/Users/szz/.nuget/packages/microsoft.windowsappsdk.foundation/2.6.5/metadata/Microsoft.Windows.AppNotifications.winmd")
+        .input("C:/Users/szz/.nuget/packages/microsoft.windowsappsdk.foundation/2.6.5/metadata/Microsoft.Windows.AppNotifications.Builder.winmd")
+        .input_default()
+        .filters([
+            "Microsoft.Windows.AppNotifications.AppNotificationManager",
+            "Microsoft.Windows.AppNotifications.AppNotification",
+            "Microsoft.Windows.AppNotifications.AppNotificationActivatedEventArgs",
+            "Microsoft.Windows.AppNotifications.AppNotificationSetting",
+            "Microsoft.Windows.AppNotifications.Builder.AppNotificationBuilder",
+            "Microsoft.Windows.AppNotifications.Builder.AppNotificationButton",
+        ])
+        .output(format!("{root}/ref/appnotifications.rs"))
+        .write();
 }

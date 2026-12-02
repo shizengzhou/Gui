@@ -64,6 +64,7 @@ dependencies = [
  "windows-reactor-setup",
  "windows-reference",
  "windows-text",
+ "windows-time",
  "windows-window",
 ]
 

@@ -102,7 +102,13 @@ impl Win2dRenderer {
         Ok(())
     }
 
-    pub fn draw(&mut self, term: &mut Terminal, dirty: bool) -> windows_core::Result<()> {
+    pub fn draw(
+        &mut self,
+        term: &mut Terminal,
+        dirty: bool,
+        selection: Option<((u16, u16), (u16, u16))>,
+        palette: Option<((f32, f32, f32, f32), usize, Option<usize>)>,
+    ) -> windows_core::Result<()> {
         let Some(chain) = self.chain.clone() else {
             return Ok(());
         };
@@ -124,6 +130,12 @@ impl Win2dRenderer {
             g: 180,
             b: 255,
         };
+        let selection_color = win2d::Color {
+            a: 90,
+            r: 58,
+            g: 110,
+            b: 165,
+        };
         let creator = self.device.cast::<win2d::ICanvasResourceCreator>()?;
 
         let repaint = dirty || self.target.is_none();
@@ -143,6 +155,35 @@ impl Win2dRenderer {
             };
             let session = target.CreateDrawingSession()?;
             session.Clear(black)?;
+
+            if let Some((anchor, cursor_cell)) = selection {
+                let (ax, ay) = anchor;
+                let (bx, by) = cursor_cell;
+                let (x0, y0) = (ax.min(bx), ay.min(by));
+                let (x1, y1) = (ax.max(bx), ay.max(by));
+                let rows = term.rows_count;
+                let cols = term.cols;
+                let last_row = y1.min(rows.saturating_sub(1));
+                for row in y0..=last_row {
+                    let start = if row == y0 { x0 } else { 0 };
+                    let end = if row == y1 {
+                        x1.saturating_add(1)
+                    } else {
+                        cols
+                    };
+                    let end = end.min(cols);
+                    if end > start {
+                        let rect = win2d::Rect {
+                            x: start as f32 * self.cell_w,
+                            y: row as f32 * self.cell_h,
+                            width: (end - start) as f32 * self.cell_w,
+                            height: self.cell_h,
+                        };
+                        let _ = session.FillRectangleWithColor(rect, selection_color);
+                    }
+                }
+            }
+
             let cell_h = self.cell_h;
             let width = self.width;
             let format = self.format.clone();
@@ -186,6 +227,69 @@ impl Win2dRenderer {
                     height: self.cell_h,
                 };
                 let _ = session.FillRectangleWithColor(rect, cursor);
+            }
+
+            if let Some(((px, py, pw, ph), selected, hover)) = palette {
+                let background = win2d::Color {
+                    a: 246,
+                    r: 30,
+                    g: 30,
+                    b: 30,
+                };
+                let selected_bg = win2d::Color {
+                    a: 255,
+                    r: 38,
+                    g: 79,
+                    b: 120,
+                };
+                let hover_bg = win2d::Color {
+                    a: 255,
+                    r: 48,
+                    g: 48,
+                    b: 52,
+                };
+                let palette_text = win2d::Color {
+                    a: 255,
+                    r: 232,
+                    g: 232,
+                    b: 232,
+                };
+                let rect = win2d::Rect {
+                    x: px,
+                    y: py,
+                    width: pw,
+                    height: ph,
+                };
+                let _ = session.FillRectangleWithColor(rect, background);
+
+                for (index, label) in crate::PALETTE_ROWS.iter().enumerate() {
+                    let row_y = py + crate::PALETTE_PAD + index as f32 * crate::PALETTE_ROW;
+                    let row_rect = win2d::Rect {
+                        x: px + 4.0,
+                        y: row_y,
+                        width: pw - 8.0,
+                        height: crate::PALETTE_ROW,
+                    };
+                    if selected == index {
+                        let _ = session.FillRectangleWithColor(row_rect, selected_bg);
+                    } else if hover == Some(index) {
+                        let _ = session.FillRectangleWithColor(row_rect, hover_bg);
+                    }
+                    if let Ok(layout) = win2d::CanvasTextLayout::Create(
+                        &creator,
+                        label,
+                        &format,
+                        pw - 32.0,
+                        crate::PALETTE_ROW,
+                    ) {
+                        let _ = session.DrawTextLayoutAtCoordsWithColor(
+                            &layout,
+                            px + 16.0,
+                            row_y + 8.0,
+                            palette_text,
+                        );
+                    }
+                }
             }
             drop(session);
         }

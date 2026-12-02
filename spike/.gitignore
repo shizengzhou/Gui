@@ -3,8 +3,10 @@
 /ref/*
 !/ref/win2d.rs
 !/ref/appwindow.rs
+!/ref/appnotifications.rs
 /flood.txt
 *.png
 *.log
 *.txt
 tools/patch_ime*.py
+toast-shortcut/*.exe

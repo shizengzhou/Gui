@@ -16,6 +16,8 @@ use windows_text::{TextFormat, TextLayout, WordWrapping};
 
 #[path = "../ref/appwindow.rs"]
 mod appwindow;
+#[path = "../ref/appnotifications.rs"]
+mod appnotifications;
 
 #[cfg(not(feature = "canvas"))]
 #[path = "../ref/win2d.rs"]
@@ -26,8 +28,10 @@ mod win2d_native;
 mod win2d_renderer;
 
 mod chrome;
+mod clipboard;
 mod ghostty;
 mod pty;
+mod toast;
 
 use ghostty::Terminal;
 #[cfg(not(feature = "canvas"))]
@@ -37,10 +41,24 @@ const FONT_FAMILY: &str = "Consolas";
 const FONT_SIZE: f32 = 16.0;
 const TITLE: &str = "Gui spike - reactor/ConPTY/ghostty";
 
+pub(crate) const PALETTE_WIDTH: f32 = 380.0;
+pub(crate) const PALETTE_TOP: f32 = 24.0;
+pub(crate) const PALETTE_ROW: f32 = 34.0;
+pub(crate) const PALETTE_PAD: f32 = 8.0;
+pub(crate) const PALETTE_ROWS: [&str; 5] = [
+    "Copy selection",
+    "Paste clipboard",
+    "Clear screen",
+    "Show toast",
+    "Close palette",
+];
+
 #[derive(Clone, Copy)]
 enum Message {
     Focus,
     Chrome,
+    Hover(u32),
+    Toast,
 }
 
 struct Core {
@@ -60,6 +78,12 @@ struct Core {
     pending_ime: u32,
     parsed: u64,
     dirty_frames: u64,
+    selection: Option<((u16, u16), (u16, u16))>,
+    dragging: bool,
+    palette_open: bool,
+    palette_selected: usize,
+    palette_hover: Option<usize>,
+    needs_paint: bool,
     #[cfg(feature = "canvas")]
     format: TextFormat,
     #[cfg(feature = "canvas")]
@@ -127,6 +151,12 @@ impl Core {
             pending_ime: 0,
             parsed: 0,
             dirty_frames: 0,
+            selection: None,
+            dragging: false,
+            palette_open: false,
+            palette_selected: 0,
+            palette_hover: None,
+            needs_paint: true,
             #[cfg(feature = "canvas")]
             format,
             #[cfg(feature = "canvas")]
@@ -263,20 +293,203 @@ impl Core {
             self.term.write(&bytes);
         }
         let had_bytes = !bytes.is_empty();
-        if had_bytes || self.win2d.needs_paint() {
+        let needs = self.needs_paint || self.win2d.needs_paint();
+        if had_bytes || needs {
             let _ = self.term.update();
         }
         if had_bytes {
             self.dirty_frames += 1;
         }
-        if let Err(error) = self.win2d.draw(&mut self.term, had_bytes) {
+        let palette = if self.palette_open {
+            Some((
+                self.palette_layout(),
+                self.palette_selected,
+                self.palette_hover,
+            ))
+        } else {
+            None
+        };
+        if let Err(error) = self
+            .win2d
+            .draw(&mut self.term, had_bytes || needs, self.selection, palette)
+        {
             eprintln!("win2d draw failed: {error:?}");
         }
+        self.needs_paint = false;
         self.flush_ime(core);
         self.log_stats();
     }
 
-    fn on_key(&self, info: KeyEventInfo) -> bool {
+    fn cell_size(&self) -> (f32, f32) {
+        #[cfg(not(feature = "canvas"))]
+        {
+            (self.win2d.cell_w, self.win2d.cell_h)
+        }
+        #[cfg(feature = "canvas")]
+        {
+            (self.cell_w, self.cell_h)
+        }
+    }
+
+    /// (x, y, width, height) of the palette in panel DIPs.
+    fn palette_layout(&self) -> (f32, f32, f32, f32) {
+        let (cell_w, _) = self.cell_size();
+        let panel_width = self.grid.0 as f32 * cell_w;
+        let x = ((panel_width - PALETTE_WIDTH) / 2.0).max(8.0);
+        let height = PALETTE_ROWS.len() as f32 * PALETTE_ROW + PALETTE_PAD * 2.0;
+        (x, PALETTE_TOP, PALETTE_WIDTH, height)
+    }
+
+    fn palette_row_at(&self, x: f32, y: f32) -> Option<usize> {
+        let (px, py, pw, ph) = self.palette_layout();
+        if x < px || x > px + pw || y < py || y > py + ph {
+            return None;
+        }
+        let row = ((y - py - PALETTE_PAD) / PALETTE_ROW).floor();
+        if row < 0.0 || row >= PALETTE_ROWS.len() as f32 {
+            return None;
+        }
+        Some(row as usize)
+    }
+
+    fn toggle_palette(&mut self) {
+        self.palette_open = !self.palette_open;
+        self.palette_selected = 0;
+        self.palette_hover = None;
+        self.needs_paint = true;
+        eprintln!("palette open={}", self.palette_open);
+    }
+
+    fn run_palette_row(&mut self, row: usize) {
+        match row {
+            0 => self.copy_selection(),
+            1 => self.paste_clipboard(),
+            2 => {
+                self.term.write(b"\x1b[2J\x1b[H");
+            }
+            3 => toast::show(),
+            4 => {}
+            _ => return,
+        }
+        self.palette_open = false;
+        self.needs_paint = true;
+    }
+
+    fn copy_selection(&mut self) {
+        let text = self.term.selection_text();
+        if text.is_empty() {
+            eprintln!("copy: no selection");
+            return;
+        }
+        let text = String::from_utf8_lossy(&text);
+        let ok = clipboard::copy_text(&text);
+        let preview: String = text.chars().take(48).collect();
+        eprintln!("copy {} bytes ok={ok} {preview:?}", text.len());
+    }
+
+    fn paste_clipboard(&mut self) {
+        if let Some(text) = clipboard::paste_text() {
+            if !text.is_empty() {
+                self.pty.send(text.as_bytes());
+                eprintln!("paste {} bytes", text.len());
+            }
+        }
+    }
+
+    fn clear_selection(&mut self) {
+        if self.selection.take().is_some() {
+            self.term.clear_selection();
+            self.needs_paint = true;
+        }
+    }
+
+    /// Handles the Win32 pointer layer's content clicks (the XAML pointer input is not DPI
+    /// scaled by the reactor at 200%; the chrome subclass forwards physical client points
+    /// already converted to DIPs). Returns true when the terminal/palette consumed the event.
+    fn pointer(&mut self, kind: u32, x: f32, y: f32) -> bool {
+        if self.palette_open {
+            let row = self.palette_row_at(x, y);
+            match kind {
+                0 => {
+                    if let Some(row) = row {
+                        self.palette_selected = row;
+                    } else {
+                        self.palette_open = false;
+                    }
+                    self.palette_hover = row;
+                    self.needs_paint = true;
+                }
+                1 => {
+                    if self.palette_hover != row {
+                        self.palette_hover = row;
+                        self.needs_paint = true;
+                    }
+                }
+                3 => {
+                    if self.palette_hover.take().is_some() {
+                        self.needs_paint = true;
+                    }
+                }
+                2 => {
+                    self.palette_hover = row;
+                    if let Some(row) = row {
+                        self.run_palette_row(row);
+                    } else {
+                        self.palette_open = false;
+                        self.needs_paint = true;
+                    }
+                }
+                _ => {}
+            }
+            return true;
+        }
+
+        if y < 38.0 {
+            return false;
+        }
+        let (cell_w, cell_h) = self.cell_size();
+        let max_x = self.grid.0.saturating_sub(1) as f32;
+        let max_y = self.grid.1.saturating_sub(1) as f32;
+        let cx = (x / cell_w).floor().clamp(0.0, max_x) as u16;
+        let cy = ((y - 38.0) / cell_h).floor().clamp(0.0, max_y) as u16;
+        match kind {
+            0 => {
+                self.selection = Some(((cx, cy), (cx, cy)));
+                self.dragging = true;
+                self.term.set_selection((cx, cy), (cx, cy));
+                self.needs_paint = true;
+                if let Some(sink) = &self.ime_sink {
+                    let _ = sink.request_focus_result(|result| {
+                        eprintln!("click focus {result:?}");
+                    });
+                }
+            }
+            1 => {
+                if self.dragging {
+                    let anchor = self.selection.map(|s| s.0).unwrap_or((cx, cy));
+                    self.selection = Some((anchor, (cx, cy)));
+                    self.term.set_selection(anchor, (cx, cy));
+                    self.needs_paint = true;
+                }
+            }
+            2 => {
+                if self.dragging {
+                    let anchor = self.selection.map(|s| s.0).unwrap_or((cx, cy));
+                    self.selection = Some((anchor, (cx, cy)));
+                    self.term.set_selection(anchor, (cx, cy));
+                    self.dragging = false;
+                    self.needs_paint = true;
+                    // P0 demo of the copy path: the shipped Gui makes this configurable
+                    // (copy-on-select); the spike copies on release so the drag is verifiable.
+                    self.copy_selection();
+                }
+            }
+            _ => {}
+        }
+        true
+    }
+
+    fn on_key(&mut self, info: KeyEventInfo) -> bool {
         // While an IME composition is open the input method owns every key: Enter/Space
         // select or commit the candidate and Esc cancels it. Intercepting them here would
         // send them to the shell and leave the composition stuck in the TextBox.
@@ -285,6 +498,48 @@ impl Core {
         }
         let key = info.key.0;
         let ctrl = info.modifiers.contains(InputModifiers::CONTROL);
+        let shift = info.modifiers.contains(InputModifiers::SHIFT);
+        eprintln!("key {key} ctrl={ctrl} shift={shift}");
+
+        if ctrl && shift {
+            match key {
+                0x50 => {
+                    self.toggle_palette();
+                    return true;
+                }
+                0x43 => {
+                    self.copy_selection();
+                    return true;
+                }
+                0x56 => {
+                    self.paste_clipboard();
+                    return true;
+                }
+                _ => {}
+            }
+        }
+
+        if self.palette_open {
+            match info.key {
+                VirtualKey::ESCAPE => self.palette_open = false,
+                VirtualKey::UP => {
+                    self.palette_selected = self.palette_selected.saturating_sub(1);
+                }
+                VirtualKey::DOWN => {
+                    self.palette_selected =
+                        (self.palette_selected + 1).min(PALETTE_ROWS.len() - 1);
+                }
+                VirtualKey::ENTER => {
+                    let row = self.palette_selected;
+                    self.run_palette_row(row);
+                }
+                _ => {}
+            }
+            self.needs_paint = true;
+            return true;
+        }
+
+        self.clear_selection();
 
         if ctrl && (0x41..=0x5a).contains(&key) {
             let code = (key as u8) & 0x1f;
@@ -324,6 +579,7 @@ impl Core {
             let suffix = &text[self.base_text.len()..];
             if !suffix.is_empty() {
                 self.pty.send(suffix.as_bytes());
+                self.clear_selection();
             }
             self.base_text = text.to_string();
         } else {
@@ -414,6 +670,8 @@ struct Spike {
     focus: ElementRef<TextBox>,
     focus_timer: Option<ComponentTimer>,
     focus_attempts: u32,
+    hover: u32,
+    toast_timer: Option<ComponentTimer>,
     #[cfg(not(feature = "canvas"))]
     panel: ElementRef<SwapChainPanel>,
     #[cfg(not(feature = "canvas"))]
@@ -430,12 +688,28 @@ impl Component for Spike {
             std::process::exit(1);
         });
         let timer = context.set_timeout(Duration::from_millis(900), Message::Focus);
+        toast::init();
+        let toast_timer = if std::env::var("SPIKE_TOAST").is_ok() {
+            Some(context.set_timeout(Duration::from_millis(2500), Message::Toast))
+        } else {
+            None
+        };
         let focus = ElementRef::new();
         let core = Rc::new(RefCell::new(core));
         core.borrow_mut().ime_sink = Some(focus.clone());
         let chrome_focus = focus.clone();
+        let pointer_core = Rc::clone(&core);
+        let pointer: Box<dyn Fn(u32, f64, f64) -> bool> = Box::new(move |kind, x, y| {
+            pointer_core
+                .borrow_mut()
+                .pointer(kind, x as f32, y as f32)
+        });
+        let hover_sender = context.sender();
+        let hover: Box<dyn Fn(u32)> = Box::new(move |cell| {
+            let _ = hover_sender.send(Message::Hover(cell));
+        });
         if !context.run_window(move |window| {
-            chrome::install(window.as_raw(), chrome_focus);
+            chrome::install(window.as_raw(), chrome_focus, pointer, hover);
             Message::Chrome
         }) {
             eprintln!("chrome: run_window was not queued");
@@ -445,6 +719,8 @@ impl Component for Spike {
             focus,
             focus_timer: Some(timer),
             focus_attempts: 0,
+            hover: 0,
+            toast_timer,
             #[cfg(not(feature = "canvas"))]
             panel: ElementRef::new(),
             #[cfg(not(feature = "canvas"))]
@@ -466,6 +742,12 @@ impl Component for Spike {
                 }
             }
             Message::Chrome => {}
+            Message::Hover(cell) => {
+                self.hover = cell;
+            }
+            Message::Toast => {
+                toast::show();
+            }
         }
     }
 
@@ -559,6 +841,11 @@ impl Component for Spike {
                     .height(38.0)
                     .is_tab_stop(false)
                     .focus_on_pointer_release(false)
+                    .background(if self.hover == 1 {
+                        Color::argb(26, 0, 0, 0)
+                    } else {
+                        Color::transparent()
+                    })
                     .content(
                         TextBlock::new()
                             .text("—")
@@ -571,6 +858,11 @@ impl Component for Spike {
                     .height(38.0)
                     .is_tab_stop(false)
                     .focus_on_pointer_release(false)
+                    .background(if self.hover == 2 {
+                        Color::argb(26, 0, 0, 0)
+                    } else {
+                        Color::transparent()
+                    })
                     .content(
                         TextBlock::new()
                             .text("□")
@@ -583,6 +875,11 @@ impl Component for Spike {
                     .height(38.0)
                     .is_tab_stop(false)
                     .focus_on_pointer_release(false)
+                    .background(if self.hover == 3 {
+                        Color::argb(200, 196, 43, 28)
+                    } else {
+                        Color::transparent()
+                    })
                     .content(
                         TextBlock::new()
                             .text("✕")
@@ -593,18 +890,36 @@ impl Component for Spike {
 
         let content = Border::new()
             .on_preview_key_down(RoutedCallback::new(move |info: KeyEventInfo| {
-                key_core.borrow().on_key(info)
+                key_core.borrow_mut().on_key(info)
             }))
             .content(content);
 
+        // A collapsed TitleBar only exists to make the reactor call
+        // Window.SetExtendsContentIntoTitleBar(true) (and collapse the system title bar height);
+        // it never paints. Without it WinUI keeps its ~36 px default title strip above the
+        // custom 38 DIP header.
+        let title_bar = TitleBar::new()
+            .title(TITLE)
+            .preferred_height(WindowTitleBarHeight::Collapsed)
+            .height(0.0);
+
         let root = Grid::new()
-            .rows([GridLength::Auto, GridLength::STAR])
-            .children((header, Border::new().grid_row(1).content(content)));
+            .rows([
+                GridLength::Auto,
+                GridLength::Auto,
+                GridLength::STAR,
+            ])
+            .children((
+                title_bar,
+                header.grid_row(1),
+                Border::new().grid_row(2).content(content),
+            ));
         root.into()
     }
 }
 
 fn main() {
+    toast::set_identity();
     // The C# Gui carries a PerMonitorV2 manifest. Without it a plain exe is DPI-unaware:
     // GetDpiForWindow reports 96 while the monitor is at 200%, the XAML lays out in physical
     // pixels and the swapchain is created at twice the panel size (everything renders 2x).

@@ -7,6 +7,16 @@ use std::ptr;
 type Handle = *mut c_void;
 
 pub const RS_DIRTY: i32 = 3;
+pub const OPT_SELECTION: i32 = 22;
+pub const TDATA_SELECTION: i32 = 31;
+const POINT_VIEWPORT: i32 = 1;
+const SUCCESS: i32 = 0;
+const OUT_OF_SPACE: i32 = -3;
+const FMT_OPT_EMIT: i32 = 1;
+const FMT_OPT_UNWRAP: i32 = 2;
+const FMT_OPT_TRIM: i32 = 3;
+const FMT_OPT_SELECTION: i32 = 4;
+const FORMAT_PLAIN: i32 = 0;
 pub const RS_ROW_ITERATOR: i32 = 4;
 pub const RS_CURSOR: i32 = 18;
 pub const ROW_DATA_CELLS: i32 = 3;
@@ -42,6 +52,32 @@ pub struct GhosttyStyle {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct GhosttyGridRef {
+    pub node: *mut c_void,
+    pub x: u16,
+    pub y: u16,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct GhosttyPoint {
+    pub tag: i32,
+    pub _pad: u32,
+    pub x: u16,
+    pub _pad2: u16,
+    pub y: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct GhosttySelection {
+    pub start: GhosttyGridRef,
+    pub end: GhosttyGridRef,
+    pub rectangle: u8,
+}
+
+#[repr(C)]
 pub struct GhosttyCursor {
     pub size: usize,
     pub viewport_has_value: u8,
@@ -72,6 +108,26 @@ unsafe extern "C" {
     ) -> i32;
     fn ghostty_terminal_vt_write(terminal: Handle, data: *const u8, len: usize);
     fn ghostty_terminal_set(terminal: Handle, option: i32, value: *mut c_void) -> i32;
+    fn ghostty_terminal_get(terminal: Handle, data: i32, output: *mut c_void) -> i32;
+    fn ghostty_terminal_grid_ref(
+        terminal: Handle,
+        point: GhosttyPoint,
+        output: *mut GhosttyGridRef,
+    ) -> i32;
+
+    fn ghostty_formatter_terminal_new(
+        allocator: *mut c_void,
+        formatter: *mut Handle,
+        terminal: Handle,
+    ) -> i32;
+    fn ghostty_formatter_set(formatter: Handle, option: i32, value: *mut c_void);
+    fn ghostty_formatter_format_buf(
+        formatter: Handle,
+        buffer: *mut u8,
+        buffer_len: usize,
+        written: *mut usize,
+    ) -> i32;
+    fn ghostty_formatter_free(formatter: Handle);
 
     fn ghostty_render_state_new(allocator: *mut c_void, state: *mut Handle) -> i32;
     fn ghostty_render_state_free(state: Handle);
@@ -324,6 +380,127 @@ impl Terminal {
                 if viewport_y >= 0 {
                     visit(viewport_y, &text);
                 }
+            }
+        }
+    }
+}
+
+impl Terminal {
+    /// Sets the selection from two viewport-relative cells (x, y). The ghostty
+    /// selection powers both the highlight semantics and the copied text.
+    pub fn set_selection(&mut self, anchor: (u16, u16), cursor: (u16, u16)) -> bool {
+        unsafe {
+            let mut start = GhosttyGridRef::default();
+            let mut end = GhosttyGridRef::default();
+            let point = |p: (u16, u16)| GhosttyPoint {
+                tag: POINT_VIEWPORT,
+                _pad: 0,
+                x: p.0,
+                _pad2: 0,
+                y: p.1 as u32,
+            };
+            if ghostty_terminal_grid_ref(self.terminal, point(anchor), &mut start) != SUCCESS {
+                return false;
+            }
+            if ghostty_terminal_grid_ref(self.terminal, point(cursor), &mut end) != SUCCESS {
+                return false;
+            }
+            let selection = GhosttySelection {
+                start,
+                end,
+                rectangle: 0,
+            };
+            ghostty_terminal_set(
+                self.terminal,
+                OPT_SELECTION,
+                &selection as *const GhosttySelection as *mut c_void,
+            ) == SUCCESS
+        }
+    }
+
+    pub fn clear_selection(&mut self) {
+        unsafe {
+            ghostty_terminal_set(self.terminal, OPT_SELECTION, ptr::null_mut());
+        }
+    }
+
+    pub fn has_selection(&mut self) -> bool {
+        let mut selection = GhosttySelection::default();
+        unsafe {
+            ghostty_terminal_get(
+                self.terminal,
+                TDATA_SELECTION,
+                &mut selection as *mut GhosttySelection as *mut c_void,
+            ) == SUCCESS
+        }
+    }
+
+    /// UTF-8 text of the current selection, formatted the way Ghostty does for a plain copy
+    /// (unwrapped, trailing whitespace trimmed).
+    pub fn selection_text(&mut self) -> Vec<u8> {
+        unsafe {
+            let mut selection = GhosttySelection::default();
+            if ghostty_terminal_get(
+                self.terminal,
+                TDATA_SELECTION,
+                &mut selection as *mut GhosttySelection as *mut c_void,
+            ) != SUCCESS
+            {
+                return Vec::new();
+            }
+            let mut formatter = ptr::null_mut();
+            if ghostty_formatter_terminal_new(ptr::null_mut(), &mut formatter, self.terminal)
+                != SUCCESS
+            {
+                return Vec::new();
+            }
+            let mut emit: i32 = FORMAT_PLAIN;
+            ghostty_formatter_set(
+                formatter,
+                FMT_OPT_EMIT,
+                &mut emit as *mut i32 as *mut c_void,
+            );
+            let mut one: u8 = 1;
+            ghostty_formatter_set(
+                formatter,
+                FMT_OPT_UNWRAP,
+                &mut one as *mut u8 as *mut c_void,
+            );
+            let mut one_trim: u8 = 1;
+            ghostty_formatter_set(
+                formatter,
+                FMT_OPT_TRIM,
+                &mut one_trim as *mut u8 as *mut c_void,
+            );
+            ghostty_formatter_set(
+                formatter,
+                FMT_OPT_SELECTION,
+                &mut selection as *mut GhosttySelection as *mut c_void,
+            );
+
+            let mut buffer = vec![0u8; 1024];
+            let mut written: usize = 0;
+            let mut rc = ghostty_formatter_format_buf(
+                formatter,
+                buffer.as_mut_ptr(),
+                buffer.len(),
+                &mut written,
+            );
+            if rc == OUT_OF_SPACE {
+                buffer = vec![0u8; written];
+                rc = ghostty_formatter_format_buf(
+                    formatter,
+                    buffer.as_mut_ptr(),
+                    buffer.len(),
+                    &mut written,
+                );
+            }
+            ghostty_formatter_free(formatter);
+            if rc == SUCCESS && written <= buffer.len() {
+                buffer.truncate(written);
+                buffer
+            } else {
+                Vec::new()
             }
         }
     }

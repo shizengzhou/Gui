@@ -277,3 +277,51 @@ SPIKE_DPI=unaware ...                        # 旧 DPI-unaware 对照
 - caption hover/pressed 视觉；Windows 11 的 snap-layouts Regions。
 - Toast（AppNotification 激活链路）尚未开始。
 - 真实 ARM64 设备运行；XAML DPI 输入的上游修复。
+
+## Round 5: Win32 指针层、selection/palette、chrome 收尾、toast
+
+### 指针层（200% DPI 绕过，已生效）
+
+- WinUI 3 的输入走 CoreMessaging/raw input：top、DesktopChildSiteBridge、InputSiteWindowClass
+  的 `WM_MOUSE*`/`WM_POINTER*` 子类都收不到消息；XAML 指针把物理像素当 DIP（见
+  `docs/upstream-xaml-pointer-dpi.md`）。
+- 方案：顶层窗口 `RegisterRawInputDevices(RIDEV_INPUTSINK, mouse)` → `WM_INPUT` →
+  `GetCursorPos` → `ScreenToClient` → 除以 panel rasterization scale → DIP；前景/客户区过滤；
+  点击时 `request_focus` 恢复 TextBox 焦点（`click focus Ok(true)`）。
+- terminal selection：down/move/up → ghostty `OPT_SELECTION`+`POINT_VIEWPORT`+grid ref；
+  复制用 formatter（plain/trim/unwrap）→ Win32 剪贴板；松开自动复制（P0 演示；正式版是
+  copy-on-select 配置）。实测拖选 `crosoft Windows [版本 10.0.18363.1556]`，
+  `copy 40 bytes ok=true`，`Get-Clipboard` 一致；高亮截图 `selcopy_shot.png`。
+- palette：Win2D 绘制 5 行（Copy/Paste/Clear/Show toast/Close），raw 命中行、选中/hover；
+  Ctrl+Shift+P/C/V；点击执行（正式版是 XAML palette，这里用 Win2D 验证指针层）。
+  截图 `pal3_shot.png`。
+- 键盘/IME 原路径不变；启动 4 次重试 + activation hook。
+
+### chrome 收尾
+
+- 折叠 `TitleBar` 控件触发 reactor 的 `SetExtendsContentIntoTitleBar(true)` +
+  `preferred_height(Collapsed)`：WinUI 默认 ~36px TitleBar 条去掉，panel 304.5→275 DIP。
+- caption hover：覆盖层 `WM_NCMOUSEMOVE` 的命中码 → `LocalSender` `Message::Hover` →
+  XAML 三个 Border 背景重绘（min/max 灰、close 红）；`WM_NCMOUSELEAVE` 清除。
+  截图 `hover_close2.png`（close 红色生效）。
+
+### toast（弹出已验证，点击激活未打通）
+
+- bindgen 生成 `ref/appnotifications.rs`（AppNotifications + Builder）；AUMID
+  `GuiSpike.P0`；`SetCurrentProcessExplicitAppUserModelID`；`AppNotificationManager.Default`
+  + `NotificationInvoked` + `Register()`；`AppNotificationBuilder` AddText/AddArgument/Build；
+  `SPIKE_TOAST=1`（2.5s）或 palette "Show toast" 触发。
+- 实测：`aumid result=0`、`registered`、`toast shown`；右下角横幅出现
+  （`toast_right.png`）。点击 toast 后 `%TEMP%\gui-spike-toast.log` 无 `invoked`。
+- 卡点：Win10 unpackaged 的点击激活需要 Start 菜单快捷方式携带 `System.AppUserModel.ID`
+  （shell-link 的 IPropertyStore；`SHGetPropertyStoreFromParsingName`+GPS_READWRITE 写的是
+  .lnk 文件属性存储，读回为空）；Inno `[Icons] AppUserModelID` 方案可行但 setup 在本机
+  安全软件下挂起（已终止并清理）。第二进程激活还需要 `AppInstance.GetCurrent().GetActivatedEventArgs()`
+  （C# Program 的做法），当前 spike 只在 create 里 init/Register。
+- 下一步：用 ShellLink 的 IPropertyStore 或成功的 Inno 安装创建带 AUMID 的快捷方式；
+  处理运行中事件与第二进程参数；记录 wpndatabase/截图。
+
+### ARM64 / 剩余
+
+- ARM64 交叉编译已验（AA64 exe + payload）；无真实设备，待办。
+- 剩余：toast 点击激活、XAML 指针上游修复、真实 ARM64 设备。
