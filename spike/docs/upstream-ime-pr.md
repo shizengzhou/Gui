@@ -28,7 +28,16 @@ impl TextBox {
     pub fn on_text_composition_changed(self, callback: RoutedCallback<TextCompositionEventInfo>) -> Self;
     pub fn on_text_composition_ended(self, callback: RoutedCallback<TextCompositionEventInfo>) -> Self;
 }
+
+impl ElementRef<TextBox> {
+    pub fn request_text(&self, completion: impl Fn(Result<Rc<str>, IntegrationError>) + 'static) -> bool;
+    pub fn request_set_text(&self, text: impl Into<Rc<str>>, completion: impl Fn(Result<(), IntegrationError>) + 'static) -> bool;
+}
 ```
+
+`request_text`/`request_set_text` are the missing piece that makes composition usable: XAML's
+ENDED event still carries the preedit on cancel, so the final text has to be read (one dispatcher
+turn later, as the current C# Gui does) and the sink cleared.
 
 The payload values come straight from `TextComposition*EventArgs.StartIndex/Length` plus the
 TextBox's `Text` property at the moment of the event.
@@ -52,7 +61,11 @@ TextBox's `Text` property at the moment of the event.
     shortcut. Upstream should include them in the regular metadata projection instead.
 - `src/native/winui/mod.rs`: `NativeTextCompositionEvent` alias.
 - `src/native/generated.rs`: subscribe the three events when a TextBox is created, store the
-  callbacks, dispatch on the UI thread, and clear them in `set_events`.
+  callbacks, dispatch on the UI thread, and clear them in `set_events`; `GeneratedTextBox`
+  read/write helpers for the imperative requests.
+- `src/reference.rs`: `ImperativeRequest::ReadText/SetText` and the typed
+  `ElementRef<TextBox>` methods.
+- `src/native/winui/adapter.rs`: execute the read/write requests on the UI thread.
 
 The patch does not mark the composition events as handled; the TextBox keeps its own composition
 processing.
@@ -73,10 +86,19 @@ COMPOSITION ENDED   { start_index: 0, length: 0, text: "你好" }
 ```
 
 Esc during composition ends the composition and clears the TextBox; the ENDED event still carries
-the preedit text (`ni'hao`), so consumers that need to distinguish commit from cancel must read the
-final TextBox text (as the current C# Gui does one dispatcher turn later). A follow-up API such as
-`ElementRef<TextBox>::request_text` / a text getter or a controlled `text` setter would remove that
-last hazard.
+the preedit text (`ni'hao`). With the read/clear API added above, the app waits two frames, reads
+the final text and clears the sink:
+
+```
+commit: ime read base="echo "      text="echo 你好"      suffix="你好"
+cancel: ime read base="echo "      text="echo "          suffix=""
+mixed:  ime read base="abcecho "   text="abcecho 你好"   suffix="你好"
+```
+
+All three were verified end-to-end in a reactor Win2D pane (`echo 你好`, `echo abc`,
+`echo 你好xyz`). The base text must only be recorded by the first START of a composition; the IME
+may emit another START while a candidate/cancel is handled, and overwriting it there leaks the
+whole pre-composition text on cancel.
 
 ## Why not use TextChanged?
 

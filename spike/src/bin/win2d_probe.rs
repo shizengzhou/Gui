@@ -27,8 +27,12 @@ fn main() -> Result<()> {
         let _ = SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2);
     }
 
+    let scale: f32 = std::env::var("SPIKE_SCALE")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(1.0);
     let window = Window::new("Win2D probe")
-        .client_size(1100, 616)
+        .client_size((1100.0 * scale) as i32, (616.0 * scale) as i32)
         .create()
         .context("create window")?;
     let hwnd = window.hwnd();
@@ -45,7 +49,7 @@ fn main() -> Result<()> {
         window_id,
         1100.0,
         616.0,
-        96.0,
+        96.0 * scale,
     )
     .context("CanvasSwapChain")?;
 
@@ -65,6 +69,7 @@ fn main() -> Result<()> {
     let mut pty = pty::PtySession::spawn_with(200, 50, command).map_err(anyhow::Error::msg)?;
     let mut term = ghostty::Terminal::new(200, 50).map_err(anyhow::Error::msg)?;
 
+    let fill_only = std::env::var("SPIKE_FILL").is_ok();
     let text = win2d::Color {
         a: 255,
         r: 222,
@@ -99,23 +104,25 @@ fn main() -> Result<()> {
             g: 0,
             b: 0,
         })?;
-        term.for_each_row(|row, row_text| {
-            let rect = win2d::Rect {
-                x: 0.0,
-                y: row as f32 * 11.72,
-                width: 1100.0,
-                height: 11.72,
-            };
-            let _ = session.DrawTextAtRectWithColorAndFormat(row_text, rect, text, &format);
-        });
-        if let Some(position) = term.cursor() {
-            let rect = win2d::Rect {
-                x: position.viewport_x as f32 * 5.5,
-                y: position.viewport_y as f32 * 11.72,
-                width: 5.5,
-                height: 11.72,
-            };
-            let _ = session.FillRectangleWithColor(rect, cursor);
+        if !fill_only {
+            term.for_each_row(|row, row_text| {
+                let rect = win2d::Rect {
+                    x: 0.0,
+                    y: row as f32 * 11.72,
+                    width: 1100.0,
+                    height: 11.72,
+                };
+                let _ = session.DrawTextAtRectWithColorAndFormat(row_text, rect, text, &format);
+            });
+            if let Some(position) = term.cursor() {
+                let rect = win2d::Rect {
+                    x: position.viewport_x as f32 * 5.5,
+                    y: position.viewport_y as f32 * 11.72,
+                    width: 5.5,
+                    height: 11.72,
+                };
+                let _ = session.FillRectangleWithColor(rect, cursor);
+            }
         }
         drop(session);
         chain.Present()?;

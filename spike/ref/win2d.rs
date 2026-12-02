@@ -85,6 +85,529 @@ windows_core::imp::interface_hierarchy!(
     windows_core::IUnknown,
     windows_core::IInspectable
 );
+windows_core::imp::required_hierarchy!(
+    CanvasBitmap,
+    ICanvasImage,
+    ICanvasResourceCreator,
+    ICanvasResourceCreatorWithDpi,
+    IClosable,
+    IDirect3DSurface,
+    IGraphicsEffectSource
+);
+impl CanvasBitmap {
+    pub fn CreateFromDirect3D11Surface<P0, P1>(
+        resourcecreator: P0,
+        surface: P1,
+    ) -> windows_core::Result<Self>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+        P1: windows_core::Param<IDirect3DSurface>,
+    {
+        Self::ICanvasBitmapStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateFromDirect3D11Surface)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                surface.param().abi(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn CreateFromDirect3D11SurfaceWithDpi<P0, P1>(
+        resourcecreator: P0,
+        surface: P1,
+        dpi: f32,
+    ) -> windows_core::Result<Self>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+        P1: windows_core::Param<IDirect3DSurface>,
+    {
+        Self::ICanvasBitmapStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateFromDirect3D11SurfaceWithDpi)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                surface.param().abi(),
+                dpi,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn CreateFromDirect3D11SurfaceWithDpiAndAlpha<P0, P1>(
+        resourcecreator: P0,
+        surface: P1,
+        dpi: f32,
+        alpha: CanvasAlphaMode,
+    ) -> windows_core::Result<Self>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+        P1: windows_core::Param<IDirect3DSurface>,
+    {
+        Self::ICanvasBitmapStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateFromDirect3D11SurfaceWithDpiAndAlpha)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                surface.param().abi(),
+                dpi,
+                alpha,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn CreateFromBytes<P0>(
+        resourcecreator: P0,
+        bytes: &[u8],
+        widthinpixels: i32,
+        heightinpixels: i32,
+        format: DirectXPixelFormat,
+    ) -> windows_core::Result<Self>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+    {
+        Self::ICanvasBitmapStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateFromBytes)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                bytes.len().try_into().unwrap(),
+                bytes.as_ptr(),
+                widthinpixels,
+                heightinpixels,
+                format,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn CreateFromBytesWithDpi<P0>(
+        resourcecreator: P0,
+        bytes: &[u8],
+        widthinpixels: i32,
+        heightinpixels: i32,
+        format: DirectXPixelFormat,
+        dpi: f32,
+    ) -> windows_core::Result<Self>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+    {
+        Self::ICanvasBitmapStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateFromBytesWithDpi)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                bytes.len().try_into().unwrap(),
+                bytes.as_ptr(),
+                widthinpixels,
+                heightinpixels,
+                format,
+                dpi,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn CreateFromBytesWithDpiAndAlpha<P0>(
+        resourcecreator: P0,
+        bytes: &[u8],
+        widthinpixels: i32,
+        heightinpixels: i32,
+        format: DirectXPixelFormat,
+        dpi: f32,
+        alpha: CanvasAlphaMode,
+    ) -> windows_core::Result<Self>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+    {
+        Self::ICanvasBitmapStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateFromBytesWithDpiAndAlpha)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                bytes.len().try_into().unwrap(),
+                bytes.as_ptr(),
+                widthinpixels,
+                heightinpixels,
+                format,
+                dpi,
+                alpha,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn CreateFromBytesWithBuffer<P0, P1>(
+        resourcecreator: P0,
+        buffer: P1,
+        widthinpixels: i32,
+        heightinpixels: i32,
+        format: DirectXPixelFormat,
+    ) -> windows_core::Result<Self>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+        P1: windows_core::Param<IBuffer>,
+    {
+        Self::ICanvasBitmapStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateFromBytesWithBuffer)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                buffer.param().abi(),
+                widthinpixels,
+                heightinpixels,
+                format,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn CreateFromBytesWithBufferAndDpi<P0, P1>(
+        resourcecreator: P0,
+        buffer: P1,
+        widthinpixels: i32,
+        heightinpixels: i32,
+        format: DirectXPixelFormat,
+        dpi: f32,
+    ) -> windows_core::Result<Self>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+        P1: windows_core::Param<IBuffer>,
+    {
+        Self::ICanvasBitmapStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateFromBytesWithBufferAndDpi)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                buffer.param().abi(),
+                widthinpixels,
+                heightinpixels,
+                format,
+                dpi,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn CreateFromBytesWithBufferAndDpiAndAlpha<P0, P1>(
+        resourcecreator: P0,
+        buffer: P1,
+        widthinpixels: i32,
+        heightinpixels: i32,
+        format: DirectXPixelFormat,
+        dpi: f32,
+        alpha: CanvasAlphaMode,
+    ) -> windows_core::Result<Self>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+        P1: windows_core::Param<IBuffer>,
+    {
+        Self::ICanvasBitmapStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateFromBytesWithBufferAndDpiAndAlpha)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                buffer.param().abi(),
+                widthinpixels,
+                heightinpixels,
+                format,
+                dpi,
+                alpha,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn CreateFromColors<P0>(
+        resourcecreator: P0,
+        colors: &[Color],
+        widthinpixels: i32,
+        heightinpixels: i32,
+    ) -> windows_core::Result<Self>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+    {
+        Self::ICanvasBitmapStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateFromColors)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                colors.len().try_into().unwrap(),
+                colors.as_ptr(),
+                widthinpixels,
+                heightinpixels,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn CreateFromColorsWithDpi<P0>(
+        resourcecreator: P0,
+        colors: &[Color],
+        widthinpixels: i32,
+        heightinpixels: i32,
+        dpi: f32,
+    ) -> windows_core::Result<Self>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+    {
+        Self::ICanvasBitmapStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateFromColorsWithDpi)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                colors.len().try_into().unwrap(),
+                colors.as_ptr(),
+                widthinpixels,
+                heightinpixels,
+                dpi,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn CreateFromColorsWithDpiAndAlpha<P0>(
+        resourcecreator: P0,
+        colors: &[Color],
+        widthinpixels: i32,
+        heightinpixels: i32,
+        dpi: f32,
+        alpha: CanvasAlphaMode,
+    ) -> windows_core::Result<Self>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+    {
+        Self::ICanvasBitmapStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateFromColorsWithDpiAndAlpha)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                colors.len().try_into().unwrap(),
+                colors.as_ptr(),
+                widthinpixels,
+                heightinpixels,
+                dpi,
+                alpha,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn CreateFromSoftwareBitmap<P0, P1>(
+        resourcecreator: P0,
+        sourcebitmap: P1,
+    ) -> windows_core::Result<Self>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+        P1: windows_core::Param<SoftwareBitmap>,
+    {
+        Self::ICanvasBitmapStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateFromSoftwareBitmap)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                sourcebitmap.param().abi(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn LoadAsyncFromHstring<P0>(
+        resourcecreator: P0,
+        filename: &str,
+    ) -> windows_core::Result<windows_future::IAsyncOperation<Self>>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+    {
+        Self::ICanvasBitmapStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).LoadAsyncFromHstring)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                core::mem::transmute_copy(&windows_core::HSTRING::from(filename)),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn LoadAsyncFromHstringWithDpi<P0>(
+        resourcecreator: P0,
+        filename: &str,
+        dpi: f32,
+    ) -> windows_core::Result<windows_future::IAsyncOperation<Self>>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+    {
+        Self::ICanvasBitmapStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).LoadAsyncFromHstringWithDpi)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                core::mem::transmute_copy(&windows_core::HSTRING::from(filename)),
+                dpi,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn LoadAsyncFromHstringWithDpiAndAlpha<P0>(
+        resourcecreator: P0,
+        filename: &str,
+        dpi: f32,
+        alpha: CanvasAlphaMode,
+    ) -> windows_core::Result<windows_future::IAsyncOperation<Self>>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+    {
+        Self::ICanvasBitmapStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).LoadAsyncFromHstringWithDpiAndAlpha)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                core::mem::transmute_copy(&windows_core::HSTRING::from(filename)),
+                dpi,
+                alpha,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn LoadAsyncFromUri<P0, P1>(
+        resourcecreator: P0,
+        uri: P1,
+    ) -> windows_core::Result<windows_future::IAsyncOperation<Self>>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+        P1: windows_core::Param<Uri>,
+    {
+        Self::ICanvasBitmapStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).LoadAsyncFromUri)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                uri.param().abi(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn LoadAsyncFromUriWithDpi<P0, P1>(
+        resourcecreator: P0,
+        uri: P1,
+        dpi: f32,
+    ) -> windows_core::Result<windows_future::IAsyncOperation<Self>>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+        P1: windows_core::Param<Uri>,
+    {
+        Self::ICanvasBitmapStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).LoadAsyncFromUriWithDpi)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                uri.param().abi(),
+                dpi,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn LoadAsyncFromUriWithDpiAndAlpha<P0, P1>(
+        resourcecreator: P0,
+        uri: P1,
+        dpi: f32,
+        alpha: CanvasAlphaMode,
+    ) -> windows_core::Result<windows_future::IAsyncOperation<Self>>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+        P1: windows_core::Param<Uri>,
+    {
+        Self::ICanvasBitmapStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).LoadAsyncFromUriWithDpiAndAlpha)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                uri.param().abi(),
+                dpi,
+                alpha,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn LoadAsyncFromStream<P0, P1>(
+        resourcecreator: P0,
+        stream: P1,
+    ) -> windows_core::Result<windows_future::IAsyncOperation<Self>>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+        P1: windows_core::Param<IRandomAccessStream>,
+    {
+        Self::ICanvasBitmapStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).LoadAsyncFromStream)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                stream.param().abi(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn LoadAsyncFromStreamWithDpi<P0, P1>(
+        resourcecreator: P0,
+        stream: P1,
+        dpi: f32,
+    ) -> windows_core::Result<windows_future::IAsyncOperation<Self>>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+        P1: windows_core::Param<IRandomAccessStream>,
+    {
+        Self::ICanvasBitmapStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).LoadAsyncFromStreamWithDpi)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                stream.param().abi(),
+                dpi,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn LoadAsyncFromStreamWithDpiAndAlpha<P0, P1>(
+        resourcecreator: P0,
+        stream: P1,
+        dpi: f32,
+        alpha: CanvasAlphaMode,
+    ) -> windows_core::Result<windows_future::IAsyncOperation<Self>>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+        P1: windows_core::Param<IRandomAccessStream>,
+    {
+        Self::ICanvasBitmapStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).LoadAsyncFromStreamWithDpiAndAlpha)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                stream.param().abi(),
+                dpi,
+                alpha,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    fn ICanvasBitmapStatics<R, F: FnOnce(&ICanvasBitmapStatics) -> windows_core::Result<R>>(
+        callback: F,
+    ) -> windows_core::Result<R> {
+        static SHARED: windows_core::imp::FactoryCache<CanvasBitmap, ICanvasBitmapStatics> =
+            windows_core::imp::FactoryCache::new();
+        SHARED.call(callback)
+    }
+}
 impl windows_core::RuntimeType for CanvasBitmap {
     const SIGNATURE: windows_core::imp::ConstBuffer =
         windows_core::imp::ConstBuffer::for_class::<Self, ICanvasBitmap>();
@@ -105,6 +628,29 @@ impl windows_core::RuntimeName for CanvasBitmap {
 }
 unsafe impl Send for CanvasBitmap {}
 unsafe impl Sync for CanvasBitmap {}
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct CanvasBitmapFileFormat(pub i32);
+impl CanvasBitmapFileFormat {
+    pub const Auto: Self = Self(0);
+    pub const Bmp: Self = Self(1);
+    pub const Png: Self = Self(2);
+    pub const Jpeg: Self = Self(3);
+    pub const Tiff: Self = Self(4);
+    pub const Gif: Self = Self(5);
+    pub const JpegXR: Self = Self(6);
+}
+impl windows_core::imp::TypeKind for CanvasBitmapFileFormat {
+    type TypeKind = windows_core::imp::CopyType;
+}
+impl windows_core::RuntimeType for CanvasBitmapFileFormat {
+    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"enum(Microsoft.Graphics.Canvas.CanvasBitmapFileFormat;i4)",
+    );
+    const NAME: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"Microsoft.Graphics.Canvas.CanvasBitmapFileFormat",
+    );
+}
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct CanvasBlend(pub i32);
@@ -833,6 +1379,216 @@ impl windows_core::RuntimeType for CanvasOpticalAlignment {
         b"Microsoft.Graphics.Canvas.Text.CanvasOpticalAlignment",
     );
 }
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CanvasRenderTarget(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    CanvasRenderTarget,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(
+    CanvasRenderTarget,
+    ICanvasImage,
+    ICanvasResourceCreator,
+    ICanvasResourceCreatorWithDpi,
+    IClosable,
+    IDirect3DSurface,
+    IGraphicsEffectSource,
+    CanvasBitmap
+);
+impl CanvasRenderTarget {
+    pub fn CreateWithSize<P0>(resourcecreator: P0, size: Size) -> windows_core::Result<Self>
+    where
+        P0: windows_core::Param<ICanvasResourceCreatorWithDpi>,
+    {
+        Self::ICanvasRenderTargetFactory(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateWithSize)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                size,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn CreateWithWidthAndHeight<P0>(
+        resourcecreator: P0,
+        width: f32,
+        height: f32,
+    ) -> windows_core::Result<Self>
+    where
+        P0: windows_core::Param<ICanvasResourceCreatorWithDpi>,
+    {
+        Self::ICanvasRenderTargetFactory(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateWithWidthAndHeight)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                width,
+                height,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn CreateWithWidthAndHeightAndDpi<P0>(
+        resourcecreator: P0,
+        width: f32,
+        height: f32,
+        dpi: f32,
+    ) -> windows_core::Result<Self>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+    {
+        Self::ICanvasRenderTargetFactory(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateWithWidthAndHeightAndDpi)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                width,
+                height,
+                dpi,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn CreateWithWidthAndHeightAndDpiAndFormatAndAlpha<P0>(
+        resourcecreator: P0,
+        width: f32,
+        height: f32,
+        dpi: f32,
+        format: DirectXPixelFormat,
+        alpha: CanvasAlphaMode,
+    ) -> windows_core::Result<Self>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+    {
+        Self::ICanvasRenderTargetFactory(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateWithWidthAndHeightAndDpiAndFormatAndAlpha)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                width,
+                height,
+                dpi,
+                format,
+                alpha,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn CreateFromDirect3D11Surface<P0, P1>(
+        resourcecreator: P0,
+        surface: P1,
+    ) -> windows_core::Result<Self>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+        P1: windows_core::Param<IDirect3DSurface>,
+    {
+        Self::ICanvasRenderTargetStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateFromDirect3D11Surface)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                surface.param().abi(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn CreateFromDirect3D11SurfaceWithDpi<P0, P1>(
+        resourcecreator: P0,
+        surface: P1,
+        dpi: f32,
+    ) -> windows_core::Result<Self>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+        P1: windows_core::Param<IDirect3DSurface>,
+    {
+        Self::ICanvasRenderTargetStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateFromDirect3D11SurfaceWithDpi)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                surface.param().abi(),
+                dpi,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn CreateFromDirect3D11SurfaceWithDpiAndAlpha<P0, P1>(
+        resourcecreator: P0,
+        surface: P1,
+        dpi: f32,
+        alpha: CanvasAlphaMode,
+    ) -> windows_core::Result<Self>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+        P1: windows_core::Param<IDirect3DSurface>,
+    {
+        Self::ICanvasRenderTargetStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateFromDirect3D11SurfaceWithDpiAndAlpha)(
+                windows_core::Interface::as_raw(this),
+                resourcecreator.param().abi(),
+                surface.param().abi(),
+                dpi,
+                alpha,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    fn ICanvasRenderTargetFactory<
+        R,
+        F: FnOnce(&ICanvasRenderTargetFactory) -> windows_core::Result<R>,
+    >(
+        callback: F,
+    ) -> windows_core::Result<R> {
+        static SHARED: windows_core::imp::FactoryCache<
+            CanvasRenderTarget,
+            ICanvasRenderTargetFactory,
+        > = windows_core::imp::FactoryCache::new();
+        SHARED.call(callback)
+    }
+    fn ICanvasRenderTargetStatics<
+        R,
+        F: FnOnce(&ICanvasRenderTargetStatics) -> windows_core::Result<R>,
+    >(
+        callback: F,
+    ) -> windows_core::Result<R> {
+        static SHARED: windows_core::imp::FactoryCache<
+            CanvasRenderTarget,
+            ICanvasRenderTargetStatics,
+        > = windows_core::imp::FactoryCache::new();
+        SHARED.call(callback)
+    }
+}
+impl windows_core::RuntimeType for CanvasRenderTarget {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, ICanvasRenderTarget>();
+}
+unsafe impl windows_core::Interface for CanvasRenderTarget {
+    type Vtable = <ICanvasRenderTarget as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <ICanvasRenderTarget as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl core::ops::Deref for CanvasRenderTarget {
+    type Target = ICanvasRenderTarget;
+    fn deref(&self) -> &Self::Target {
+        unsafe { core::mem::transmute(self) }
+    }
+}
+impl windows_core::RuntimeName for CanvasRenderTarget {
+    const NAME: &'static str = "Microsoft.Graphics.Canvas.CanvasRenderTarget";
+}
+unsafe impl Send for CanvasRenderTarget {}
+unsafe impl Sync for CanvasRenderTarget {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CanvasSpriteBatch(windows_core::IUnknown);
@@ -1731,6 +2487,40 @@ impl core::ops::Deref for CoreWindow {
 impl windows_core::RuntimeName for CoreWindow {
     const NAME: &'static str = "Windows.UI.Core.CoreWindow";
 }
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Direct3DMultisampleDescription {
+    pub count: i32,
+    pub quality: i32,
+}
+impl windows_core::imp::TypeKind for Direct3DMultisampleDescription {
+    type TypeKind = windows_core::imp::CopyType;
+}
+impl windows_core::RuntimeType for Direct3DMultisampleDescription {
+    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"struct(Windows.Graphics.DirectX.Direct3D11.Direct3DMultisampleDescription;i4;i4)",
+    );
+    const NAME: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"Windows.Graphics.DirectX.Direct3D11.Direct3DMultisampleDescription",
+    );
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Direct3DSurfaceDescription {
+    pub width: i32,
+    pub height: i32,
+    pub format: DirectXPixelFormat,
+    pub multisample_description: Direct3DMultisampleDescription,
+}
+impl windows_core::imp::TypeKind for Direct3DSurfaceDescription {
+    type TypeKind = windows_core::imp::CopyType;
+}
+impl windows_core::RuntimeType for Direct3DSurfaceDescription {
+    const SIGNATURE : windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice (b"struct(Windows.Graphics.DirectX.Direct3D11.Direct3DSurfaceDescription;i4;i4;enum(Windows.Graphics.DirectX.DirectXPixelFormat;i4);struct(Windows.Graphics.DirectX.Direct3D11.Direct3DMultisampleDescription;i4;i4))") ;
+    const NAME: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"Windows.Graphics.DirectX.Direct3D11.Direct3DSurfaceDescription",
+    );
+}
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct DirectXPixelFormat(pub i32);
@@ -1924,6 +2714,20 @@ impl windows_core::RuntimeType for FontWeight {
         windows_core::imp::ConstBuffer::from_slice(b"Windows.UI.Text.FontWeight");
 }
 windows_core::imp::define_winrt_interface!(
+    IBuffer,
+    IBuffer_Vtbl,
+    0x905a0fe0_bc53_11df_8c49_001e4fc686da
+);
+windows_core::imp::interface_hierarchy!(
+    IBuffer,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+#[repr(C)]
+pub struct IBuffer_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_winrt_interface!(
     ICanvasActiveLayer,
     ICanvasActiveLayer_Vtbl,
     0x49ecfc58_5e1c_4ee3_8088_542f94e93c60
@@ -1937,9 +2741,748 @@ windows_core::imp::define_winrt_interface!(
     ICanvasBitmap_Vtbl,
     0xc57532ed_709e_4ac2_86be_a1ec3a7fa8fe
 );
+impl ICanvasBitmap {
+    pub fn SizeInPixels(&self) -> windows_core::Result<BitmapSize> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).SizeInPixels)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn Size(&self) -> windows_core::Result<Size> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Size)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn Bounds(&self) -> windows_core::Result<Rect> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Bounds)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn Format(&self) -> windows_core::Result<DirectXPixelFormat> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Format)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn AlphaMode(&self) -> windows_core::Result<CanvasAlphaMode> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).AlphaMode)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn SaveToFileAsync(
+        &self,
+        filename: &str,
+    ) -> windows_core::Result<windows_future::IAsyncAction> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).SaveToFileAsync)(
+                windows_core::Interface::as_raw(self),
+                core::mem::transmute_copy(&windows_core::HSTRING::from(filename)),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn SaveToFileWithBitmapFileFormatAsync(
+        &self,
+        filename: &str,
+        fileformat: CanvasBitmapFileFormat,
+    ) -> windows_core::Result<windows_future::IAsyncAction> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).SaveToFileWithBitmapFileFormatAsync)(
+                windows_core::Interface::as_raw(self),
+                core::mem::transmute_copy(&windows_core::HSTRING::from(filename)),
+                fileformat,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn SaveToFileWithBitmapFileFormatAndQualityAsync(
+        &self,
+        filename: &str,
+        fileformat: CanvasBitmapFileFormat,
+        quality: f32,
+    ) -> windows_core::Result<windows_future::IAsyncAction> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).SaveToFileWithBitmapFileFormatAndQualityAsync)(
+                windows_core::Interface::as_raw(self),
+                core::mem::transmute_copy(&windows_core::HSTRING::from(filename)),
+                fileformat,
+                quality,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn SaveToStreamAsync<P0>(
+        &self,
+        stream: P0,
+        fileformat: CanvasBitmapFileFormat,
+    ) -> windows_core::Result<windows_future::IAsyncAction>
+    where
+        P0: windows_core::Param<IRandomAccessStream>,
+    {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).SaveToStreamAsync)(
+                windows_core::Interface::as_raw(self),
+                stream.param().abi(),
+                fileformat,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn SaveToStreamWithQualityAsync<P0>(
+        &self,
+        stream: P0,
+        fileformat: CanvasBitmapFileFormat,
+        quality: f32,
+    ) -> windows_core::Result<windows_future::IAsyncAction>
+    where
+        P0: windows_core::Param<IRandomAccessStream>,
+    {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).SaveToStreamWithQualityAsync)(
+                windows_core::Interface::as_raw(self),
+                stream.param().abi(),
+                fileformat,
+                quality,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn GetPixelBytes(&self) -> windows_core::Result<windows_core::Array<u8>> {
+        unsafe {
+            let mut result__ = core::ptr::null_mut();
+            let mut result_size__ = 0;
+            (windows_core::Interface::vtable(self).GetPixelBytes)(
+                windows_core::Interface::as_raw(self),
+                &mut result_size__,
+                &mut result__,
+            )
+            .map(|| windows_core::Array::<u8>::from_raw_parts(result__.cast(), result_size__))
+        }
+    }
+    pub fn GetPixelBytesWithSubrectangle(
+        &self,
+        left: i32,
+        top: i32,
+        width: i32,
+        height: i32,
+    ) -> windows_core::Result<windows_core::Array<u8>> {
+        unsafe {
+            let mut result__ = core::ptr::null_mut();
+            let mut result_size__ = 0;
+            (windows_core::Interface::vtable(self).GetPixelBytesWithSubrectangle)(
+                windows_core::Interface::as_raw(self),
+                left,
+                top,
+                width,
+                height,
+                &mut result_size__,
+                &mut result__,
+            )
+            .map(|| windows_core::Array::<u8>::from_raw_parts(result__.cast(), result_size__))
+        }
+    }
+    pub fn GetPixelBytesWithBuffer<P0>(&self, buffer: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<IBuffer>,
+    {
+        unsafe {
+            (windows_core::Interface::vtable(self).GetPixelBytesWithBuffer)(
+                windows_core::Interface::as_raw(self),
+                buffer.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn GetPixelBytesWithBufferAndSubrectangle<P0>(
+        &self,
+        buffer: P0,
+        left: i32,
+        top: i32,
+        width: i32,
+        height: i32,
+    ) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<IBuffer>,
+    {
+        unsafe {
+            (windows_core::Interface::vtable(self).GetPixelBytesWithBufferAndSubrectangle)(
+                windows_core::Interface::as_raw(self),
+                buffer.param().abi(),
+                left,
+                top,
+                width,
+                height,
+            )
+            .ok()
+        }
+    }
+    pub fn GetPixelColors(&self) -> windows_core::Result<windows_core::Array<Color>> {
+        unsafe {
+            let mut result__ = core::ptr::null_mut();
+            let mut result_size__ = 0;
+            (windows_core::Interface::vtable(self).GetPixelColors)(
+                windows_core::Interface::as_raw(self),
+                &mut result_size__,
+                &mut result__,
+            )
+            .map(|| windows_core::Array::<Color>::from_raw_parts(result__.cast(), result_size__))
+        }
+    }
+    pub fn GetPixelColorsWithSubrectangle(
+        &self,
+        left: i32,
+        top: i32,
+        width: i32,
+        height: i32,
+    ) -> windows_core::Result<windows_core::Array<Color>> {
+        unsafe {
+            let mut result__ = core::ptr::null_mut();
+            let mut result_size__ = 0;
+            (windows_core::Interface::vtable(self).GetPixelColorsWithSubrectangle)(
+                windows_core::Interface::as_raw(self),
+                left,
+                top,
+                width,
+                height,
+                &mut result_size__,
+                &mut result__,
+            )
+            .map(|| windows_core::Array::<Color>::from_raw_parts(result__.cast(), result_size__))
+        }
+    }
+    pub fn SetPixelBytes(&self, valueelements: &[u8]) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetPixelBytes)(
+                windows_core::Interface::as_raw(self),
+                valueelements.len().try_into().unwrap(),
+                valueelements.as_ptr(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetPixelBytesWithSubrectangle(
+        &self,
+        valueelements: &[u8],
+        left: i32,
+        top: i32,
+        width: i32,
+        height: i32,
+    ) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetPixelBytesWithSubrectangle)(
+                windows_core::Interface::as_raw(self),
+                valueelements.len().try_into().unwrap(),
+                valueelements.as_ptr(),
+                left,
+                top,
+                width,
+                height,
+            )
+            .ok()
+        }
+    }
+    pub fn SetPixelBytesWithBuffer<P0>(&self, buffer: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<IBuffer>,
+    {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetPixelBytesWithBuffer)(
+                windows_core::Interface::as_raw(self),
+                buffer.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetPixelBytesWithBufferAndSubrectangle<P0>(
+        &self,
+        buffer: P0,
+        left: i32,
+        top: i32,
+        width: i32,
+        height: i32,
+    ) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<IBuffer>,
+    {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetPixelBytesWithBufferAndSubrectangle)(
+                windows_core::Interface::as_raw(self),
+                buffer.param().abi(),
+                left,
+                top,
+                width,
+                height,
+            )
+            .ok()
+        }
+    }
+    pub fn SetPixelColors(&self, valueelements: &[Color]) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetPixelColors)(
+                windows_core::Interface::as_raw(self),
+                valueelements.len().try_into().unwrap(),
+                valueelements.as_ptr(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetPixelColorsWithSubrectangle(
+        &self,
+        valueelements: &[Color],
+        left: i32,
+        top: i32,
+        width: i32,
+        height: i32,
+    ) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetPixelColorsWithSubrectangle)(
+                windows_core::Interface::as_raw(self),
+                valueelements.len().try_into().unwrap(),
+                valueelements.as_ptr(),
+                left,
+                top,
+                width,
+                height,
+            )
+            .ok()
+        }
+    }
+    pub fn CopyPixelsFromBitmap<P0>(&self, otherbitmap: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<CanvasBitmap>,
+    {
+        unsafe {
+            (windows_core::Interface::vtable(self).CopyPixelsFromBitmap)(
+                windows_core::Interface::as_raw(self),
+                otherbitmap.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn CopyPixelsFromBitmapWithDestPoint<P0>(
+        &self,
+        otherbitmap: P0,
+        destx: i32,
+        desty: i32,
+    ) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<CanvasBitmap>,
+    {
+        unsafe {
+            (windows_core::Interface::vtable(self).CopyPixelsFromBitmapWithDestPoint)(
+                windows_core::Interface::as_raw(self),
+                otherbitmap.param().abi(),
+                destx,
+                desty,
+            )
+            .ok()
+        }
+    }
+    pub fn CopyPixelsFromBitmapWithDestPointAndSourceRect<P0>(
+        &self,
+        otherbitmap: P0,
+        destx: i32,
+        desty: i32,
+        sourcerectleft: i32,
+        sourcerecttop: i32,
+        sourcerectwidth: i32,
+        sourcerectheight: i32,
+    ) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<CanvasBitmap>,
+    {
+        unsafe {
+            (windows_core::Interface::vtable(self).CopyPixelsFromBitmapWithDestPointAndSourceRect)(
+                windows_core::Interface::as_raw(self),
+                otherbitmap.param().abi(),
+                destx,
+                desty,
+                sourcerectleft,
+                sourcerecttop,
+                sourcerectwidth,
+                sourcerectheight,
+            )
+            .ok()
+        }
+    }
+}
 #[repr(C)]
 pub struct ICanvasBitmap_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
+    pub SizeInPixels:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut BitmapSize) -> windows_core::HRESULT,
+    pub Size: unsafe extern "system" fn(*mut core::ffi::c_void, *mut Size) -> windows_core::HRESULT,
+    pub Bounds:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut Rect) -> windows_core::HRESULT,
+    pub Format: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut DirectXPixelFormat,
+    ) -> windows_core::HRESULT,
+    pub AlphaMode: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut CanvasAlphaMode,
+    ) -> windows_core::HRESULT,
+    pub SaveToFileAsync: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub SaveToFileWithBitmapFileFormatAsync: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        CanvasBitmapFileFormat,
+        *mut *mut core::ffi::c_void,
+    )
+        -> windows_core::HRESULT,
+    pub SaveToFileWithBitmapFileFormatAndQualityAsync:
+        unsafe extern "system" fn(
+            *mut core::ffi::c_void,
+            *mut core::ffi::c_void,
+            CanvasBitmapFileFormat,
+            f32,
+            *mut *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT,
+    pub SaveToStreamAsync: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        CanvasBitmapFileFormat,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub SaveToStreamWithQualityAsync: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        CanvasBitmapFileFormat,
+        f32,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub GetPixelBytes: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut u32,
+        *mut *mut u8,
+    ) -> windows_core::HRESULT,
+    pub GetPixelBytesWithSubrectangle: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        i32,
+        i32,
+        i32,
+        i32,
+        *mut u32,
+        *mut *mut u8,
+    ) -> windows_core::HRESULT,
+    pub GetPixelBytesWithBuffer: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub GetPixelBytesWithBufferAndSubrectangle: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        i32,
+        i32,
+        i32,
+        i32,
+    )
+        -> windows_core::HRESULT,
+    pub GetPixelColors: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut u32,
+        *mut *mut Color,
+    ) -> windows_core::HRESULT,
+    pub GetPixelColorsWithSubrectangle: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        i32,
+        i32,
+        i32,
+        i32,
+        *mut u32,
+        *mut *mut Color,
+    ) -> windows_core::HRESULT,
+    pub SetPixelBytes:
+        unsafe extern "system" fn(*mut core::ffi::c_void, u32, *const u8) -> windows_core::HRESULT,
+    pub SetPixelBytesWithSubrectangle: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        u32,
+        *const u8,
+        i32,
+        i32,
+        i32,
+        i32,
+    ) -> windows_core::HRESULT,
+    pub SetPixelBytesWithBuffer: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub SetPixelBytesWithBufferAndSubrectangle: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        i32,
+        i32,
+        i32,
+        i32,
+    )
+        -> windows_core::HRESULT,
+    pub SetPixelColors: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        u32,
+        *const Color,
+    ) -> windows_core::HRESULT,
+    pub SetPixelColorsWithSubrectangle: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        u32,
+        *const Color,
+        i32,
+        i32,
+        i32,
+        i32,
+    ) -> windows_core::HRESULT,
+    pub CopyPixelsFromBitmap: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub CopyPixelsFromBitmapWithDestPoint: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        i32,
+        i32,
+    ) -> windows_core::HRESULT,
+    pub CopyPixelsFromBitmapWithDestPointAndSourceRect:
+        unsafe extern "system" fn(
+            *mut core::ffi::c_void,
+            *mut core::ffi::c_void,
+            i32,
+            i32,
+            i32,
+            i32,
+            i32,
+            i32,
+        ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    ICanvasBitmapStatics,
+    ICanvasBitmapStatics_Vtbl,
+    0xc8948dea_a41d_4cc2_af9a_fdde01b606dc
+);
+#[repr(C)]
+pub struct ICanvasBitmapStatics_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub CreateFromDirect3D11Surface: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub CreateFromDirect3D11SurfaceWithDpi: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        f32,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub CreateFromDirect3D11SurfaceWithDpiAndAlpha:
+        unsafe extern "system" fn(
+            *mut core::ffi::c_void,
+            *mut core::ffi::c_void,
+            *mut core::ffi::c_void,
+            f32,
+            CanvasAlphaMode,
+            *mut *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT,
+    pub CreateFromBytes: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        u32,
+        *const u8,
+        i32,
+        i32,
+        DirectXPixelFormat,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub CreateFromBytesWithDpi: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        u32,
+        *const u8,
+        i32,
+        i32,
+        DirectXPixelFormat,
+        f32,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub CreateFromBytesWithDpiAndAlpha: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        u32,
+        *const u8,
+        i32,
+        i32,
+        DirectXPixelFormat,
+        f32,
+        CanvasAlphaMode,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub CreateFromBytesWithBuffer: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        i32,
+        i32,
+        DirectXPixelFormat,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub CreateFromBytesWithBufferAndDpi: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        i32,
+        i32,
+        DirectXPixelFormat,
+        f32,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub CreateFromBytesWithBufferAndDpiAndAlpha: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        i32,
+        i32,
+        DirectXPixelFormat,
+        f32,
+        CanvasAlphaMode,
+        *mut *mut core::ffi::c_void,
+    )
+        -> windows_core::HRESULT,
+    pub CreateFromColors: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        u32,
+        *const Color,
+        i32,
+        i32,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub CreateFromColorsWithDpi: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        u32,
+        *const Color,
+        i32,
+        i32,
+        f32,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub CreateFromColorsWithDpiAndAlpha: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        u32,
+        *const Color,
+        i32,
+        i32,
+        f32,
+        CanvasAlphaMode,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub CreateFromSoftwareBitmap: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub LoadAsyncFromHstring: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub LoadAsyncFromHstringWithDpi: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        f32,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub LoadAsyncFromHstringWithDpiAndAlpha: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        f32,
+        CanvasAlphaMode,
+        *mut *mut core::ffi::c_void,
+    )
+        -> windows_core::HRESULT,
+    pub LoadAsyncFromUri: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub LoadAsyncFromUriWithDpi: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        f32,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub LoadAsyncFromUriWithDpiAndAlpha: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        f32,
+        CanvasAlphaMode,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub LoadAsyncFromStream: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub LoadAsyncFromStreamWithDpi: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        f32,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub LoadAsyncFromStreamWithDpiAndAlpha: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        f32,
+        CanvasAlphaMode,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     ICanvasBrush,
@@ -7407,9 +8950,55 @@ windows_core::imp::interface_hierarchy!(
     windows_core::IUnknown,
     windows_core::IInspectable
 );
+impl ICanvasImage {
+    pub fn GetBounds<P0>(&self, resourcecreator: P0) -> windows_core::Result<Rect>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+    {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).GetBounds)(
+                windows_core::Interface::as_raw(self),
+                resourcecreator.param().abi(),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn GetBoundsWithTransform<P0>(
+        &self,
+        resourcecreator: P0,
+        transform: windows_numerics::Matrix3x2,
+    ) -> windows_core::Result<Rect>
+    where
+        P0: windows_core::Param<ICanvasResourceCreator>,
+    {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).GetBoundsWithTransform)(
+                windows_core::Interface::as_raw(self),
+                resourcecreator.param().abi(),
+                transform,
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+}
 #[repr(C)]
 pub struct ICanvasImage_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
+    pub GetBounds: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut Rect,
+    ) -> windows_core::HRESULT,
+    pub GetBoundsWithTransform: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        windows_numerics::Matrix3x2,
+        *mut Rect,
+    ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     ICanvasLock,
@@ -7419,6 +9008,103 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct ICanvasLock_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_winrt_interface!(
+    ICanvasRenderTarget,
+    ICanvasRenderTarget_Vtbl,
+    0x2d4c7349_9a32_41b9_b3cc_caf1b7e1099b
+);
+impl ICanvasRenderTarget {
+    pub fn CreateDrawingSession(&self) -> windows_core::Result<CanvasDrawingSession> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CreateDrawingSession)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+}
+#[repr(C)]
+pub struct ICanvasRenderTarget_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub CreateDrawingSession: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    ICanvasRenderTargetFactory,
+    ICanvasRenderTargetFactory_Vtbl,
+    0x620dfdbb_9d08_406c_bfe6_d9b81e6df8e7
+);
+#[repr(C)]
+pub struct ICanvasRenderTargetFactory_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub CreateWithSize: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        Size,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub CreateWithWidthAndHeight: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        f32,
+        f32,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub CreateWithWidthAndHeightAndDpi: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        f32,
+        f32,
+        f32,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub CreateWithWidthAndHeightAndDpiAndFormatAndAlpha:
+        unsafe extern "system" fn(
+            *mut core::ffi::c_void,
+            *mut core::ffi::c_void,
+            f32,
+            f32,
+            f32,
+            DirectXPixelFormat,
+            CanvasAlphaMode,
+            *mut *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    ICanvasRenderTargetStatics,
+    ICanvasRenderTargetStatics_Vtbl,
+    0xc7d1fe37_dd57_45d7_bcc1_15625a21e8d5
+);
+#[repr(C)]
+pub struct ICanvasRenderTargetStatics_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub CreateFromDirect3D11Surface: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub CreateFromDirect3D11SurfaceWithDpi: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        f32,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub CreateFromDirect3D11SurfaceWithDpiAndAlpha:
+        unsafe extern "system" fn(
+            *mut core::ffi::c_void,
+            *mut core::ffi::c_void,
+            *mut core::ffi::c_void,
+            f32,
+            CanvasAlphaMode,
+            *mut *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     ICanvasResourceCreator,
@@ -10236,6 +11922,82 @@ pub struct IDirect3DDevice_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
     pub Trim: unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
 }
+windows_core::imp::define_winrt_interface!(
+    IDirect3DSurface,
+    IDirect3DSurface_Vtbl,
+    0x0bf4a146_13c1_4694_bee3_7abf15eaf586
+);
+windows_core::imp::interface_hierarchy!(
+    IDirect3DSurface,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+impl IDirect3DSurface {
+    pub fn Description(&self) -> windows_core::Result<Direct3DSurfaceDescription> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Description)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+}
+#[repr(C)]
+pub struct IDirect3DSurface_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub Description: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut Direct3DSurfaceDescription,
+    ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    IGraphicsEffectSource,
+    IGraphicsEffectSource_Vtbl,
+    0x2d8f9ddc_4339_4eb9_9216_f9deb75658a2
+);
+windows_core::imp::interface_hierarchy!(
+    IGraphicsEffectSource,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+#[repr(C)]
+pub struct IGraphicsEffectSource_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_winrt_interface!(
+    IRandomAccessStream,
+    IRandomAccessStream_Vtbl,
+    0x905a0fe1_bc53_11df_8c49_001e4fc686da
+);
+windows_core::imp::interface_hierarchy!(
+    IRandomAccessStream,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+#[repr(C)]
+pub struct IRandomAccessStream_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_winrt_interface!(
+    ISoftwareBitmap,
+    ISoftwareBitmap_Vtbl,
+    0x689e0708_7eef_483f_963f_da938818e073
+);
+#[repr(C)]
+pub struct ISoftwareBitmap_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_winrt_interface!(
+    IUriRuntimeClass,
+    IUriRuntimeClass_Vtbl,
+    0x9e365e57_48b2_4160_956f_c7385120bbfc
+);
+#[repr(C)]
+pub struct IUriRuntimeClass_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+}
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
@@ -10268,6 +12030,34 @@ impl windows_core::RuntimeType for Size {
     const NAME: windows_core::imp::ConstBuffer =
         windows_core::imp::ConstBuffer::from_slice(b"Windows.Foundation.Size");
 }
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SoftwareBitmap(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    SoftwareBitmap,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+impl windows_core::RuntimeType for SoftwareBitmap {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, ISoftwareBitmap>();
+}
+unsafe impl windows_core::Interface for SoftwareBitmap {
+    type Vtable = <ISoftwareBitmap as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <ISoftwareBitmap as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl core::ops::Deref for SoftwareBitmap {
+    type Target = ISoftwareBitmap;
+    fn deref(&self) -> &Self::Target {
+        unsafe { core::mem::transmute(self) }
+    }
+}
+impl windows_core::RuntimeName for SoftwareBitmap {
+    const NAME: &'static str = "Windows.Graphics.Imaging.SoftwareBitmap";
+}
+unsafe impl Send for SoftwareBitmap {}
+unsafe impl Sync for SoftwareBitmap {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TypedEventHandler<TSender, TResult>(
@@ -10344,6 +12134,30 @@ impl<
         }
     }
 }
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Uri(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(Uri, windows_core::IUnknown, windows_core::IInspectable);
+impl windows_core::RuntimeType for Uri {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IUriRuntimeClass>();
+}
+unsafe impl windows_core::Interface for Uri {
+    type Vtable = <IUriRuntimeClass as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IUriRuntimeClass as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl core::ops::Deref for Uri {
+    type Target = IUriRuntimeClass;
+    fn deref(&self) -> &Self::Target {
+        unsafe { core::mem::transmute(self) }
+    }
+}
+impl windows_core::RuntimeName for Uri {
+    const NAME: &'static str = "Windows.Foundation.Uri";
+}
+unsafe impl Send for Uri {}
+unsafe impl Sync for Uri {}
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct WindowId {

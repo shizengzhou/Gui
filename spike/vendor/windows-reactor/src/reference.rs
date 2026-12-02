@@ -333,6 +333,35 @@ impl ElementRef<SwapChainPanel> {
     }
 }
 
+impl ElementRef<TextBox> {
+    /// Reads the current TextBox text on the UI thread.
+    #[must_use]
+    pub fn request_text(
+        &self,
+        completion: impl Fn(Result<Rc<str>, IntegrationError>) + 'static,
+    ) -> bool {
+        self.enqueue(move |object, binding, target| ImperativeRequest::ReadText {
+            object,
+            completion: current_completion(target, binding, completion),
+        })
+    }
+
+    /// Replaces the TextBox text on the UI thread.
+    #[must_use]
+    pub fn request_set_text(
+        &self,
+        text: impl Into<Rc<str>>,
+        completion: impl Fn(Result<(), IntegrationError>) + 'static,
+    ) -> bool {
+        let text = text.into();
+        self.enqueue(move |object, binding, target| ImperativeRequest::SetText {
+            object,
+            text,
+            completion: current_completion(target, binding, completion),
+        })
+    }
+}
+
 impl ElementRef<Image> {
     #[must_use]
     pub fn request_set_native_source(
@@ -842,6 +871,15 @@ pub(crate) enum ImperativeRequest {
     SetSwapChain {
         object: ObjectId,
         swap_chain: Option<windows_core::IUnknown>,
+        completion: Callback<Result<(), IntegrationError>>,
+    },
+    ReadText {
+        object: ObjectId,
+        completion: Callback<Result<Rc<str>, IntegrationError>>,
+    },
+    SetText {
+        object: ObjectId,
+        text: Rc<str>,
         completion: Callback<Result<(), IntegrationError>>,
     },
     SetNativeImageSource {

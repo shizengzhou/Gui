@@ -132,3 +132,53 @@ ENDED 之后的 TextBox 文本（现版 C# 用“下一 dispatcher turn 读取�
 - `ref/win2d.rs`：Win2D 生成绑定（commit 内保留；`ref/ime*.rs` 仅本地参考）
 - `tools/bindgen/`：从 WASDK/Win2D winmd 生成参考绑定
 - `docs/win10-vendor-patch.md`、`docs/upstream-ime-pr.md`
+
+## Round 3: Win2D in reactor + IME request_text
+
+### 渲染
+
+- `gui-spike` 默认渲染器已换成 **Win2D-in-reactor**：`SwapChainPanel` +
+  `ElementRef::request_set_swap_chain` 拿到 Win2D `CanvasSwapChain` 的原生 `IDXGISwapChain`
+  （内部 COM `ICanvasResourceWrapperNative`，IID `5F10688D-EA55-4D55-A3B0-4DDB55C0C20A`，
+  来自 Win2D 1.4.0 的 `Microsoft.Graphics.Canvas.native.h`）。
+- `windows-canvas` 保留为 Cargo feature：`cargo build --release --features canvas`。
+- 整屏文本画到 `CanvasRenderTarget`，空闲帧只 blit / present；行 layout 缓存。
+- 200x50 @200% DPI（2200x1172 物理）：空闲 **58.4 fps**（XAML SwapChainPanel 合成上限；
+  同一 192 DPI 的纯 Win32 Win2D 窗口 fill-only 为 60.0 fps）。
+- 16MB emitter（reactor Win2D）：**299.1 ms**（~56 MB/s pipe）；首秒解析完 16MB，平均 28.8 fps；
+  空闲回到 ~58。对照现版 Gui `ed43459`：49.6 MB/s，endToEnd 0.85s，drain 0.53s。
+- DPI-unaware 的 windows-canvas 200x49 @scale 1.0：53 fps；Win2D probe 200x50 @96 DPI：60 fps。
+
+### IME request_text
+
+- vendored reactor 新增 `ElementRef<TextBox>::request_text` / `request_set_text`（新的
+  `ImperativeRequest::ReadText/SetText`，adapter 直接读写 TextBox，UI 线程）。
+- 组合 ENDED 后等 2 个渲染帧，再读取最终 TextBox 文本：
+  - 提交：`ime read base="echo " text="echo 你好" suffix="你好"` → 发送 `你好`；
+  - 取消：`ime read base="echo " text="echo " suffix=""` → 不发送；
+  - 混输：`ime read base="abcecho " text="abcecho 你好" suffix="你好"`，后续 ASCII 继续经
+    `CharacterReceived` 发送。
+- 读取后 `request_set_text("")` 清空 sink；`base_text` 只在非组合态更新；组合中的第二次
+  START（候选/取消）不再覆盖 base。
+- 端到端验证（截图 `ime_final.png`）：
+  ```
+  C:\Users\szz>echo 你好
+  你好
+  C:\Users\szz>echo abc
+  abc
+  C:\Users\szz>echo 你好xyz
+  你好xyz
+  ```
+- 焦点：重试从 6 秒延长到 60 秒；窗口在前台启动后可输入；切走再切回仍可能丢 TextBox
+  键盘焦点（没有 window activation 事件），需要点击或后续补 activation hook。
+
+### P0 剩余
+
+- 100% DPI：Win2D probe 96 DPI 60 fps；reactor app 200% DPI 58.4（面板上限）；待用
+  `SPIKE_DPI=unaware` 的 Win2D app 复测 100%。
+- 无边框自定义 chrome：reactor 0.101 的 `WindowPolicy` 无边框/标题栏控件；需要
+  AppWindow/OverlappedPresenter（WASDK winmd 绑定）或裸 Win32 + 自绘 header，未实现。
+- Toast：AppNotification 是 WASDK winmd，windows-rs 默认不投影；unpackaged 激活链路需要
+  CLSID/AUMID 与 COM activator，未实现。
+- ARM64：需 `aarch64-pc-windows-msvc` target + build.rs 按架构复制 ghostty/conpty/Win2D；
+  `windows-reactor-setup` 的 ARM64 运行时铺设待验证。

@@ -187,7 +187,8 @@ impl Terminal {
         unsafe {
             let rc = ghostty_render_state_update(self.render, self.terminal);
             if rc != 0 {
-                return true;
+                // Matches GhosttyNative.cs: a failed update is not a dirty grid.
+                return false;
             }
             let mut dirty: i32 = 0;
             let rc = ghostty_render_state_get(

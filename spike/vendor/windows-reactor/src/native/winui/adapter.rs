@@ -574,6 +574,28 @@ impl WinUiAdapter {
                 .map_err(integration_error);
                 completion.call(result);
             }
+            ImperativeRequest::ReadText { object, completion } => {
+                let result = match self.handles.get(&object) {
+                    Some(Handle::Generated(GeneratedHandle::TextBox(control))) => {
+                        control.read_text().map_err(integration_error)
+                    }
+                    _ => Err(IntegrationError::Unavailable),
+                };
+                completion.call(result);
+            }
+            ImperativeRequest::SetText {
+                object,
+                text,
+                completion,
+            } => {
+                let result = match self.handles.get(&object) {
+                    Some(Handle::Generated(GeneratedHandle::TextBox(control))) => {
+                        control.write_text(&text).map_err(integration_error)
+                    }
+                    _ => Err(IntegrationError::Unavailable),
+                };
+                completion.call(result);
+            }
             ImperativeRequest::SetNativeImageSource {
                 object,
                 source,

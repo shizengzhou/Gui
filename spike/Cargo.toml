@@ -3,12 +3,17 @@ name = "gui-spike"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+default = []
+canvas = []
+
 [dependencies]
 anyhow = "1"
 portable-pty = "0.9.0"
 windows-canvas = { version = "0.101", features = ["reactor"] }
 windows-collections = { version = "0.101", default-features = false, features = ["std"] }
 windows-core = { version = "0.101", default-features = false }
+windows-future = { version = "0.101", default-features = false }
 windows-reference = { version = "0.101", default-features = false, features = ["std"] }
 windows-numerics = "0.101"
 windows-reactor = "0.101"

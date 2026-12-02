@@ -1,4 +1,4 @@
-//! P0 spike: reactor window -> ConPTY (cmd.exe) -> libghostty-vt -> windows-canvas.
+//! P0 spike: reactor window -> ConPTY (cmd.exe) -> libghostty-vt -> Win2D or windows-canvas.
 //! Experimental code; not part of the shipping app.
 
 use std::cell::RefCell;
@@ -7,15 +7,27 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use portable_pty::CommandBuilder;
-
-use windows_canvas::{animated_canvas, ColorF, DrawContext, Rect};
 use windows_reactor::*;
+
+#[cfg(feature = "canvas")]
+use windows_canvas::{animated_canvas, ColorF, DrawContext, Rect};
+#[cfg(feature = "canvas")]
 use windows_text::{TextFormat, TextLayout, WordWrapping};
+
+#[cfg(not(feature = "canvas"))]
+#[path = "../ref/win2d.rs"]
+mod win2d;
+#[cfg(not(feature = "canvas"))]
+mod win2d_native;
+#[cfg(not(feature = "canvas"))]
+mod win2d_renderer;
 
 mod ghostty;
 mod pty;
 
 use ghostty::Terminal;
+#[cfg(not(feature = "canvas"))]
+use win2d_renderer::Win2dRenderer;
 
 const FONT_FAMILY: &str = "Consolas";
 const FONT_SIZE: f32 = 16.0;
@@ -28,28 +40,37 @@ enum Message {
 struct Core {
     term: Terminal,
     pty: pty::PtySession,
-    format: TextFormat,
-    overlay: TextFormat,
-    cell_w: f32,
-    cell_h: f32,
     grid: (u16, u16),
     frames: u64,
     last_stat: Instant,
     last_bytes: u64,
     fps: f32,
     mbps: f32,
+    scale: f32,
     composing: bool,
     base_text: String,
     sink_text: String,
+    ime_sink: Option<ElementRef<TextBox>>,
+    pending_ime: u32,
     parsed: u64,
-    scale: f32,
+    dirty_frames: u64,
+    #[cfg(feature = "canvas")]
+    format: TextFormat,
+    #[cfg(feature = "canvas")]
+    overlay: TextFormat,
+    #[cfg(feature = "canvas")]
+    cell_w: f32,
+    #[cfg(feature = "canvas")]
+    cell_h: f32,
+    #[cfg(not(feature = "canvas"))]
+    win2d: Win2dRenderer,
 }
 
 impl Core {
     fn new() -> Result<Self, String> {
         let emit = std::env::var("SPIKE_EMIT").is_ok();
         let (cols, rows) = if emit { (200, 50) } else { (80, 24) };
-        let term = Terminal::new(cols, rows)?;
+        let term = Terminal::new(cols, rows).map_err(|error| format!("terminal: {error}"))?;
         let pty = if emit {
             let mut command = CommandBuilder::new("cmd.exe");
             command.env("TERM", "xterm-256color");
@@ -57,53 +78,89 @@ impl Core {
             command.arg(r"D:/source/repos/Gui-spike/tests/perf-emitter/bin/Release/net10.0/emit.exe");
             command.arg("16");
             command.arg(r"D:/source/repos/Gui-spike/spike/canvas_result.txt");
-            pty::PtySession::spawn_with(cols, rows, command)?
+            pty::PtySession::spawn_with(cols, rows, command)
         } else {
-            pty::PtySession::spawn(cols, rows)?
-        };
+            pty::PtySession::spawn(cols, rows)
+        }
+        .map_err(|error| format!("pty: {error}"))?;
 
         let font_size = std::env::var("SPIKE_FONT")
             .ok()
             .and_then(|value| value.parse::<f32>().ok())
             .unwrap_or(FONT_SIZE);
-        let format =
-            TextFormat::new(FONT_FAMILY, font_size).with_word_wrapping(WordWrapping::NoWrap);
-        let overlay = TextFormat::new(FONT_FAMILY, 12.0).with_word_wrapping(WordWrapping::NoWrap);
-        let layout = TextLayout::new("M", &format, 4096.0, 4096.0);
-        let metrics = layout.metrics();
-        let cell_w = metrics.width.max(4.0);
-        let cell_h = metrics.height.max(8.0);
+
+        #[cfg(feature = "canvas")]
+        let (format, overlay, cell_w, cell_h) = {
+            let format =
+                TextFormat::new(FONT_FAMILY, font_size).with_word_wrapping(WordWrapping::NoWrap);
+            let overlay =
+                TextFormat::new(FONT_FAMILY, 12.0).with_word_wrapping(WordWrapping::NoWrap);
+            let layout = TextLayout::new("M", &format, 4096.0, 4096.0);
+            let metrics = layout.metrics();
+            (format, overlay, metrics.width.max(4.0), metrics.height.max(8.0))
+        };
+
+        #[cfg(not(feature = "canvas"))]
+        let win2d =
+            Win2dRenderer::new(font_size).map_err(|error| format!("win2d: {error:?}"))?;
 
         Ok(Self {
             term,
             pty,
-            format,
-            overlay,
-            cell_w,
-            cell_h,
             grid: (cols, rows),
             frames: 0,
             last_stat: Instant::now(),
             last_bytes: 0,
             fps: 0.0,
             mbps: 0.0,
+            scale: 0.0,
             composing: false,
             base_text: String::new(),
             sink_text: String::new(),
+            ime_sink: None,
+            pending_ime: 0,
             parsed: 0,
-            scale: 0.0,
+            dirty_frames: 0,
+            #[cfg(feature = "canvas")]
+            format,
+            #[cfg(feature = "canvas")]
+            overlay,
+            #[cfg(feature = "canvas")]
+            cell_w,
+            #[cfg(feature = "canvas")]
+            cell_h,
+            #[cfg(not(feature = "canvas"))]
+            win2d,
         })
     }
 
+    fn log_stats(&mut self) {
+        self.frames += 1;
+        let elapsed = self.last_stat.elapsed().as_secs_f32();
+        if elapsed < 1.0 {
+            return;
+        }
+        self.fps = self.frames as f32 / elapsed;
+        let total = self.pty.bytes_in.load(Ordering::Relaxed);
+        self.mbps = (total.saturating_sub(self.last_bytes)) as f32 / (1024.0 * 1024.0) / elapsed;
+        self.last_bytes = total;
+        self.frames = 0;
+        self.last_stat = Instant::now();
+        eprintln!(
+            "fps {:.1} | {:.2} MB/s | total {} B | parsed {} B | grid {}x{} | scale {:.1} | dirty {}",
+            self.fps, self.mbps, total, self.parsed, self.grid.0, self.grid.1, self.scale, self.dirty_frames
+        );
+        self.dirty_frames = 0;
+    }
+
+    #[cfg(feature = "canvas")]
     fn draw(&mut self, ctx: &DrawContext<'_>) -> windows_canvas::Result<()> {
-        // 1. Feed everything the reader thread queued since the last frame.
         let bytes = self.pty.drain();
         if !bytes.is_empty() {
             self.parsed += bytes.len() as u64;
             self.term.write(&bytes);
         }
 
-        // 2. Resize the grid to the surface.
         self.scale = ctx.scale();
         let cols = ((ctx.width / self.cell_w).floor() as u16).clamp(1, 500);
         let rows = ((ctx.height / self.cell_h).floor() as u16).clamp(1, 500);
@@ -118,7 +175,6 @@ impl Core {
             self.pty.resize(cols, rows);
         }
 
-        // 3. Update ghostty's incremental render state and paint.
         ctx.clear(ColorF::BLACK);
         let text_brush = ctx.create_solid_brush(ColorF::from_rgba8(222, 226, 230, 255))?;
         let cursor_brush = ctx.create_solid_brush(ColorF::from_rgba8(120, 180, 255, 110))?;
@@ -145,23 +201,6 @@ impl Core {
             ctx.fill_rect(&rect, &cursor_brush);
         }
 
-        // 4. Stats: frames per second and PTY bytes per second, refreshed once a second.
-        self.frames += 1;
-        let elapsed = self.last_stat.elapsed().as_secs_f32();
-        if elapsed >= 1.0 {
-            self.fps = self.frames as f32 / elapsed;
-            let total = self.pty.bytes_in.load(Ordering::Relaxed);
-            self.mbps =
-                (total.saturating_sub(self.last_bytes)) as f32 / (1024.0 * 1024.0) / elapsed;
-            self.last_bytes = total;
-            self.frames = 0;
-            self.last_stat = Instant::now();
-            eprintln!(
-                "fps {:.1} | {:.2} MB/s | total {} B | parsed {} B | grid {}x{} | cell {:.2}x{:.2} | scale {:.1}",
-                self.fps, self.mbps, total, self.parsed, cols, rows, cell_w, cell_h, self.scale
-            );
-        }
-
         let overlay = format!(
             "{:.1} fps  {:.2} MB/s  {}x{}",
             self.fps, self.mbps, cols, rows
@@ -173,7 +212,58 @@ impl Core {
             &overlay_brush,
         );
 
+        self.log_stats();
         Ok(())
+    }
+
+    #[cfg(not(feature = "canvas"))]
+    fn win2d_metrics(
+        &mut self,
+        panel: &ElementRef<SwapChainPanel>,
+        width: f64,
+        height: f64,
+        scale: f32,
+    ) {
+        if width < 1.0 || height < 1.0 {
+            return;
+        }
+        if let Err(error) = self.win2d.set_metrics(panel, width, height, scale) {
+            eprintln!("win2d metrics failed: {error:?}");
+            return;
+        }
+        self.scale = scale;
+        let (cols, rows) = self.win2d.grid_size();
+        if (cols, rows) != self.grid {
+            self.grid = (cols, rows);
+            self.term.resize(
+                cols,
+                rows,
+                (self.win2d.cell_w * scale).round() as u32,
+                (self.win2d.cell_h * scale).round() as u32,
+            );
+            self.pty.resize(cols, rows);
+        }
+    }
+
+    #[cfg(not(feature = "canvas"))]
+    fn win2d_draw(&mut self, core: &Rc<RefCell<Core>>) {
+        let bytes = self.pty.drain();
+        if !bytes.is_empty() {
+            self.parsed += bytes.len() as u64;
+            self.term.write(&bytes);
+        }
+        let had_bytes = !bytes.is_empty();
+        if had_bytes || self.win2d.needs_paint() {
+            let _ = self.term.update();
+        }
+        if had_bytes {
+            self.dirty_frames += 1;
+        }
+        if let Err(error) = self.win2d.draw(&mut self.term, had_bytes) {
+            eprintln!("win2d draw failed: {error:?}");
+        }
+        self.flush_ime(core);
+        self.log_stats();
     }
 
     fn on_key(&self, info: KeyEventInfo) -> bool {
@@ -206,17 +296,13 @@ impl Core {
         true
     }
 
-    /// TextBox text changes cover plain typing and the IME sink. While a composition is open,
-    /// the text is only tracked; the committed text arrives with TextCompositionEnded.
     fn on_character(&mut self, info: CharacterEventInfo) -> bool {
         let code = info.character;
         if code < 0x20 || code == 0x7f {
             return false;
         }
-        // The IME owns the keys while a composition is open. CharacterReceived normally does not
-        // fire for preedit input, but CHANGED can arrive late, so guard with `composing` too.
         if self.composing {
-                return false;
+            return false;
         }
         if (0xd800..=0xdfff).contains(&code) {
             return false;
@@ -233,7 +319,7 @@ impl Core {
     /// commits by TextCompositionEnded, so preedit text can never leak to the shell.
     fn on_sink_text(&mut self, text: &str) {
         self.sink_text = text.to_string();
-        if !self.composing {
+        if !self.composing && self.pending_ime == 0 {
             self.base_text = text.to_string();
         }
     }
@@ -243,8 +329,12 @@ impl Core {
             "ime start base={:?} text={:?} len={}",
             self.base_text, info.text, info.length
         );
+        // The IME may emit a second START while the same composition is open (candidate
+        // selection/cancel). Only the first one defines the pre-composition text.
+        if !self.composing {
+            self.base_text = info.text.to_string();
+        }
         self.composing = true;
-        self.base_text = info.text.to_string();
         self.sink_text = info.text.to_string();
     }
 
@@ -253,8 +343,6 @@ impl Core {
             "ime changed start={} len={} text={:?}",
             info.start_index, info.length, info.text
         );
-        // START can be missed when the IME was already composing; CHANGED still marks the sink
-        // as busy so preedit TextChanged events are not forwarded.
         self.composing = true;
     }
 
@@ -265,18 +353,51 @@ impl Core {
         );
         self.composing = false;
         self.sink_text = info.text.to_string();
-        let text = info.text.as_ref();
-        // A commit replaces the ASCII preedit with the chosen (usually non-ASCII) text.
-        // Cancelling ends the composition while the event still carries the raw preedit, so only
-        // a non-ASCII suffix after the pre-composition text is forwarded.
+        // The IME overwrites the raw preedit with the committed text after this event. Read the
+        // final TextBox text on a later turn; a cancel leaves the pre-composition text, so the
+        // suffix is empty and nothing is forwarded.
+        self.pending_ime = 2;
+    }
+
+    fn flush_ime(&mut self, core: &Rc<RefCell<Core>>) {
+        if self.pending_ime == 0 {
+            return;
+        }
+        self.pending_ime -= 1;
+        if self.pending_ime != 0 {
+            return;
+        }
+        let Some(sink) = self.ime_sink.clone() else {
+            return;
+        };
+        let core_for_read = Rc::clone(core);
+        let _ = sink.request_text(move |result| {
+            let mut core = core_for_read.borrow_mut();
+            if let Ok(text) = result {
+                core.finish_ime_read(text.as_ref());
+            } else {
+                core.pending_ime = 0;
+            }
+        });
+    }
+
+    fn finish_ime_read(&mut self, text: &str) {
+        self.pending_ime = 0;
+        // An IME commit replaces the preedit at the end of the pre-composition text. Anything
+        // that does not start with that text is a cancel/clear, not new input.
         let suffix = if text.starts_with(&self.base_text) {
             &text[self.base_text.len()..]
         } else {
-            text
+            ""
         };
-        if suffix.chars().any(|character| !character.is_ascii()) {
+        eprintln!("ime read base={:?} text={:?} suffix={:?}", self.base_text, text, suffix);
+        if !suffix.is_empty() {
             self.pty.send(suffix.as_bytes());
-            self.base_text = text.to_string();
+        }
+        self.base_text.clear();
+        self.sink_text.clear();
+        if let Some(sink) = self.ime_sink.clone() {
+            let _ = sink.request_set_text("", |_| {});
         }
     }
 }
@@ -286,6 +407,10 @@ struct Spike {
     focus: ElementRef<TextBox>,
     focus_timer: Option<ComponentTimer>,
     focus_attempts: u32,
+    #[cfg(not(feature = "canvas"))]
+    panel: ElementRef<SwapChainPanel>,
+    #[cfg(not(feature = "canvas"))]
+    panel_observation: RefCell<Option<ElementObservation>>,
 }
 
 impl Component for Spike {
@@ -298,11 +423,18 @@ impl Component for Spike {
             std::process::exit(1);
         });
         let timer = context.set_timeout(Duration::from_millis(900), Message::Focus);
+        let focus = ElementRef::new();
+        let core = Rc::new(RefCell::new(core));
+        core.borrow_mut().ime_sink = Some(focus.clone());
         Self {
-            core: Rc::new(RefCell::new(core)),
-            focus: ElementRef::new(),
+            core,
+            focus,
             focus_timer: Some(timer),
             focus_attempts: 0,
+            #[cfg(not(feature = "canvas"))]
+            panel: ElementRef::new(),
+            #[cfg(not(feature = "canvas"))]
+            panel_observation: RefCell::new(None),
         }
     }
 
@@ -315,7 +447,7 @@ impl Component for Spike {
                 self.focus_attempts += 1;
                 // The first request can land while the window is still inactive. Retry briefly so
                 // the sink takes keyboard focus as soon as the window is activated.
-                if self.focus_attempts < 12 {
+                if self.focus_attempts < 120 {
                     self.focus_timer =
                         Some(context.set_timeout(Duration::from_millis(500), Message::Focus));
                 }
@@ -324,12 +456,6 @@ impl Component for Spike {
     }
 
     fn view(&self, _: &(), context: &mut ViewContext<Self>) -> View {
-        let canvas_core = Rc::clone(&self.core);
-        let canvas = animated_canvas(move |ctx| {
-            let mut core = canvas_core.borrow_mut();
-            core.draw(ctx)
-        });
-
         let text_core = Rc::clone(&self.core);
         let started_core = Rc::clone(&self.core);
         let changed_core = Rc::clone(&self.core);
@@ -361,7 +487,46 @@ impl Component for Spike {
                 false
             }));
 
-        let content = Grid::new().children((canvas, sink));
+        #[cfg(feature = "canvas")]
+        let content = {
+            let canvas_core = Rc::clone(&self.core);
+            let canvas = animated_canvas(move |ctx| {
+                let mut core = canvas_core.borrow_mut();
+                core.draw(ctx)?;
+                core.flush_ime(&canvas_core);
+                Ok(())
+            });
+            Grid::new().children((canvas, sink))
+        };
+
+        #[cfg(not(feature = "canvas"))]
+        let content = {
+            let panel_core = Rc::clone(&self.core);
+            let panel_ref = self.panel.clone();
+            let panel = SwapChainPanel::new().element_ref(&self.panel);
+            let observation = self.panel.observe_surface(move |event| match event {
+                SwapChainPanelEvent::Metrics {
+                    width,
+                    height,
+                    scale_x,
+                    scale_y,
+                    ..
+                } => {
+                    panel_core.borrow_mut().win2d_metrics(
+                        &panel_ref,
+                        width,
+                        height,
+                        scale_x.max(scale_y),
+                    );
+                }
+                SwapChainPanelEvent::Rendering => {
+                    panel_core.borrow_mut().win2d_draw(&panel_core);
+                }
+            });
+            *self.panel_observation.borrow_mut() = Some(observation);
+            Grid::new().children((panel, sink))
+        };
+
         let root = Border::new()
             .on_preview_key_down(RoutedCallback::new(move |info: KeyEventInfo| {
                 key_core.borrow().on_key(info)

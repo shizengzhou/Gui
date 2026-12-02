@@ -52,11 +52,12 @@ fn main() {
             "Microsoft.Graphics.Canvas.Text.CanvasTextFormat",
             "Microsoft.Graphics.Canvas.Text.CanvasTextLayout",
             "Microsoft.Graphics.Canvas.CanvasDrawingSession",
+            "Microsoft.Graphics.Canvas.CanvasRenderTarget",
+            "Microsoft.Graphics.Canvas.CanvasBitmap",
             "Microsoft.Graphics.Canvas.CanvasAlphaMode",
             "Microsoft.Graphics.Canvas.Text.CanvasTextAntialiasing",
             "Microsoft.Graphics.Canvas.Text.CanvasTextDirection",
             "Microsoft.UI.WindowId",
-            "Microsoft.UI.Win32Interop",
         ])
         .output(format!("{root}/ref/win2d.rs"))
         .write();

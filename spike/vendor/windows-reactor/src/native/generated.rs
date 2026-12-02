@@ -211,6 +211,16 @@ struct GeneratedTextBox {
     text_composition_ended: Rc<RefCell<NativeTextCompositionEvent>>,
     _text_composition_ended: GeneratedRevoker,
 }
+impl GeneratedTextBox {
+    pub(crate) fn read_text(&self) -> windows_core::Result<Rc<str>> {
+        self.value.Text().map(Rc::<str>::from)
+    }
+
+    pub(crate) fn write_text(&self, text: &str) -> windows_core::Result<()> {
+        self.value.SetText(text)
+    }
+}
+
 struct GeneratedButton {
     value: native::Button,
     click: Rc<RefCell<NativeUnitEvent>>,
