@@ -578,11 +578,120 @@ public sealed unsafe class TerminalRenderer
     private const string PrintableAscii =
         " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
 
-    /// <summary>The distance from a layout's top to its first baseline, in DIPs.</summary>
-    private static float BaselineOf(CanvasTextLayout layout)
+    /// <summary>
+    /// The distance from a layout's top to its first baseline, in DIPs.
+    ///
+    /// Native AOT cannot marshal Win2D's <c>CanvasLineMetrics[]</c>: <c>IsTrimmed</c> is a
+    /// WinRT boolean, which makes the struct non-blittable and the generated getter needs
+    /// runtime marshalling. The layout is backed by an <c>IDWriteTextLayout</c>, so read the
+    /// first line's metrics from that interface instead. The struct below is blittable, and
+    /// the value is the one <c>LineMetrics</c> would have reported.
+    /// </summary>
+    private static unsafe float BaselineOf(CanvasTextLayout layout)
     {
-        CanvasLineMetrics[] metrics = layout.LineMetrics;
-        return metrics.Length > 0 ? metrics[0].Baseline : 0f;
+        try
+        {
+            if (!TryGetNativeTextLayout(layout, out IntPtr textLayout)) return 0f;
+            try
+            {
+                DWriteLineMetrics metrics = default;
+                uint count = 0;
+                // IUnknown (3) + IDWriteTextFormat (25) + IDWriteTextLayout.GetLineMetrics (31).
+                var getLineMetrics =
+                    (delegate* unmanaged[Stdcall]<IntPtr, DWriteLineMetrics*, uint, uint*, int>)
+                    (*(void***)textLayout)[LineMetricsSlot];
+                if (getLineMetrics(textLayout, &metrics, 1, &count) < 0 || count == 0)
+                {
+                    WarnBaselineOnce("GetLineMetrics returned no lines");
+                    return 0f;
+                }
+                return metrics.Baseline;
+            }
+            finally
+            {
+                Release(textLayout);
+            }
+        }
+        catch (Exception error)
+        {
+            WarnBaselineOnce($"{error.GetType().Name}: {error.Message}");
+            return 0f;
+        }
+    }
+
+    /// <summary>Slot of IDWriteTextLayout.GetLineMetrics in its vtable.</summary>
+    private const int LineMetricsSlot = 59;
+
+    /// <summary>Win2D's internal COM interface, not part of the public winmd.</summary>
+    private static readonly Guid CanvasResourceWrapperIid =
+        new("5F10688D-EA55-4D55-A3B0-4DDB55C0C20A");
+
+    private static readonly Guid DWriteTextLayoutIid =
+        new("53737037-6D14-410B-9BFE-0B182BB70961");
+
+    /// <summary>The blittable subset of DWRITE_LINE_METRICS this renderer reads.</summary>
+    private struct DWriteLineMetrics
+    {
+        public uint Length;
+        public uint TrailingWhitespaceLength;
+        public uint NewlineLength;
+        public float Height;
+        public float Baseline;
+        public int IsTrimmed;
+    }
+
+    private static bool _baselineWarned;
+
+    private static void WarnBaselineOnce(string detail)
+    {
+        if (_baselineWarned) return;
+        _baselineWarned = true;
+        Diag.Warn("renderer.baseline", detail);
+    }
+
+    /// <summary>
+    /// Gets the native IDWriteTextLayout behind a Win2D text layout through
+    /// ICanvasResourceWrapperNative (the interface Win2D's own interop header exposes).
+    /// </summary>
+    private static unsafe bool TryGetNativeTextLayout(CanvasTextLayout layout, out IntPtr textLayout)
+    {
+        textLayout = IntPtr.Zero;
+        if (layout.Device is not WinRT.IWinRTObject device) return false;
+
+        if (((WinRT.IWinRTObject)layout).NativeObject.TryAs(CanvasResourceWrapperIid, out IntPtr wrapper) < 0)
+        {
+            WarnBaselineOnce("ICanvasResourceWrapperNative is not supported");
+            return false;
+        }
+
+        try
+        {
+            Guid iid = DWriteTextLayoutIid;
+            IntPtr native = IntPtr.Zero;
+            // GetNativeResource follows IUnknown's three slots.
+            var getNativeResource =
+                (delegate* unmanaged[Stdcall]<IntPtr, IntPtr, float, Guid*, IntPtr*, int>)
+                (*(void***)wrapper)[3];
+            if (getNativeResource(wrapper, device.NativeObject.ThisPtr, 0f, &iid, &native) < 0
+                || native == IntPtr.Zero)
+            {
+                WarnBaselineOnce("GetNativeResource(IDWriteTextLayout) failed");
+                return false;
+            }
+            textLayout = native;
+            return true;
+        }
+        finally
+        {
+            Release(wrapper);
+        }
+    }
+
+    /// <summary>Releases a COM reference through its IUnknown vtable.</summary>
+    private static unsafe void Release(IntPtr unknown)
+    {
+        if (unknown != IntPtr.Zero)
+            ((delegate* unmanaged[Stdcall]<IntPtr, uint>)(*(void***)unknown)[2])(unknown);
     }
 
     /// <summary>The format for a face, with the family it was drawn with.</summary>

@@ -1,11 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
-using Windows.Graphics.Imaging;
-using Windows.Storage.Streams;
 
 namespace Gui.Term;
 
@@ -23,8 +22,8 @@ internal sealed class IconPixels
 /// change must not recolor or re-render it. Icons carry an opaque dark tile, which reads
 /// clearly on both the light and dark chrome.
 ///
-/// GDI extraction is free of any UI-thread affinity, but decoding into a XAML image source
-/// is not: <see cref="GetAsync"/> must be called on the UI thread and does the encode there.
+/// GDI extraction is free of any UI-thread affinity, but turning pixels into a XAML image
+/// source is not: <see cref="GetAsync"/> must be called on the UI thread and builds it there.
 /// </summary>
 internal static class ShellIcon
 {
@@ -89,17 +88,21 @@ internal static class ShellIcon
         }
         if (pixels is null) return null;
 
-        ImageSource? source = await CreateSourceAsync(pixels);
+        ImageSource? source = CreateSource(pixels);
         SourceCache[key] = source;
         return source;
     }
 
     /// <summary>Must run on the UI thread.</summary>
-    private static async Task<ImageSource?> CreateSourceAsync(IconPixels pixels)
+    ///
+    /// Copies the premultiplied pixels straight into a WriteableBitmap. Native AOT fails fast
+    /// inside the SoftwareBitmap → BitmapEncoder → BitmapImage.SetSourceAsync chain, and none
+    /// of it is needed to show a 32-bit icon.
+    private static ImageSource? CreateSource(IconPixels pixels)
     {
         try
         {
-            // SoftwareBitmap with premultiplied alpha, so premultiply the straight-alpha icon.
+            // XAML's WriteableBitmap takes premultiplied BGRA, so premultiply the icon.
             var premultiplied = new byte[pixels.Pixels.Length];
             for (int i = 0; i < pixels.Pixels.Length; i += 4)
             {
@@ -110,26 +113,10 @@ internal static class ShellIcon
                 premultiplied[i + 3] = (byte)a;
             }
 
-            using var stream = new InMemoryRandomAccessStream();
-            IBuffer buffer;
-            using (var writer = new DataWriter(stream))
-            {
-                writer.WriteBytes(premultiplied);
-                buffer = writer.DetachBuffer();
-            }
-
-            SoftwareBitmap bitmap = SoftwareBitmap.CreateCopyFromBuffer(buffer, BitmapPixelFormat.Bgra8,
-                pixels.Width, pixels.Height, BitmapAlphaMode.Premultiplied);
-
-            var encoded = new InMemoryRandomAccessStream();
-            BitmapEncoder encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, encoded);
-            encoder.SetSoftwareBitmap(bitmap);
-            await encoder.FlushAsync();
-            encoded.Seek(0);
-
-            var image = new BitmapImage();
-            await image.SetSourceAsync(encoded);
-            return image;
+            var bitmap = new WriteableBitmap(pixels.Width, pixels.Height);
+            WindowsRuntimeBufferExtensions.CopyTo(premultiplied, bitmap.PixelBuffer);
+            bitmap.Invalidate();
+            return bitmap;
         }
         catch (Exception error)
         {
