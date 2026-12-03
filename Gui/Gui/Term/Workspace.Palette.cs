@@ -84,17 +84,18 @@ public sealed partial class Workspace
     /// <summary>The entries that survived the current filter, bound to the ListView.</summary>
     private readonly ObservableCollection<PaletteThemeOption> _paletteThemeMatches = new();
 
-    /// <summary>Row count the ListView currently has realized, kept on the row element itself.</summary>
-    private sealed class ThemeRowTag
-    {
-        public int Index;
-    }
-
+    // ---- theme picker ----
     private Grid? _paletteThemeHost;
-    private ListView? _paletteThemeList;
+    private StackPanel? _paletteThemeStack;
     private TextBlock? _paletteThemeEmpty;
     private int _paletteThemeSelected = -1;
     private int _paletteThemeHovered = -1;
+
+    /// <summary>The first match shown by the theme list; the list scrolls this window itself.</summary>
+    private int _paletteThemeWindowStart;
+
+    /// <summary>Rows the theme list shows at once, matching its <see cref="ListMaxHeight"/>.</summary>
+    private const int ThemeVisibleRows = 8;
 
     // ---- help menu links ----
     private const string ReleaseNotesUrl = "https://github.com/shizengzhou/Gui/releases";
@@ -469,7 +470,7 @@ public sealed partial class Workspace
         _paletteThemeOptions.Clear();
         _paletteThemeMatches.Clear();
         _paletteThemeHost = null;
-        _paletteThemeList = null;
+        _paletteThemeStack = null;
         _paletteThemeEmpty = null;
         _paletteThemeSelected = -1;
         _paletteThemeHovered = -1;
@@ -850,7 +851,7 @@ public sealed partial class Workspace
             _paletteWindowThemeChecks.Add((optionValue, check));
         }
 
-        // Theme is a second level drawn by a virtualized ListView (see BuildThemeList); the
+        // Theme is a second level with a hand-built row list (see BuildThemeList); the
         // parent row opens it.
         AddSubmenuRow(_paletteItems, Strings.ChooseTheme,
             () => EnterPaletteSubmenu(Strings.Theme, Strings.ChooseTheme, _paletteThemeItems), out TextBlock themeValue);
@@ -954,83 +955,25 @@ public sealed partial class Workspace
     }
 
     /// <summary>
-    /// The theme level of the palette. It is a ListView over <see cref="_paletteThemeMatches"/>,
-    /// so only the visible rows exist: a few hundred themes cost no more to scroll or filter
-    /// than the short command list. The StackPanel level stays for the commands, which are
-    /// few enough that hand-built rows keep the exact styling.
+    /// The theme level of the palette: a hand-built list over <see cref="_paletteThemeMatches"/>
+    /// that shows at most eight rows and scrolls that window itself. A virtualized ListView
+    /// cannot be used here: its containers are recycled and re-indexed while the picked theme
+    /// repaints the palette, and in the Native AOT publish the visible row then no longer
+    /// matches the index it was styled for, so the highlight and the hover fill stayed on the
+    /// wrong rows.
     /// </summary>
     private Grid BuildThemeList()
     {
         _paletteThemeMatches.Clear();
+        _paletteThemeWindowStart = 0;
+        _paletteThemeSelected = -1;
+        _paletteThemeHovered = -1;
 
-        _paletteThemeList = new ListView
+        _paletteThemeStack = new StackPanel
         {
-            ItemsSource = _paletteThemeMatches,
-            ItemTemplate = ThemeRowTemplate(),
-            SelectionMode = ListViewSelectionMode.Single,
-            IsItemClickEnabled = true,
-            Background = ClearBrush(),
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(0),
             Margin = new Thickness(6, 6, 6, 6),
+            Spacing = RowSpacing,
             VerticalAlignment = VerticalAlignment.Top,
-            MaxHeight = ListMaxHeight,
-        };
-        // The item template draws the highlight itself, exactly like a command row; the
-        // stock ListViewItem chrome (state fills, focus ring, indicator) is switched off so
-        // nothing can differ from the hand-built rows.
-        Brush clear = ClearBrush();
-        foreach (string key in new[]
-                 {
-                     "ListViewItemBackground", "ListViewItemBackgroundPointerOver",
-                     "ListViewItemBackgroundPressed", "ListViewItemBackgroundSelected",
-                     "ListViewItemBackgroundSelectedPointerOver", "ListViewItemBackgroundSelectedPressed",
-                     "ListViewItemSelectionIndicatorBrush", "ListViewItemSelectionIndicatorPointerOverBrush",
-                     "ListViewItemSelectionIndicatorPressedBrush",
-                 })
-        {
-            _paletteThemeList.Resources[key] = clear;
-        }
-        _paletteThemeList.Resources["ListViewItemMinHeight"] = RowHeight;
-        _paletteThemeList.Resources["ListViewItemPadding"] = new Thickness(0);
-
-        _paletteThemeList.SelectionChanged += (_, _) => OnThemeSelectionChanged();
-        _paletteThemeList.ItemClick += (_, args) =>
-        {
-            if (args.ClickedItem is not PaletteThemeOption option) return;
-            _paletteThemeList.SelectedItem = option;
-            CommitPaletteTheme();
-        };
-        _paletteThemeList.ContainerContentChanging += (_, args) =>
-        {
-            if (args.InRecycleQueue) return;
-            // Recycled containers keep whatever the stock style measured them with; take the
-            // same row metrics as the hand-built command rows.
-            args.ItemContainer.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            args.ItemContainer.Padding = new Thickness(0);
-            args.ItemContainer.Margin = new Thickness(0, 0, 0, RowSpacing);
-            args.ItemContainer.UseSystemFocusVisuals = false;
-            args.ItemContainer.FocusVisualPrimaryThickness = new Thickness(0);
-            args.ItemContainer.FocusVisualSecondaryThickness = new Thickness(0);
-            if (args.ItemContainer.ContentTemplateRoot is not Border row) return;
-
-            // The row element is recycled with its container: hook the pointer once and let
-            // the tag carry the index it currently shows.
-            if (row.Tag is not ThemeRowTag tag)
-            {
-                tag = new ThemeRowTag();
-                row.Tag = tag;
-                row.PointerEntered += (_, _) =>
-                {
-                    if (row.Tag is ThemeRowTag current) SetThemeRowHover(current.Index, true);
-                };
-                row.PointerExited += (_, _) =>
-                {
-                    if (row.Tag is ThemeRowTag current) SetThemeRowHover(current.Index, false);
-                };
-            }
-            tag.Index = args.ItemIndex;
-            ApplyThemeRowStyle(row, args.ItemIndex);
         };
 
         _paletteThemeEmpty = Label(Strings.NoMatchingCommands, Theme.FontBody, TextFaintBrush());
@@ -1045,30 +988,97 @@ public sealed partial class Workspace
             MaxHeight = ListMaxHeight,
             VerticalAlignment = VerticalAlignment.Top,
         };
-        host.Children.Add(_paletteThemeList);
+        host.Children.Add(_paletteThemeStack);
         host.Children.Add(_paletteThemeEmpty);
+        host.PointerWheelChanged += (_, args) => ScrollThemeRows(args);
         _paletteThemeHost = host;
         return host;
     }
 
-    /// <summary>The one row shape the virtualized theme list recycles.</summary>
-    private static DataTemplate ThemeRowTemplate()
+    /// <summary>Rebuilds the visible window of theme rows.</summary>
+    private void RebuildThemeRows()
     {
-        const string markup =
-            "<DataTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\">" +
-            "<Border Padding=\"10,0\">" +
-            "<Grid ColumnSpacing=\"8\">" +
-            "<Grid.ColumnDefinitions>" +
-            "<ColumnDefinition Width=\"*\"/><ColumnDefinition Width=\"Auto\"/>" +
-            "</Grid.ColumnDefinitions>" +
-            "<TextBlock Text=\"{Binding Name}\" FontSize=\"{Binding FontSize}\" VerticalAlignment=\"Center\"/>" +
-            "<FontIcon Grid.Column=\"1\" Glyph=\"&#xE73E;\" FontSize=\"12\" VerticalAlignment=\"Center\"" +
-            " Opacity=\"{Binding CheckOpacity}\"/>" +
-            "</Grid></Border></DataTemplate>";
-        return (DataTemplate)XamlReader.Load(markup);
+        if (_paletteThemeStack is null) return;
+        _paletteThemeStack.Children.Clear();
+
+        int count = _paletteThemeMatches.Count;
+        if (count == 0)
+        {
+            _paletteThemeWindowStart = 0;
+            return;
+        }
+
+        _paletteThemeWindowStart = ThemeWindow.ClampStart(_paletteThemeWindowStart, count, ThemeVisibleRows);
+        int end = Math.Min(count, _paletteThemeWindowStart + ThemeVisibleRows);
+        for (int index = _paletteThemeWindowStart; index < end; index++)
+        {
+            PaletteThemeOption option = _paletteThemeMatches[index];
+            var row = new Border
+            {
+                Height = RowHeight,
+                Padding = new Thickness(10, 0, 10, 0),
+                CornerRadius = new CornerRadius(Theme.RadiusField),
+                Background = ClearBrush(),
+                Tag = index,
+            };
+
+            var grid = new Grid { ColumnSpacing = 8 };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            TextBlock label = Label(option.Name, option.FontSize, TextBodyBrush());
+            label.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(label, 0);
+
+            var check = new FontIcon
+            {
+                Glyph = ((char)0xE73E).ToString(),
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = AccentBrush(),
+                Opacity = option.CheckOpacity,
+            };
+            Grid.SetColumn(check, 1);
+
+            grid.Children.Add(label);
+            grid.Children.Add(check);
+            row.Child = grid;
+
+            row.PointerEntered += (_, _) =>
+            {
+                if (row.Tag is int i) SetThemeRowHover(i, true);
+            };
+            row.PointerExited += (_, _) =>
+            {
+                if (row.Tag is int i) SetThemeRowHover(i, false);
+            };
+            row.Tapped += (_, _) =>
+            {
+                if (row.Tag is int i) SelectThemeRow(i);
+                CommitPaletteTheme();
+            };
+
+            ApplyThemeRowStyle(row, index);
+            _paletteThemeStack.Children.Add(row);
+        }
     }
 
-    /// <summary>Styles one realized theme row; the highlight lives on the template's border.</summary>
+    /// <summary>Moves the visible window by whole rows for the mouse wheel.</summary>
+    private void ScrollThemeRows(PointerRoutedEventArgs args)
+    {
+        int count = _paletteThemeMatches.Count;
+        if (count == 0 || _paletteThemeHost is null) return;
+        int delta = args.GetCurrentPoint(_paletteThemeHost).Properties.MouseWheelDelta;
+        if (delta == 0) return;
+
+        int start = ThemeWindow.Scroll(count, _paletteThemeWindowStart, delta > 0, ThemeVisibleRows);
+        if (start == _paletteThemeWindowStart) return;
+        _paletteThemeWindowStart = start;
+        RebuildThemeRows();
+        args.Handled = true;
+    }
+
+    /// <summary>Styles one theme row; the highlight lives on the row's border.</summary>
     private void ApplyThemeRowStyle(Border row, int index)
     {
         bool selected = index == _paletteThemeSelected;
@@ -1088,14 +1098,22 @@ public sealed partial class Workspace
     {
         if (hovered) _paletteThemeHovered = index;
         else if (_paletteThemeHovered == index) _paletteThemeHovered = -1;
-        StyleThemeRowAt(index);
+        RestyleThemeRows();
     }
 
-    private void StyleThemeRowAt(int index)
+    /// <summary>
+    /// Re-applies the selected/hovered fill to every realized row. The rows come from the map
+    /// the realization callback fills in: neither ContainerFromIndex nor a visual-tree walk
+    /// reaches a realized row in the Native AOT publish, which left the highlight and the
+    /// hover fill stuck on the row they were first drawn on.
+    /// </summary>
+    private void RestyleThemeRows()
     {
-        if (index < 0) return;
-        if (_paletteThemeList?.ContainerFromIndex(index) is not ListViewItem container) return;
-        if (container.ContentTemplateRoot is Border row) ApplyThemeRowStyle(row, index);
+        if (_paletteThemeStack is null) return;
+        foreach (UIElement child in _paletteThemeStack.Children)
+        {
+            if (child is Border { Tag: int index } row) ApplyThemeRowStyle(row, index);
+        }
     }
 
     /// <summary>
@@ -1273,6 +1291,22 @@ public sealed partial class Workspace
         // the config but is not offered by the list.
         foreach (PaletteThemeOption option in _paletteThemeOptions)
             option.CheckOpacity = ThemeNameEquals(_config.ThemeMode, option.Name) ? 1 : 0;
+        RefreshThemeRowChecks();
+    }
+
+    /// <summary>Re-reads the committed-theme check into the rows that are on screen.</summary>
+    private void RefreshThemeRowChecks()
+    {
+        if (_paletteThemeStack is null) return;
+        foreach (UIElement child in _paletteThemeStack.Children)
+        {
+            if (child is Border { Tag: int index } row &&
+                index >= 0 && index < _paletteThemeMatches.Count &&
+                FirstDescendant<FontIcon>(row) is { } check)
+            {
+                check.Opacity = _paletteThemeMatches[index].CheckOpacity;
+            }
+        }
     }
 
     /// <summary>Compares the legacy "light"/"dark" spellings with their full names.</summary>
@@ -1486,21 +1520,15 @@ public sealed partial class Workspace
         if (_paletteThemeEmpty is not null)
             _paletteThemeEmpty.Visibility =
                 !any && trimmed.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (_paletteThemeList is null) return;
 
-        if (!any)
-        {
-            _paletteThemeList.SelectedIndex = -1;
-            return;
-        }
+        _paletteThemeWindowStart = 0;
+        _paletteThemeSelected = any ? 0 : -1;
+        _paletteThemeHovered = -1;
+        RebuildThemeRows();
 
-        int previous = _paletteThemeList.SelectedIndex;
-        _paletteThemeList.SelectedIndex = 0;
-        _paletteThemeList.ScrollIntoView(_paletteThemeMatches[0]);
-        // Typing again can leave the index on zero; no SelectionChanged fires then, so the
-        // newly filtered first match still has to be previewed here.
-        if (!_suppressPalettePreview && previous == 0)
-            PreviewThemeOption(_paletteThemeMatches[0].Name);
+        // Typing again can leave the index on zero; the theme list has no selection event,
+        // so the newly filtered first match is previewed here.
+        if (any && !_suppressPalettePreview) PreviewThemeOption(_paletteThemeMatches[0].Name);
     }
 
     /// <summary>Adds the built-in themes and every theme file, in the picker's display order.</summary>
@@ -1513,21 +1541,6 @@ public sealed partial class Workspace
             _paletteThemeOptions.Add(new PaletteThemeOption(name, light));
     }
 
-    private void OnThemeSelectionChanged()
-    {
-        if (_paletteThemeList is null) return;
-        int index = _paletteThemeList.SelectedIndex;
-        if (index == _paletteThemeSelected) return;
-
-        int previous = _paletteThemeSelected;
-        _paletteThemeSelected = index;
-        StyleThemeRowAt(previous);
-        StyleThemeRowAt(index);
-
-        if (_suppressPalettePreview || index < 0) return;
-        if (_paletteThemeList.SelectedItem is PaletteThemeOption option)
-            PreviewThemeOption(option.Name);
-    }
 
     /// <summary>
     /// Opens the theme level on its first row no matter how the level was entered, so typing
@@ -1535,35 +1548,43 @@ public sealed partial class Workspace
     /// </summary>
     private void SelectFirstTheme()
     {
-        if (_paletteThemeList is null || _paletteThemeMatches.Count == 0) return;
-        _paletteThemeList.SelectedIndex = 0;
-        // Already-zero selections raise no SelectionChanged; keep the bookkeeping in step.
+        if (_paletteThemeMatches.Count == 0) return;
+        _paletteThemeWindowStart = 0;
         _paletteThemeSelected = 0;
-        StyleThemeRowAt(0);
-        _paletteThemeList.ScrollIntoView(_paletteThemeMatches[0]);
-        // A selected row is a previewed theme here, so entering the level applies the first
-        // theme exactly as arrowing onto it would.
+        _paletteThemeHovered = -1;
+        RebuildThemeRows();
         PreviewThemeOption(_paletteThemeMatches[0].Name);
     }
 
     private void StepThemeSelection(bool down)
     {
-        if (_paletteThemeList is null) return;
         int count = _paletteThemeMatches.Count;
         if (count == 0) return;
 
-        int current = _paletteThemeList.SelectedIndex;
-        int next = current < 0 || current >= count
-            ? (down ? 0 : count - 1)
-            : (down ? (current + 1) % count : (current + count - 1) % count);
+        (int next, int start) = ThemeWindow.Step(count, _paletteThemeSelected, down, ThemeVisibleRows, _paletteThemeWindowStart);
+        bool rebuild = start != _paletteThemeWindowStart;
+        _paletteThemeWindowStart = start;
+        _paletteThemeSelected = next;
+        if (rebuild) RebuildThemeRows();
+        else RestyleThemeRows();
+        PreviewThemeOption(_paletteThemeMatches[next].Name);
+    }
 
-        _paletteThemeList.SelectedIndex = next;
-        _paletteThemeList.ScrollIntoView(_paletteThemeMatches[next]);
+    /// <summary>Moves the highlight to a row and previews it, the way arrowing does.</summary>
+    private void SelectThemeRow(int index)
+    {
+        if (index < 0 || index >= _paletteThemeMatches.Count) return;
+        if (index == _paletteThemeSelected) return;
+        _paletteThemeSelected = index;
+        RestyleThemeRows();
+        if (_suppressPalettePreview) return;
+        PreviewThemeOption(_paletteThemeMatches[index].Name);
     }
 
     private void CommitPaletteTheme()
     {
-        if (_paletteThemeList?.SelectedItem is not PaletteThemeOption option) return;
+        if (_paletteThemeSelected < 0 || _paletteThemeSelected >= _paletteThemeMatches.Count) return;
+        PaletteThemeOption option = _paletteThemeMatches[_paletteThemeSelected];
         HideCommandPalette();
         ApplyThemeChoice(option.Name, option.Light);
     }
