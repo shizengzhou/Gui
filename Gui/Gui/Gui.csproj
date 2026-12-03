@@ -127,6 +127,23 @@
     </ItemGroup>
   </Target>
 
+  <!-- WebView2 comes in transitively with the Windows App SDK, but nothing here creates a
+       WebView2 control: the loader is only loaded when one is created, and the projection and
+       its native implementation are referenced only by that control. They are package assets
+       (not MSIX payload `None` items), so they are dropped from the copy-local set before it
+       reaches the output and publish file lists. The compile/AOT references stay in place. -->
+  <Target Name="DropWebView2Payload" AfterTargets="ResolveReferences">
+    <ItemGroup>
+      <_WebView2PayloadFile Include="@(ReferenceCopyLocalPaths);@(_ResolvedCopyLocalBuildAssets);@(NativeCopyLocalItems)"
+          Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Core' or '%(Filename)' == 'Microsoft.Web.WebView2.Core.Projection' or '%(Filename)' == 'WebView2Loader'" />
+      <ReferenceCopyLocalPaths Remove="@(_WebView2PayloadFile)" />
+      <!-- Publish copies the package's native assets from this list directly, so it has to be
+           filtered as well (see _ResolveCopyLocalAssetsForPublish in Microsoft.NET.Publish.targets). -->
+      <_ResolvedCopyLocalBuildAssets Remove="@(_WebView2PayloadFile)" />
+      <NativeCopyLocalItems Remove="@(_WebView2PayloadFile)" />
+    </ItemGroup>
+  </Target>
+
   <!-- ReferenceOutputAssembly=false keeps the CLI's assembly out of the app's compile
        references, but MSBuild still copies its apphost, .deps.json and .runtimeconfig.json.
        The CLI deploys as "gui" into a bin\ subfolder: it no longer shares a folder with
