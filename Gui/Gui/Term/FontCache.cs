@@ -4,16 +4,15 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
-using Microsoft.Graphics.Canvas.Text;
 
 namespace Gui.Term;
 
 /// <summary>
-/// The process-wide system font collection, shared by the terminal renderer and the settings
-/// font picker. Mirrors Windows Terminal's FontCache: load DirectWrite's font set once, let
-/// every consumer enumerate that same set, and drop it on a config reload so newly installed
-/// fonts are seen. Win2D's GetSystemFontSet() plus a full face walk costs ~300 ms, so doing it
-/// once per process instead of twice is the whole point.
+/// The process-wide font state, shared by the terminal renderer and the settings font picker.
+/// Both go through DirectWrite's system collection (the call Windows Terminal makes) instead of
+/// Win2D's font-set snapshot: a font cache left stale by removed fonts then only makes a probe
+/// fail, which is logged and answered from the registry, instead of taking the process down
+/// with a WinRT access violation.
 /// </summary>
 internal static class FontCache
 {
@@ -29,14 +28,12 @@ internal static class FontCache
 
     private static readonly object Gate = new();
     private static bool _fontsRegistered;
-    private static CanvasFontSet? _set;
     private static List<string>? _monospaceFamilies;
     private static Task<IReadOnlyList<string>>? _pendingFamilies;
 
     /// <summary>
-    /// Registers the bundled Nerd Font faces with the process. Win2D's system font set does not
-    /// include font files it was not told about, so this must run before the first Get(). It is
-    /// idempotent; both the renderer constructor and Get() call it to guarantee the ordering.
+    /// Registers the bundled Nerd Font faces with the process. GDI sees them even though
+    /// DirectWrite's system collection does not, and the registration is idempotent.
     /// </summary>
     internal static void RegisterBundledFonts()
     {
@@ -51,22 +48,18 @@ internal static class FontCache
                 string file = Path.Combine(directory, name);
                 if (File.Exists(file)) AddFontResourceEx(file, FR_PRIVATE, IntPtr.Zero);
             }
-        }
-    }
 
-    /// <summary>The shared system font set, loaded on first use.</summary>
-    internal static CanvasFontSet Get()
-    {
-        lock (Gate)
-        {
-            RegisterBundledFonts();
-            return _set ??= CanvasFontSet.GetSystemFontSet();
+            // The private registration is visible to DirectWrite's system collection once it
+            // re-checks the font table; without this, Win2D keeps the collection it cached at
+            // startup and silently substitutes another family for the bundled faces.
+            DirectWriteFonts.Refresh();
         }
     }
 
     /// <summary>
     /// Every family DirectWrite marks as monospaced, sorted by name, plus the bundled default.
-    /// Derived once from the shared set so opening Settings never walks the faces itself.
+    /// A cache left stale by removed fonts is a tolerated, logged failure here, never a
+    /// process crash, and the registry still answers when the collection cannot be read.
     /// </summary>
     internal static IReadOnlyList<string> MonospaceFamilies(string bundledFamily)
     {
@@ -75,22 +68,19 @@ internal static class FontCache
             if (_monospaceFamilies is null)
             {
                 var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
-                try
+                foreach (var family in DirectWriteFonts.Families())
                 {
-                    foreach (CanvasFontFace face in Get().Fonts)
-                    {
-                        if (!face.IsMonospaced) continue;
-                        foreach (KeyValuePair<string, string> pair in face.FamilyNames)
-                        {
-                            names.Add(pair.Value);
-                            break;
-                        }
-                    }
+                    if (family.Monospaced) names.Add(family.Family);
                 }
-                catch (Exception error)
+
+                // DirectWrite could not be enumerated at all: the registry still lists what
+                // Windows has installed, so the picker never ends up empty.
+                if (names.Count == 0)
                 {
-                    Diag.LogException("Workspace.MonospaceFontFamilies", error);
+                    foreach (FontFamilyInfo family in FontCatalog.FromRegistry())
+                        names.Add(family.Name);
                 }
+
                 names.Add(bundledFamily);
                 _monospaceFamilies = names.ToList();
             }
@@ -114,15 +104,14 @@ internal static class FontCache
     }
 
     /// <summary>
-    /// Drops the cached set and family list so the next Get re-enumerates. Called on a config
-    /// reload, the way Windows Terminal invalidates its FontCache when settings change.
+    /// Drops the cached collection and family list so the next probe re-enumerates. Called on a
+    /// config reload, the way Windows Terminal invalidates its FontCache when settings change.
     /// </summary>
     internal static void Invalidate()
     {
         lock (Gate)
         {
-            _set?.Dispose();
-            _set = null;
+            DirectWriteFonts.Reset();
             _monospaceFamilies = null;
             _pendingFamilies = null;
         }

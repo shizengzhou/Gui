@@ -77,6 +77,11 @@ public partial class App : Application
 
     public App()
     {
+        // The bundled faces have to be known to DirectWrite before any window (and with it
+        // Win2D's text stack) exists, or the terminal falls back to a system font even though
+        // the font ships next to the exe.
+        Term.FontCache.RegisterBundledFonts();
+
         InitializeComponent();
 
         Diag.InstallHandlers();

@@ -66,9 +66,6 @@ public sealed unsafe class TerminalRenderer
     /// <summary>Whether the system knows a family at all, used to drop a style's dead names.</summary>
     private readonly Dictionary<string, bool> _familyExists = new();
 
-    /// <summary>Resolved faces per family/weight/slant, used to test glyph coverage.</summary>
-    private readonly Dictionary<(string Family, ushort Weight, bool Italic), CanvasFontFace?> _faces = new();
-
     /// <summary>Adjusted text colours per foreground/background pair, for "minimum-contrast".</summary>
     private readonly Dictionary<(Rgb Fg, Rgb Bg), Rgb> _contrast = new();
 
@@ -473,7 +470,6 @@ public sealed unsafe class TerminalRenderer
         InvalidateLayouts();
         _segments.Clear();
         _coverage.Clear();
-        _faces.Clear();
         _scales.Clear();
         _iconScales.Clear();
 
@@ -764,24 +760,7 @@ public sealed unsafe class TerminalRenderer
         if (name.Length == 0) return false;
         if (_familyExists.TryGetValue(name, out bool cached)) return cached;
 
-        bool exists;
-        try
-        {
-            CanvasFontSet systemFontSet = FontCache.Get();
-            exists = false;
-            foreach (CanvasFontFace face in systemFontSet.Fonts)
-            {
-                if (!HasFamilyName(face, name)) continue;
-                exists = true;
-                break;
-            }
-        }
-        catch
-        {
-            // Without a probe, keep the name so DirectWrite resolves it as before.
-            exists = true;
-        }
-
+        bool exists = DirectWriteFonts.FamilyExists(name);
         _familyExists[name] = exists;
         return exists;
     }
@@ -795,40 +774,9 @@ public sealed unsafe class TerminalRenderer
         var key = (family, weight, italic);
         if (_realFaces.TryGetValue(key, out bool cached)) return cached;
 
-        bool found;
-        try
-        {
-            CanvasFontSet systemFontSet = FontCache.Get();
-            found = false;
-            foreach (CanvasFontFace face in systemFontSet.Fonts)
-            {
-                if (face.Weight.Weight != weight) continue;
-
-                bool slanted = face.Style != Windows.UI.Text.FontStyle.Normal;
-                if (slanted != italic) continue;
-                if (!HasFamilyName(face, family)) continue;
-
-                found = true;
-                break;
-            }
-        }
-        catch
-        {
-            // Without a probe, assume the face exists so DirectWrite keeps its own behavior.
-            found = true;
-        }
-
+        bool found = DirectWriteFonts.FaceExists(family, weight, italic);
         _realFaces[key] = found;
         return found;
-    }
-
-    private static bool HasFamilyName(CanvasFontFace face, string family)
-    {
-        foreach (KeyValuePair<string, string> pair in face.FamilyNames)
-        {
-            if (string.Equals(pair.Value, family, StringComparison.OrdinalIgnoreCase)) return true;
-        }
-        return false;
     }
 
     // ---------------- font fallback ----------------
@@ -867,7 +815,6 @@ public sealed unsafe class TerminalRenderer
     private bool CoversGrapheme(string family, int face, string grapheme, bool assumeWhenUnknown)
     {
         (ushort weight, bool italic, _) = ResolveFace(face, family);
-        if (FindFace(family, weight, italic) is null) return assumeWhenUnknown;
 
         for (int i = 0; i < grapheme.Length; i += CharLength(grapheme, i))
         {
@@ -897,15 +844,8 @@ public sealed unsafe class TerminalRenderer
 
         if (_coverage.Count >= LayoutCacheCapacity) _coverage.Clear();
 
-        CanvasFontFace? face = FindFace(family, weight, italic);
-        if (face is null) return false;
-
-        bool covered;
-        try
-        {
-            covered = face.HasCharacter((uint)codepoint);
-        }
-        catch
+        bool? covered = DirectWriteFonts.HasGlyph(family, weight, italic, codepoint);
+        if (covered is null)
         {
             // DirectWrite could not answer. Remembering that as "has the glyph" would pin
             // the codepoint to this family for the life of the window, so the answer is
@@ -913,47 +853,8 @@ public sealed unsafe class TerminalRenderer
             return null;
         }
 
-        _coverage[key] = covered;
-        return covered;
-    }
-
-    /// <summary>The font face DirectWrite would use for a family, weight and slant.</summary>
-    private CanvasFontFace? FindFace(string family, ushort weight, bool italic)
-    {
-        var key = (family, weight, italic);
-        if (_faces.TryGetValue(key, out CanvasFontFace? cached)) return cached;
-
-        CanvasFontFace? face = null;
-        try
-        {
-            CanvasFontSet systemFontSet = FontCache.Get();
-            face = MatchFace(systemFontSet, family, weight, italic) ??
-                   MatchFace(systemFontSet, family, 400, false) ??
-                   MatchFace(systemFontSet, family, 700, false);
-        }
-        catch
-        {
-            // The system collection could not be reached, so nothing was learned about this
-            // family: leave it uncached and ask again rather than pinning the answer.
-            return null;
-        }
-
-        _faces[key] = face;
-        return face;
-    }
-
-    private static CanvasFontFace? MatchFace(CanvasFontSet set, string family, ushort weight, bool italic)
-    {
-        using CanvasFontSet matching = set.GetMatchingFonts(
-            family,
-            new Windows.UI.Text.FontWeight { Weight = weight },
-            Windows.UI.Text.FontStretch.Normal,
-            italic ? Windows.UI.Text.FontStyle.Italic : Windows.UI.Text.FontStyle.Normal);
-        foreach (CanvasFontFace face in matching.Fonts)
-        {
-            return face;
-        }
-        return null;
+        _coverage[key] = covered.Value;
+        return covered.Value;
     }
 
     /// <summary>
@@ -1319,32 +1220,15 @@ public sealed unsafe class TerminalRenderer
         if (_iconScales.TryGetValue(key, out float cached)) return cached;
 
         float scale = 1f;
-        try
+        (ushort weight, bool italic, _) = ResolveFace(face, family);
+
+        // The glyph's ink extent in em units; one cell is _cellAdvanceX / _fontSize em.
+        float? inkEm = DirectWriteFonts.GlyphInkEm(family, weight, italic, codepoint);
+        if (inkEm is { } ink)
         {
-            (ushort weight, bool italic, _) = ResolveFace(face, family);
-            CanvasFontFace? fontFace = FindFace(family, weight, italic);
-            if (fontFace is not null)
-            {
-                int[] glyphs = fontFace.GetGlyphIndices(new[] { (uint)codepoint });
-                if (glyphs.Length > 0 && glyphs[0] >= 0)
-                {
-                    CanvasGlyphMetrics[] metrics = fontFace.GetGlyphMetrics(glyphs, false);
-                    if (metrics.Length > 0)
-                    {
-                        // DrawBounds.Width is the glyph's ink extent in em units. One cell is
-                        // _cellAdvanceX DIPs, which at _fontSize is _cellAdvanceX / _fontSize em.
-                        float inkEm = (float)metrics[0].DrawBounds.Width;
-                        float cellEm = _cellAdvanceX / _fontSize;
-                        if (inkEm > cellEm && cellEm > 0f)
-                            scale = MathF.Max(0.15f, cellEm / inkEm);
-                    }
-                }
-            }
-        }
-        catch
-        {
-            // A font without glyph metrics keeps its glyph at full size; a spilled icon is
-            // cosmetic, so a failed probe must never drop the glyph.
+            float cellEm = _cellAdvanceX / _fontSize;
+            if (ink > cellEm && cellEm > 0f)
+                scale = MathF.Max(0.15f, cellEm / ink);
         }
 
         _iconScales[key] = scale;
@@ -3251,7 +3135,6 @@ public sealed unsafe class TerminalRenderer
         InvalidateLayouts();
         _segments.Clear();
         _coverage.Clear();
-        _faces.Clear();
         _scales.Clear();
         _iconScales.Clear();
         _familyExists.Clear();
