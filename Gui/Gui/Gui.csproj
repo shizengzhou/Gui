@@ -113,15 +113,16 @@
   </PropertyGroup>
 
   <!-- A self-contained Windows App SDK is extracted from the framework MSIX, and that MSIX also
-       carries the AI/ML native libraries: onnxruntime.dll (20.7 MB) and DirectML.dll (17.8 MB).
-       Nothing here calls a Windows AI API, so they are dropped from the payload instead of
-       shipping 38 MB that is never loaded. The SDK exposes the file list only as `None` items
-       (see Microsoft.WindowsAppSDK.SelfContained.targets), so they are filtered here, right
-       after the target that adds them and before they are copied to the output. -->
+       carries the AI/ML payload: onnxruntime.dll (20.7 MB), DirectML.dll (17.8 MB) and the
+       Microsoft.Windows.AI.* projection/winmd files (~3 MB). Nothing here calls a Windows AI
+       API, so they are dropped from the payload instead of shipping 41 MB that is never
+       loaded. The SDK exposes the file list only as `None` items (see
+       Microsoft.WindowsAppSDK.SelfContained.targets), so they are filtered here, right after
+       the target that adds them and before they are copied to the output. -->
   <Target Name="DropWindowsAppSdkAiPayload" AfterTargets="AddMicrosoftWindowsAppSDKPayloadFilesFromMsix">
     <ItemGroup>
       <_WindowsAppSdkAiFile Include="@(None)"
-          Condition="'%(Filename)' == 'onnxruntime' or '%(Filename)' == 'onnxruntime_providers_shared' or '%(Filename)' == 'DirectML'" />
+          Condition="'%(Filename)' == 'onnxruntime' or '%(Filename)' == 'onnxruntime_providers_shared' or '%(Filename)' == 'DirectML' or $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.Windows.AI'))" />
       <None Remove="@(_WindowsAppSdkAiFile)" />
     </ItemGroup>
   </Target>
@@ -179,7 +180,9 @@
 
   <!-- A self-contained publish has an app-local hostfxr and no installed framework, so a
        framework-dependent apphost cannot start there. The CLI therefore goes into the
-       payload's "bin" subfolder, self-contained and trimmed to a single 12 MB file.
+       payload's "bin" subfolder, published with Native AOT like the app: a self-contained
+       single-file build would bundle the whole .NET runtime into one 13 MB exe, while the
+       AOT build is a 4 MB native binary with no runtime behind it.
        Two reasons it is not published into the payload root with the app: the root is full
        of WinUI DLLs (DWriteCore, hostfxr, Microsoft.ui.xaml), and a PATH entry pointing
        there makes unrelated programs load our private copies — the WeChat IME holds
@@ -204,8 +207,8 @@
     </PropertyGroup>
     <!-- A separate dotnet publish rather than the MSBuild task: run inside this build, the CLI
          inherits the app's publish properties and silently publishes untrimmed (93 MB instead
-         of 13 MB). -->
-    <Exec Command="dotnet publish &quot;$(MSBuildProjectDirectory)\..\Gui.Cli\Gui.Cli.csproj&quot; -c $(Configuration) -p:Platform=$(Platform) -p:Version=$(Version) --self-contained -p:PublishDir=$(_CliPublishDir) -p:PublishSingleFile=true -p:PublishTrimmed=true -p:PublishReadyToRun=false -p:DebugType=None -p:DebugSymbols=false --nologo" />
+         of the AOT build's 4 MB). -->
+    <Exec Command="dotnet publish &quot;$(MSBuildProjectDirectory)\..\Gui.Cli\Gui.Cli.csproj&quot; -c $(Configuration) -p:Platform=$(Platform) -p:Version=$(Version) --self-contained -p:PublishDir=$(_CliPublishDir) -p:PublishAot=true -p:PublishTrimmed=true -p:PublishReadyToRun=false -p:DebugType=None -p:DebugSymbols=false --nologo" />
     <!-- The assembly keeps its project name; only the deployed file is "gui". -->
     <Delete Files="$(_CliPublishDir)gui.exe" />
     <Move SourceFiles="$(_CliPublishDir)gui-cli.exe" DestinationFiles="$(_CliPublishDir)gui.exe" />

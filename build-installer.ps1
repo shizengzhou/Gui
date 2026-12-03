@@ -294,6 +294,15 @@ foreach ($package in $packages) {
             $required += @("System.Private.CoreLib.dll", "hostfxr.dll")
         }
     }
+    # DropWindowsAppSdkAiPayload in Gui.csproj removes the Windows App SDK AI/ML payload
+    # (onnxruntime, DirectML and the Microsoft.Windows.AI projection). A package that carries
+    # it again means that filter broke, so the payload is checked here as well.
+    $aiPayload = @(Get-ChildItem $publishDir -Recurse -File | Where-Object {
+        $_.Name -like "Microsoft.Windows.AI*" -or $_.Name -like "onnxruntime*" -or $_.Name -like "DirectML*"
+    })
+    if ($aiPayload.Count -gt 0) {
+        Fail "the $label $platLower payload carries Windows AI files ($($aiPayload[0].Name))"
+    }
     foreach ($file in $required) {
         if (-not (Test-Path (Join-Path $publishDir $file))) {
             Fail "the $label $platLower payload is missing $file"
