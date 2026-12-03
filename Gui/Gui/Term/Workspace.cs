@@ -439,6 +439,79 @@ public sealed partial class Workspace
 
     // ---------------- attach ----------------
 
+    /// <summary>True once the window's presenter was replaced with the borderless one.</summary>
+    private bool _borderlessApplied;
+
+    private void OnFirstActivated(object sender, Microsoft.UI.Xaml.WindowActivatedEventArgs args)
+    {
+        if (_window is not Window window) return;
+        window.Activated -= OnFirstActivated;
+        ApplyBorderless(window);
+    }
+
+    private void ApplyBorderless(Window window)
+    {
+        if (_borderlessApplied) return;
+        try
+        {
+            // A window restored into fullscreen already has no title bar, and replacing its
+            // presenter would drop it back to a normal window.
+            if (window.AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen)
+            {
+                _borderlessApplied = true;
+                return;
+            }
+            window.AppWindow.SetPresenter(CreateBorderlessPresenter());
+            _borderlessApplied = true;
+        }
+        catch (Exception error)
+        {
+            Diag.LogException("Workspace.Attach.borderless", error);
+        }
+    }
+
+    /// <summary>
+    /// Builds the presenter this window uses: no system title bar over the frame (the XAML
+    /// header draws the window chrome), or no frame at all for the quick terminal. A
+    /// presenter from the public factory keeps its concrete managed type in the Native AOT
+    /// publish, where the window's own presenter resolves as its AppWindowPresenter base
+    /// type and the OverlappedPresenter cast never matches.
+    /// </summary>
+    private OverlappedPresenter CreateBorderlessPresenter()
+    {
+        OverlappedPresenter presenter = OverlappedPresenter.Create();
+        if (_quickTerminal)
+        {
+            presenter.SetBorderAndTitleBar(false, false);
+            presenter.IsResizable = false;
+            presenter.IsMaximizable = false;
+            presenter.IsMinimizable = false;
+        }
+        else
+        {
+            // The frame stays (shadow, rounding and resize edges); only the system title bar
+            // goes, because the XAML header draws the window chrome. Unlike clearing
+            // WS_CAPTION, this leaves no white non-client strip at the top of the window.
+            presenter.SetBorderAndTitleBar(true, false);
+            presenter.IsResizable = true;
+        }
+        return presenter;
+    }
+
+    /// <summary>Re-applies the borderless presenter after leaving fullscreen.</summary>
+    internal void ApplyBorderlessPresenter()
+    {
+        if (_window is not Window window) return;
+        try
+        {
+            window.AppWindow.SetPresenter(CreateBorderlessPresenter());
+        }
+        catch (Exception error)
+        {
+            Diag.LogException("Workspace.ApplyBorderlessPresenter", error);
+        }
+    }
+
     public void Attach(Grid root, Window window)
     {
         _root = root;
@@ -452,22 +525,12 @@ public sealed partial class Workspace
         };
 
         // Borderless-over-its-frame window: the title bar is drawn by this class, so the
-        // client area covers the whole window while the frame keeps its shadow, rounding
-        // and resize edges.
-        try
-        {
-            if (window.AppWindow.Presenter is OverlappedPresenter presenter)
-            {
-                // The quick terminal has no frame at all: it is anchored to a screen edge and
-                // must not show a resize border or a system menu of its own.
-                presenter.SetBorderAndTitleBar(!_quickTerminal, false);
-                presenter.IsResizable = !_quickTerminal;
-            }
-        }
-        catch (Exception error)
-        {
-            Diag.LogException("Workspace.Attach.presenter", error);
-        }
+        // content covers the whole window while the frame keeps its shadow, rounding and
+        // resize edges. The window may still be settling when the workspace attaches, so
+        // the same call runs again after the first layout pass and on first activation.
+        ApplyBorderless(window);
+        window.Activated += OnFirstActivated;
+        window.DispatcherQueue.TryEnqueue(() => ApplyBorderless(window));
 
         BuildChrome();
 
@@ -1214,8 +1277,7 @@ public sealed partial class Workspace
     /// </summary>
     private bool Maximized =>
         _window is not null &&
-        _window.AppWindow.Presenter is OverlappedPresenter presenter &&
-        presenter.State == OverlappedPresenterState.Maximized;
+        IsZoomed(Win32Interop.GetWindowFromWindowId(_window.AppWindow.Id));
 
     private void UpdateCaptionTips()
     {

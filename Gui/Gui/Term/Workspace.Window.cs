@@ -711,9 +711,13 @@ public sealed partial class Workspace
 
     private void ToggleMaximize()
     {
-        if (_window?.AppWindow.Presenter is not OverlappedPresenter presenter) return;
-        if (presenter.State == OverlappedPresenterState.Maximized) presenter.Restore();
-        else presenter.Maximize();
+        if (_window is null) return;
+        IntPtr hwnd = Win32Interop.GetWindowFromWindowId(_window.AppWindow.Id);
+        if (hwnd == IntPtr.Zero) return;
+        // The presenter's runtime type is reported as its AppWindowPresenter base class in
+        // the Native AOT publish, so reading its state through OverlappedPresenter never
+        // matches there; the window state comes from Win32 instead.
+        ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
         UpdateMaximizeIcon();
     }
 
@@ -724,8 +728,7 @@ public sealed partial class Workspace
     private void UpdateMaximizeIcon()
     {
         if (_window is null) return;
-        bool maximized = _window.AppWindow.Presenter is OverlappedPresenter presenter &&
-                         presenter.State == OverlappedPresenterState.Maximized;
+        bool maximized = IsZoomed(Win32Interop.GetWindowFromWindowId(_window.AppWindow.Id));
         string glyph = ((char)(maximized ? 0xE923 : 0xE922)).ToString();
         if (_maximizeIcon is not null) _maximizeIcon.Glyph = glyph;
         // The settings page draws its own copy of the buttons over the covered header.
@@ -748,7 +751,9 @@ public sealed partial class Workspace
 
     private void MinimizeWindow()
     {
-        if (_window?.AppWindow.Presenter is OverlappedPresenter presenter) presenter.Minimize();
+        if (_window is null) return;
+        IntPtr hwnd = Win32Interop.GetWindowFromWindowId(_window.AppWindow.Id);
+        if (hwnd != IntPtr.Zero) ShowWindow(hwnd, SW_MINIMIZE);
     }
 
     /// <summary>
@@ -828,9 +833,16 @@ public sealed partial class Workspace
     private void ToggleFullscreen()
     {
         if (_appWindow is null) return;
-        _appWindow.SetPresenter(_appWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen
-            ? AppWindowPresenterKind.Default
-            : AppWindowPresenterKind.FullScreen);
+        if (_appWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen)
+        {
+            // Back to the normal window: the default presenter would carry the system title
+            // bar again, so the borderless one from ApplyBorderless is reapplied instead.
+            ApplyBorderlessPresenter();
+        }
+        else
+        {
+            _appWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
+        }
     }
 
     /// <summary>
@@ -1985,6 +1997,18 @@ public sealed partial class Workspace
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsZoomed(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShowWindow(IntPtr hwnd, int command);
+
+    private const int SW_MAXIMIZE = 3;
+    private const int SW_MINIMIZE = 6;
+    private const int SW_RESTORE = 9;
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

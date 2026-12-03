@@ -287,7 +287,12 @@ foreach ($package in $packages) {
             }
         }
     } else {
-        $required += @("System.Private.CoreLib.dll", "hostfxr.dll")
+        # Native AOT links the managed code into Gui.exe and drops the CoreCLR payload, so a
+        # full AOT package carries no Gui.dll; require the runtime files only for the ordinary
+        # self-contained publish.
+        if (Test-Path (Join-Path $publishDir "Gui.dll")) {
+            $required += @("System.Private.CoreLib.dll", "hostfxr.dll")
+        }
     }
     foreach ($file in $required) {
         if (-not (Test-Path (Join-Path $publishDir $file))) {

@@ -252,15 +252,11 @@ internal sealed class QuickTerminal
             _window.AppWindow.Title = "Gui";
 
             // A drop-down is not a task: keep it out of the taskbar and Alt+Tab, where it
-            // would be a second entry for the same app.
+            // would be a second entry for the same app. The frame itself is removed by
+            // Workspace.ApplyBorderless when the workspace attaches (a quick-terminal
+            // workspace clears the window style, because the presenter cannot be used in
+            // the Native AOT publish).
             _window.AppWindow.IsShownInSwitchers = false;
-            if (_window.AppWindow.Presenter is OverlappedPresenter presenter)
-            {
-                presenter.SetBorderAndTitleBar(false, false);
-                presenter.IsResizable = false;
-                presenter.IsMaximizable = false;
-                presenter.IsMinimizable = false;
-            }
         }
         catch (Exception error)
         {

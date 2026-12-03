@@ -145,9 +145,12 @@ public sealed partial class MainWindow : Window
                 {
                     AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
                 }
-                else if (config.Maximize && AppWindow.Presenter is OverlappedPresenter presenter)
+                else if (config.Maximize)
                 {
-                    presenter.Maximize();
+                    // Win32 rather than the presenter: in the Native AOT publish WinRT
+                    // reports the presenter as its AppWindowPresenter base class, so the
+                    // OverlappedPresenter cast never matches and Maximize() never runs.
+                    ShowWindow(WinRT.Interop.WindowNative.GetWindowHandle(this), SW_MAXIMIZE);
                 }
                 else
                 {
@@ -272,12 +275,9 @@ public sealed partial class MainWindow : Window
         try
         {
             if (AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen)
-                AppWindow.SetPresenter(AppWindowPresenterKind.Default);
-            if (AppWindow.Presenter is OverlappedPresenter
-                { State: OverlappedPresenterState.Maximized } presenter)
-            {
-                presenter.Restore();
-            }
+                _workspace?.ApplyBorderlessPresenter();
+            IntPtr stateHwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            if (IsZoomed(stateHwnd)) ShowWindow(stateHwnd, SW_RESTORE);
             SizeAndCenter();
         }
         catch (Exception error)
@@ -302,8 +302,7 @@ public sealed partial class MainWindow : Window
             double scale = hwnd == IntPtr.Zero ? 1.0 : GetDpiForWindow(hwnd) / 96.0;
             SizeInt32 size = AppWindow.Size;
             PointInt32 position = AppWindow.Position;
-            bool maximized = AppWindow.Presenter is OverlappedPresenter presenter &&
-                             presenter.State == OverlappedPresenterState.Maximized;
+            bool maximized = IsZoomed(hwnd);
             bool fullScreen = AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen;
 
             return new Term.WindowState
@@ -362,8 +361,8 @@ public sealed partial class MainWindow : Window
             AppWindow.Move(new PointInt32(x, y));
 
             if (state.FullScreen) AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
-            else if (state.Maximized && AppWindow.Presenter is OverlappedPresenter presenter)
-                presenter.Maximize();
+            else if (state.Maximized)
+                ShowWindow(WinRT.Interop.WindowNative.GetWindowHandle(this), SW_MAXIMIZE);
 
             Diag.Log("MainWindow.RestoreGeometry", $"{width}x{height} at {x},{y}");
         }
@@ -382,8 +381,8 @@ public sealed partial class MainWindow : Window
     /// </summary>
     internal void BringToFront()
     {
-        if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
-            presenter.Restore();
+        IntPtr hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
 
         DismissActionCenter();
         if (TryTakeForeground()) Activate();
@@ -466,6 +465,18 @@ public sealed partial class MainWindow : Window
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern int GetSystemMetrics(int index);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool IsZoomed(IntPtr hwnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hwnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hwnd, int command);
+
+    private const int SW_MAXIMIZE = 3;
+    private const int SW_RESTORE = 9;
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();

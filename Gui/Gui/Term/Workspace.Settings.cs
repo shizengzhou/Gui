@@ -28,8 +28,32 @@ public sealed partial class Workspace
     private const string BodyStyle = "BodyTextBlockStyle";
     private const string CaptionStyle = "CaptionTextBlockStyle";
 
-    /// <summary>A WinUI TextBlock style by key; the framework ships these as app resources.</summary>
-    private static Style TextStyle(string key) => (Style)Application.Current.Resources[key];
+    private static readonly Dictionary<string, Style> TextStyles = new();
+
+    /// <summary>
+    /// A TextBlock style by key, built from the same metrics as the WinUI styles. Looking the
+    /// framework style up through Application.Current.Resources returns a DependencyObject
+    /// under Native AOT, so casting it to <see cref="Style"/> fails there; the setters below
+    /// keep the page's text ramp independent of that projection.
+    /// </summary>
+    private static Style TextStyle(string key)
+    {
+        if (TextStyles.TryGetValue(key, out Style? cached)) return cached;
+
+        (double size, Windows.UI.Text.FontWeight weight) = key switch
+        {
+            TitleStyle => (28, FontWeights.SemiBold),
+            GroupStyle => (BodySize, FontWeights.SemiBold),
+            CaptionStyle => (NoteSize, FontWeights.Normal),
+            _ => (BodySize, FontWeights.Normal),
+        };
+
+        var style = new Style(typeof(TextBlock));
+        style.Setters.Add(new Setter(TextBlock.FontSizeProperty, size));
+        style.Setters.Add(new Setter(TextBlock.FontWeightProperty, weight));
+        TextStyles[key] = style;
+        return style;
+    }
 
     /// <summary>A settings label set from one of those styles.</summary>
     private static TextBlock StyledLabel(string text, string styleKey, Brush brush) => new()
