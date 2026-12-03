@@ -5,9 +5,7 @@ description: Reference of all Gui configuration options.
 
 This document is mostly based on Ghostty's [Option Reference](https://ghostty.org/docs/config/reference).
 
-This is a reference of all Gui configuration options. These
-options are ordered roughly by how common they are to be used
-and grouped with related options. I recommend utilizing your
+This is a reference of all Gui configuration options. I recommend utilizing your
 browser's search functionality to find the option you're looking
 for.
 
@@ -78,8 +76,9 @@ etc.
 
 Notes on emoji: Gui draws text with DirectWrite and enables colour glyphs
 (`EnableColorFont`), so emoji are painted in colour. The bundled
-JetBrainsMono Nerd Font has no emoji glyphs; characters it does not cover go
+JetBrains Mono has no emoji glyphs; characters it does not cover go
 through DirectWrite's system fallback, normally Segoe UI Emoji on Windows.
+The bundled Symbols Nerd Font covers the Nerd Font private-use glyphs.
 You can also append a family here as a fallback, or pin a codepoint to a
 family with `font-codepoint-map`.
 

@@ -16,8 +16,8 @@ export const features: Feature[] = [
     icon: 'bolt',
     title: { zh: 'GPU 加速渲染', en: 'GPU-accelerated rendering' },
     desc: {
-      zh: 'Win2D 与 DirectWrite 每帧只重绘脏区域；内置 JetBrains Mono Nerd Font，进程内注册，Powerline 字形开箱即用。',
-      en: 'Win2D and DirectWrite repaint only dirty cells each frame; the JetBrains Mono Nerd Font is bundled and registered for the process, so Powerline glyphs just work.',
+      zh: 'Win2D 与 DirectWrite 每帧只重绘脏区域；内置 JetBrains Mono 与 Symbols Nerd Font，进程内注册，Powerline 与 Nerd Font 图标开箱即用。',
+      en: 'Win2D and DirectWrite repaint only dirty cells each frame; JetBrains Mono and Symbols Nerd Font are bundled and registered for the process, so Powerline and Nerd Font glyphs just work.',
     },
   },
   {

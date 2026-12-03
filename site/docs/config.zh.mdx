@@ -2,7 +2,7 @@
 
 ## 零配置
 
-和 Ghostty 一样，Gui 默认就能用：内置 JetBrains Mono Nerd Font、主题、跟随系统的亮暗，以及各组件的合理默认值。大多数情况下你不需要写任何配置，先直接跑起来看看。
+和 Ghostty 一样，Gui 默认就能用：内置 JetBrains Mono 与 Symbols Nerd Font 图标字体、主题、跟随系统的亮暗，以及各组件的合理默认值。大多数情况下你不需要写任何配置，先直接跑起来看看。
 
 ## 配置格式
 
@@ -20,7 +20,7 @@ Gui 的配置就是 Ghostty 的格式：一个纯文本文件，每行一个 `ke
 
 ~~~ini
 # 每行一个 "key = value"，等号两边的空白无关
-font-family = JetBrainsMono Nerd Font
+font-family = JetBrains Mono
 font-size = 12
 
 # 注释以 # 开头，只能占一整行；空行会被忽略
@@ -35,7 +35,7 @@ font-family =
 补充几点：
 
 - 键**不区分大小写**，`Font-Size` 和 `font-size` 是同一个键（这点和 Ghostty 不同，Ghostty 区分大小写）。
-- 值可以加引号也可以不加：`font-family = JetBrainsMono Nerd Font` 与 `font-family = "JetBrainsMono Nerd Font"` 等价。
+- 值可以加引号也可以不加：`font-family = JetBrains Mono` 与 `font-family = "JetBrains Mono"` 等价。
 - 不认识的键会给出警告并被忽略，`+show-config` 能看到这些警告。
 - 没有 `=` 的行同样会被警告并跳过。
 
@@ -92,7 +92,7 @@ gui +list-keybinds                 # 当前生效的按键绑定
 
 ~~~bash
 gui --background=282c34 --font-size=18
-gui --font-family="JetBrainsMono Nerd Font" --window-theme=dark
+gui --font-family="JetBrains Mono" --window-theme=dark
 ~~~
 
 - 颜色可以省掉 `#`：`--background=282c34` 与 `--background=#282c34` 等价。

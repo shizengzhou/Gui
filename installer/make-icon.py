@@ -1,4 +1,4 @@
-"""Draws the Gui application icon.
+﻿"""Draws the Gui application icon.
 
 The mark is a terminal prompt (chevron plus block cursor) inside the app's own pane tile,
 which is what the window actually looks like. Everything is drawn at 4x and downsampled so
@@ -341,7 +341,7 @@ def main():
     out = sys.argv[1] if len(sys.argv) > 1 else "."
     os.makedirs(out, exist_ok=True)
     font = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
-                        "Gui", "Gui", "Assets", "Fonts", "JetBrainsMonoNerdFont-Bold.ttf")
+                        "Gui", "Gui", "Assets", "Fonts", "JetBrainsMono-Bold.ttf")
 
     font = os.path.normpath(font)
     candidates = {

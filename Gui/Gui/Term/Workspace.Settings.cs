@@ -52,7 +52,7 @@ public sealed partial class Workspace
     }
 
     /// <summary>The family the renderer falls back to when "font-family" is unset.</summary>
-    private const string DefaultFontFamily = "JetBrainsMono Nerd Font";
+    private const string DefaultFontFamily = FontCache.BundledFamily;
 
 
     private Grid? _settingsLayer;
@@ -1471,8 +1471,8 @@ public sealed partial class Workspace
             SettingsRow(Strings.SettingsSplitInheritWorkingDirectory, null,
                 SettingsSwitch(_config.SplitInheritWorkingDirectory, ApplySplitInheritWorkingDirectoryChoice)))));
 
-        IReadOnlyList<string> families = MonospaceFontFamilies();
-        ComboBox fontFamilies = SettingsEditableSelect(
+        IReadOnlyList<FontCache.FontFamilyChoice> families = MonospaceFontFamilies();
+        ComboBox fontFamilies = SettingsFontSelect(
             families,
             _config.FontFamily.Length > 0 ? _config.FontFamily : DefaultFontFamily,
             240,
@@ -3212,8 +3212,14 @@ public sealed partial class Workspace
         return box;
     }
 
-    private ComboBox SettingsEditableSelect(
-        IReadOnlyList<string> items, string current, double width, Action<string> changed)
+    /// <summary>
+    /// The font face picker. The items show each family's localized name, the way Windows
+    /// Terminal shows its list, while the value written to the config stays the en-us family
+    /// name the renderer resolves; a name typed by hand is taken literally.
+    /// </summary>
+    private ComboBox SettingsFontSelect(
+        IReadOnlyList<FontCache.FontFamilyChoice> items, string current, double width,
+        Action<string> changed)
     {
         var box = new ComboBox
         {
@@ -3223,37 +3229,66 @@ public sealed partial class Workspace
             IsEditable = true,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        foreach (string item in items) box.Items.Add(item);
+        foreach (FontCache.FontFamilyChoice item in items) box.Items.Add(item.DisplayName);
 
         // The text has to be set after the items: adding to an empty editable ComboBox
         // clears whatever Text was assigned in the initializer.
-        box.Text = current;
-        if (items.Contains(current)) box.SelectedItem = current;
+        string display = DisplayNameFor(items, current);
+        box.Text = display;
+        if (items.Any(item => string.Equals(item.DisplayName, display, StringComparison.Ordinal)))
+            box.SelectedItem = display;
 
-        void Commit()
+        void Commit(string text)
         {
-            string text = box.Text.Trim();
-            if (text.Length == 0 || text == current) return;
-            current = text;
-            changed(text);
+            text = text.Trim();
+            if (text.Length == 0) return;
+
+            string name = NameFor(items, text);
+            if (string.Equals(name, current, StringComparison.Ordinal)) return;
+            current = name;
+            changed(name);
         }
 
-        box.LostFocus += (_, _) => Commit();
+        box.LostFocus += (_, _) => Commit(box.Text);
         box.KeyDown += (_, args) =>
         {
             if (args.Key != VirtualKey.Enter) return;
             args.Handled = true;
-            Commit();
+            Commit(box.Text);
         };
         box.SelectionChanged += (_, _) =>
         {
-            if (box.SelectedItem is string name && name != current)
-            {
-                current = name;
-                changed(name);
-            }
+            if (box.SelectedItem is string selected) Commit(selected);
         };
         return box;
+    }
+
+    /// <summary>The localized name of a family, or the value itself when it is not listed.</summary>
+    private static string DisplayNameFor(IReadOnlyList<FontCache.FontFamilyChoice> items, string name)
+    {
+        foreach (FontCache.FontFamilyChoice item in items)
+        {
+            if (string.Equals(item.Name, name, StringComparison.Ordinal)) return item.DisplayName;
+        }
+        return name;
+    }
+
+    /// <summary>
+    /// The family name a picker entry stands for. A typed name matches a displayed name first
+    /// (the list shows localized names), then a family name, and otherwise is kept as typed so
+    /// a family the enumeration missed can still be used.
+    /// </summary>
+    private static string NameFor(IReadOnlyList<FontCache.FontFamilyChoice> items, string text)
+    {
+        foreach (FontCache.FontFamilyChoice item in items)
+        {
+            if (string.Equals(item.DisplayName, text, StringComparison.Ordinal)) return item.Name;
+        }
+        foreach (FontCache.FontFamilyChoice item in items)
+        {
+            if (string.Equals(item.Name, text, StringComparison.Ordinal)) return item.Name;
+        }
+        return text;
     }
 
     private FrameworkElement SettingsSwitch(bool value, Action<bool> changed)
@@ -3424,11 +3459,12 @@ public sealed partial class Workspace
     }
 
     /// <summary>
-    /// Every installed family DirectWrite marks as monospaced, sorted by name, with the bundled
-    /// Nerd Font always present. The enumeration is done once in FontCache and shared with the
+    /// Every installed family DirectWrite marks as monospaced, with its localized name, plus
+    /// the bundled text face. The enumeration is done once in FontCache and shared with the
     /// renderer, so opening Settings only reads that cached list.
     /// </summary>
-    private static IReadOnlyList<string> MonospaceFontFamilies() => FontCache.MonospaceFamilies(DefaultFontFamily);
+    private static IReadOnlyList<FontCache.FontFamilyChoice> MonospaceFontFamilies() =>
+        FontCache.MonospaceFamilies(DefaultFontFamily);
 
     /// <summary>
     /// The value written in the config file for a key, without any resolved default: an unset

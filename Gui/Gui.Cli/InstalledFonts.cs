@@ -10,9 +10,9 @@ namespace Gui.Cli;
 /// <summary>
 /// The font families a Gui pane can draw with. DirectWrite is the source of truth: it is the
 /// engine the terminal renders through, its monospaced answer is the one the settings page shows,
-/// and it can see the fonts registered only for this process (the bundled Nerd Font). The
-/// registry is still consulted for the file a family came from, which the preview displays, and
-/// serves as a fallback when DirectWrite cannot be reached.
+/// and it can see the fonts built into the bundle (JetBrains Mono and the Symbols Nerd Font icon
+/// face). The registry is still consulted for the file a family came from, which the preview
+/// displays, and serves as a fallback when DirectWrite cannot be reached.
 /// </summary>
 internal static class InstalledFonts
 {
@@ -26,10 +26,12 @@ internal static class InstalledFonts
         Dictionary<string, string> files = RegistryFiles();
 
         var families = new List<FontFamilyInfo>();
-        foreach ((string name, bool monospaced, List<(int Weight, int Style)> faces)
+        foreach ((string name, string localizedName, bool monospaced, List<(int Weight, int Style)> faces)
                  in DirectWriteFonts.Families())
         {
-            var family = new FontFamilyInfo { Name = name, Monospaced = monospaced };
+            // The registry keys families by their en-us name; the listing shows the localized
+            // name, the way Windows Terminal's font list does.
+            var family = new FontFamilyInfo { Name = localizedName, Monospaced = monospaced };
             files.TryGetValue(name, out string? file);
             foreach ((int weight, int style) in faces)
             {
@@ -46,7 +48,8 @@ internal static class InstalledFonts
         // run where it does not, the families are still offered from the registry's view.
         if (families.Count == 0) families = FontCatalog.FromRegistry();
 
-        families.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
+        // Windows Terminal sorts its font list by the family name with an ordinal comparison.
+        families.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.Ordinal));
         return _all = families;
     }
 
