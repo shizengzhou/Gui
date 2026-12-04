@@ -721,7 +721,7 @@ public sealed partial class Workspace
         MakeRow(Strings.NewWindow, "Ctrl+Shift+N", _paletteItems, OpenNewWindow);
         MakeRow(Strings.ToggleQuickTerminal, _keybinds.Label("toggle_quick_terminal", string.Empty),
             _paletteItems, QuickTerminal.Toggle);
-        MakeRow(Strings.NewTab, "Ctrl+Shift+T", _paletteItems, () => Activate(IndexOf(NewTab())));
+        MakeRow(Strings.NewTab, "Ctrl+Shift+T", _paletteItems, RequestNewTab);
         // One row per profile, so the configured shells are reachable without the pointer.
         foreach (TerminalProfile profile in _config.Profiles)
         {
@@ -1717,7 +1717,7 @@ public sealed partial class Workspace
             Text = Strings.NewTab,
             KeyboardAcceleratorTextOverride = _keybinds.Label("new_tab", "Ctrl+Shift+T"),
         };
-        newTab.Click += (_, _) => Activate(IndexOf(NewTab()));
+        newTab.Click += (_, _) => RequestNewTab();
         file.Items.Add(newTab);
         if (BuildNewTabWithMenu() is { } newTabWith) file.Items.Add(newTabWith);
 

@@ -12,7 +12,7 @@ Gui/Gui/                          # WinUI 3 application project (Gui.csproj) —
   Diag.cs                         # startup/crash logging (%TEMP%\gui-startup.log)
   Term/                           # the terminal application (see the table below)
   Assets/app.ico                  # app icon, embedded in Gui.exe and the setup
-  Assets/Fonts/                   # bundled JetBrainsMono Nerd Font (4 faces)
+  Assets/Fonts/                   # bundled Symbols Nerd Font icon face
   Assets/Themes/light|dark/       # ~890 bundled Ghostty themes, split by background brightness
   native/<platform>/ghostty-vt.dll# the official prebuilt libghostty-vt (see native/get-ghostty-vt.ps1)
   native/<platform>/conpty/       # Windows Terminal's ConPTY, for x64 and ARM64 both
@@ -65,6 +65,13 @@ dotnet run --project tests/Gui.PerfTests -c Release
 # window, idle CPU/private bytes, and a fixed flood through the pane (tests/perf-emitter)
 ./tests/perf-terminals.ps1 -Mode startup
 ./tests/perf-terminals.ps1 -Mode emit
+
+# PTY read throughput across 13 vtebench-style escape-sequence scenarios (cursor motion,
+# SGR/dense cells, scrolling regions, sync, unicode). Feeds each payload through a real
+# Gui pane over ConPTY and reports throughput, CPU, drain and end-to-end; -Dat writes a
+# gnuplot-style file. Complements perf-emitter (plain ASCII) and Gui.PerfTests (headless).
+./tests/perf-pty.ps1 -MB 64 -Runs 3
+./tests/perf-pty.ps1 -Scenario dense,unicode -Dat results.dat
 
 # OSC 7501 program-status badge: feeds reports through a real pane and reads the header
 # back with UI Automation (blocked + message, working + progress, cleared)
@@ -521,9 +528,9 @@ dragged, 120..480), `debug-tap` and `crash-dumps`.
   because CreateProcess cannot take a Linux path). Nothing launches these yet: the command
   palette rows are held back until the launch path has been exercised on a machine with both
   shells installed.
-- `shell-integration` (default `none`) gates that wrapper; `none` leaves the shell alone and
-  lets a bare PowerShell print its own startup banner, `detect` wraps it, and
-  `zsh` / `fish` / `elvish` / `nushell` are recognized with a Notice. PowerShell is wrapped
+- `shell-integration` (default `detect`) gates that wrapper; `detect` wraps a recognized bare
+  shell, `none` leaves the shell alone and lets a bare PowerShell print its own startup banner,
+  and `zsh` / `fish` / `elvish` / `nushell` are recognized with a Notice. PowerShell is wrapped
   inline (`-EncodedCommand`) and only as a bare command. bash reads a generated
   `%TEMP%\gui\bash-integration-<hash>.bash` through `--rcfile`, placed in front of `-i`
   because bash only accepts long options before short ones, and gains `-i` because a pane does
@@ -540,7 +547,7 @@ dragged, 120..480), `debug-tap` and `crash-dumps`.
   but have no Windows behavior. Command finish feeds `notify-on-command-finish` (bell via
   `bell-features`, notify via the Windows app notification, with a taskbar-flash fallback) and
   the running state feeds `confirm-close-surface` at window close. `TerminalSession.CommandRunning`
-  is the marks or, so the default `shell-integration = none` still prompts, a live child process
+  is the marks or, so `shell-integration = none` still prompts, a live child process
   of the shell (`ConPty.HasChildProcesses`, a Toolhelp32 parent scan, as Windows Terminal and
   otty decide theirs).
 - 1.4 additions such as `link` (upstream is itself a TODO),
@@ -594,7 +601,8 @@ dragged, 120..480), `debug-tap` and `crash-dumps`.
   `unlimited`; both caps apply and whichever is reached first trims the history. `scrollbar`
   is `system` (default: visible only while the scrollback does not fit) or `never`.
 - Bundled fonts are registered for the process with `AddFontResourceEx(FR_PRIVATE)` so DirectWrite
-  resolves `JetBrainsMono Nerd Font` even when it is not installed.
+  resolves the bundled `Symbols Nerd Font` icon face even when it is not installed. The default
+  `font-family` is `Consolas`, a face Windows ships.
 
 ## Native dependency: libghostty-vt
 

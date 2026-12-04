@@ -274,8 +274,10 @@ public class ConfigSurfaceTests : IDisposable
     public void ShellIntegrationOptionsResolve()
     {
         Config defaults = Config.Load(Write(string.Empty));
-        Assert.Equal("none", defaults.ShellIntegration);
+        Assert.Equal("detect", defaults.ShellIntegration);
         Assert.Equal(ShellIntegrationFeatures.Default, defaults.ShellFeatures);
+        Assert.False(defaults.ShellFeatures.Cursor);
+        Assert.True(defaults.ShellFeatures.Title);
 
         Config config = Config.Load(Write(
             "shell-integration = powershell\n" +
@@ -449,6 +451,7 @@ public class ConfigSurfaceTests : IDisposable
             "title = Pinned\n" +
             "window-show-tab-bar = never\n" +
             "window-new-tab-position = end\n" +
+            "new-tab-profile = 3598fa6a-6ebd-4f3e-9eb8-81fa31e03aac\n" +
             "tab-inherit-working-directory = false\n" +
             "split-inherit-working-directory = false\n" +
             "window-inherit-font-size = false\n" +
@@ -467,6 +470,7 @@ public class ConfigSurfaceTests : IDisposable
         Assert.Equal("Pinned", config.WindowTitle);
         Assert.False(config.ShowTabBar);
         Assert.Equal("end", config.NewTabPosition);
+        Assert.Equal("3598fa6a-6ebd-4f3e-9eb8-81fa31e03aac", config.NewTabProfile);
         Assert.False(config.TabInheritWorkingDirectory);
         Assert.False(config.SplitInheritWorkingDirectory);
         Assert.False(config.InheritFontSize);
@@ -494,6 +498,7 @@ public class ConfigSurfaceTests : IDisposable
         Assert.False(defaults.Fullscreen);
         Assert.True(defaults.ShowTabBar);
         Assert.Equal("current", defaults.NewTabPosition);
+        Assert.Equal(string.Empty, defaults.NewTabProfile);
         Assert.True(defaults.TabInheritWorkingDirectory);
         Assert.True(defaults.SplitInheritWorkingDirectory);
         Assert.True(defaults.InheritFontSize);

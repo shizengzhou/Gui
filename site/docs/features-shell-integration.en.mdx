@@ -15,7 +15,7 @@ description: Some Gui features require the shell to cooperate. With shell-integr
 
 ## Shell Integration Injection
 
-`shell-integration` defaults to `none`, so nothing is injected. Set it to `detect` and Gui will inject the shell integration code for PowerShell (`powershell` and `pwsh`) and bash, detecting your shell with a simple string match on the name of the executable it is about to run:
+`shell-integration` defaults to `detect`, so Gui injects the shell integration code for PowerShell (`powershell` and `pwsh`) and bash, detecting your shell with a simple string match on the name of the executable it is about to run:
 
 ~~~ini
 shell-integration = detect
@@ -30,8 +30,6 @@ If you are using a supported shell under a different name, you can force the she
 shell-integration = bash
 ~~~
 
-The Settings page shows this value in its field: `none` appears when the key is not set, and you can type `detect` or a specific shell name there.
-
 `zsh`, `fish`, `elvish` and `nushell` are accepted names, but Gui has no integration script for them on Windows: the shell is started without integration and a notice is written to the log.
 
 ### Injected features
@@ -41,7 +39,7 @@ The scripts emit the OSC 133 semantic prompt marks (prompt start, command start,
 - `cursor` — bar cursor while the shell sits at a prompt. `cursor:steady` asks for a non-blinking one.
 - `title` — write the working directory into the terminal title.
 
-Cursor and title are on by default.
+The title is on by default. The bar cursor is off, so add `cursor` to `shell-integration-features` if you want it at the prompt.
 
 ### Verify shell integration
 

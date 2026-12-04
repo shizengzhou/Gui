@@ -29,13 +29,14 @@ public readonly record struct FontCodepointMap(int Start, int End, string Family
 public readonly record struct FontVariation(string Axis, float Value);
 
 /// <summary>
-/// "shell-integration-features": which pieces the injected script emits. Defaults mirror
-/// Ghostty: cursor and title on, the sudo/ssh/path helpers off (and irrelevant on Windows).
+/// "shell-integration-features": which pieces the injected script emits. The title is on by
+/// default; the bar cursor is off, so a shell that manages its own cursor keeps it. The
+/// sudo/ssh/path helpers are off (and irrelevant on Windows).
 /// </summary>
 public readonly record struct ShellIntegrationFeatures(
     bool Cursor, bool CursorSteady, bool Title, bool Sudo, bool SshEnv, bool SshTerminfo, bool Path)
 {
-    public static ShellIntegrationFeatures Default => new(true, false, true, false, false, false, true);
+    public static ShellIntegrationFeatures Default => new(false, false, true, false, false, false, true);
 }
 
 /// <summary>Where a search highlight color comes from.</summary>
@@ -120,7 +121,7 @@ public sealed class Config
     public string WindowTitle = string.Empty;      // empty: follow the active pane title
     public bool Maximize;                          // "maximize": start maximized
     public bool Fullscreen;                        // "fullscreen": start fullscreen
-    public string FontFamily = string.Empty;       // empty: JetBrainsMono Nerd Font
+    public string FontFamily = string.Empty;       // empty: Consolas (plus Symbols Nerd Font)
     public string FontFamilyBold = string.Empty;   // empty: FontFamily
     public string FontFamilyItalic = string.Empty; // empty: FontFamily
     public string FontFamilyBoldItalic = string.Empty; // empty: FontFamilyBold or FontFamily
@@ -148,6 +149,7 @@ public sealed class Config
     public Rgb SplitDividerColor;                  // empty: the theme's pane stroke
     public string TabPosition = string.Empty;      // "top" (default), "left", "right"
     public string NewTabPosition = "current";      // "current" (default) or "end"
+    public string NewTabProfile = string.Empty;    // profile id new tabs start; empty: Windows PowerShell
     public bool ShowTabBar = true;                 // window-show-tab-bar: false when never
     public bool TabInheritWorkingDirectory = true; // new tabs start in the focused shell's cwd
     public bool WindowInheritWorkingDirectory = true; // new windows do the same
@@ -359,7 +361,7 @@ public sealed class Config
 
     // ---- shell integration and notifications ------------------------------
 
-    public string ShellIntegration = "none";
+    public string ShellIntegration = "detect";
     public ShellIntegrationFeatures ShellFeatures = ShellIntegrationFeatures.Default;
     public string NotifyOnCommandFinish = "never"; // never, unfocused, or always
     public bool NotifyOnCommandFinishBell = true;   // notify-on-command-finish-action: bell
@@ -554,6 +556,7 @@ public sealed class Config
         SplitDividerColor = other.SplitDividerColor;
         TabPosition = other.TabPosition;
         NewTabPosition = other.NewTabPosition;
+        NewTabProfile = other.NewTabProfile;
         ShowTabBar = other.ShowTabBar;
         TabInheritWorkingDirectory = other.TabInheritWorkingDirectory;
         WindowInheritWorkingDirectory = other.WindowInheritWorkingDirectory;
@@ -1438,6 +1441,7 @@ public sealed class Config
             (Last("window-new-tab-position") ?? string.Empty).Trim().ToLowerInvariant() == "end"
                 ? "end"
                 : "current";
+        NewTabProfile = (Last("new-tab-profile") ?? string.Empty).Trim();
         ShowTabBar = (Last("window-show-tab-bar") ?? string.Empty).Trim().ToLowerInvariant() != "never";
         TabInheritWorkingDirectory = GetBool("tab-inherit-working-directory", true);
         WindowInheritWorkingDirectory = GetBool("window-inherit-working-directory", true);
@@ -2114,10 +2118,10 @@ public sealed class Config
     }
 
     /// <summary>
-    /// "shell-integration": none, detect, or a shell name. An absent key (and any value this
-    /// build cannot resolve) keeps the default, which is "none": a bare shell prints its own
-    /// startup banner. This build injects into PowerShell and bash; the other Unix shell
-    /// names are accepted but cannot be honored.
+    /// "shell-integration": detect, none, or a shell name. An absent key keeps the default,
+    /// which is "detect": a recognized shell gets the prompt wrapper, and any other command
+    /// is left exactly as written. This build injects into PowerShell and bash; the other
+    /// Unix shell names are accepted but cannot be honored.
     /// </summary>
     private string NormalizeShellIntegration(string? value)
     {
@@ -2125,13 +2129,13 @@ public sealed class Config
         switch (text)
         {
             case "":
-            case "none":
-            case "false":
-                return "none";
             case "detect":
             case "auto":
             case "true":
                 return "detect";
+            case "none":
+            case "false":
+                return "none";
             case "pwsh":
             case "powershell":
                 return "powershell";
@@ -2145,7 +2149,7 @@ public sealed class Config
                     text + " integration is not available on Windows"));
                 return text;
             default:
-                return "none";
+                return "detect";
         }
     }
 

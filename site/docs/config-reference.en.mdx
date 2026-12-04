@@ -5,9 +5,7 @@ description: Reference of all Gui configuration options.
 
 This document is mostly based on Ghostty's [Option Reference](https://ghostty.org/docs/config/reference).
 
-This is a reference of all Gui configuration options. These
-options are ordered roughly by how common they are to be used
-and grouped with related options. I recommend utilizing your
+This is a reference of all Gui configuration options. I recommend utilizing your
 browser's search functionality to find the option you're looking
 for.
 
@@ -36,6 +34,21 @@ Record the raw VT byte stream in both directions as hex in the log.
 ## `crash-dumps`
 
 Register with Windows Error Reporting for full dumps, left in %TEMP%\gui-dumps on a crash.
+
+## `new-tab-profile`
+
+The profile new tabs start with, given as the profile's id (the UUID in a `profile` line,
+which is also the file name under `profiles`). Defaults to the built-in `Windows PowerShell`.
+
+```
+new-tab-profile = 3598fa6a-6ebd-4f3e-9eb8-81fa31e03aac
+```
+
+The Settings page's "New tab profile" picker writes the id for you. The profile's command
+and working directory are used for the new tab; everything else (font, padding, ...) still
+comes from the window's configuration. An unknown id falls back to `Windows PowerShell`.
+When the selected profile runs as administrator, the new tab opens an elevated window,
+because a ConPTY child cannot elevate inside a normal window.
 
 ## `language`
 
@@ -77,9 +90,10 @@ font. This is particularly useful for multiple languages, symbolic fonts,
 etc.
 
 Notes on emoji: Gui draws text with DirectWrite and enables colour glyphs
-(`EnableColorFont`), so emoji are painted in colour. The bundled
-JetBrainsMono Nerd Font has no emoji glyphs; characters it does not cover go
+(`EnableColorFont`), so emoji are painted in colour. The default Consolas has
+no emoji glyphs; characters it does not cover go
 through DirectWrite's system fallback, normally Segoe UI Emoji on Windows.
+The bundled Symbols Nerd Font covers the Nerd Font private-use glyphs.
 You can also append a family here as a fallback, or pin a codepoint to a
 family with `font-codepoint-map`.
 
@@ -1934,7 +1948,7 @@ Allowable values are:
 
   * `bash`, `elvish`, `fish`, `nushell`, `zsh` - Use this specific shell injection scheme.
 
-The default value is `none`.
+The default value is `detect`.
 
 > **Gui**
 >

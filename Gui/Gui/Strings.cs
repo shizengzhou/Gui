@@ -196,11 +196,7 @@ public static class Strings
     public static string SettingsBrowse => Pick("Browse…", "浏览…");
     public static string SettingsRemove => Pick("Remove", "移除");
     public static string SettingsStartup => Pick("Startup", "启动");
-    public static string SettingsCommand => Pick("Command", "启动命令");
-    public static string SettingsCommandAuto => "pwsh/powershell/cmd";
-    public static string SettingsWorkingDirectory => Pick("Working directory", "工作目录");
-    public static string SettingsShellIntegration => Pick("Shell integration", "Shell 集成");
-    public static string SettingsShellFeatures => Pick("Shell integration features", "Shell 集成特性");
+    public static string SettingsNewTabProfile => Pick("New tab profile", "新标签页配置文件");
     public static string SettingsNewTabPosition => Pick("New tab position", "新标签页位置");
     public static string SettingsNewTabPositionCurrent => Pick("After current", "当前之后");
     public static string SettingsNewTabPositionEnd => Pick("At end", "末尾");

@@ -102,3 +102,13 @@ jobs:
           )
           if ($env:PRERELEASE -eq 'true') { $arguments += '--prerelease' }
           gh @arguments
+
+  # The docs site ships with the app: it is deployed from the tagged commit only after
+  # the GitHub release with all four installers has been created successfully.
+  site:
+    needs: release
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml

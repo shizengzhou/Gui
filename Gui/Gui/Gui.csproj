@@ -58,6 +58,11 @@
     <PackageReference Include="Microsoft.WindowsAppSDK.DWrite" Version="[1.8.25122902]" />
     <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="[1.8.260921001]" />
     <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.4.0" />
+    <!-- DirectWrite and Direct2D interop for the terminal's text: the bundled font files reach
+         DirectWrite only through a custom font collection, which Win2D's text layout cannot
+         use, so runs are laid out and drawn through these bindings on Win2D's own device
+         context. -->
+    <PackageReference Include="Vortice.Direct2D1" Version="3.8.3" />
     <!-- "custom-shader": compile Shadertoy-style GLSL at runtime. Shaderc turns the source
          into SPIR-V, SPIRV-Cross emits HLSL, and D3DCompiler builds the pixel shader blob
          Win2D's PixelShaderEffect consumes. -->

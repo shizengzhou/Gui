@@ -20,7 +20,7 @@ internal static class Launch
         "ghostty treats its own command-line flags. Every key from +show-config is accepted:\n" +
         "\n" +
         "  gui --background=282c34 --font-size=18\n" +
-        "  gui --font-family=\"JetBrainsMono Nerd Font\" --window-theme=dark\n" +
+        "  gui --font-family=\"Consolas\" --window-theme=dark\n" +
         "\n" +
         "A repeatable key (font-family, env, keybind ...) appends to what the file set; an\n" +
         "empty value resets the key. An unknown key or a bad value exits with status 2 instead\n" +

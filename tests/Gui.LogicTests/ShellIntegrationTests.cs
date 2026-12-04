@@ -32,7 +32,8 @@ public class ShellIntegrationTests
         Assert.Contains("]133;C", script);
         Assert.Contains("]133;D;$status", script);
         Assert.Contains("]7;file:///", script);
-        Assert.Contains("$global:__guiCursor = $true", script);
+        // The bar cursor is opt-in (no-cursor is the default); the title is on.
+        Assert.Contains("$global:__guiCursor = $false", script);
         Assert.Contains("$global:__guiTitle = $true", script);
 
         string disabled = ShellIntegration.Inject("pwsh.exe", "powershell",
@@ -105,13 +106,18 @@ public class ShellIntegrationTests
         Assert.Contains("]7;file:///", script);
         Assert.Contains("PROMPT_COMMAND", script);
         Assert.Contains("PS0=", script);
-        Assert.Contains("__gui_cursor=1", script);
+        // The bar cursor is opt-in (no-cursor is the default); the title is on.
+        Assert.Contains("__gui_cursor=0", script);
         Assert.Contains("__gui_cursor_steady=0", script);
         Assert.Contains("__gui_title=1", script);
         Assert.Contains("[5 q", script);
         // Every placeholder is resolved before the file is written.
         Assert.DoesNotContain("@CURSOR@", script);
         Assert.DoesNotContain("@TITLE@", script);
+
+        string cursorOn = ShellIntegration.BashScript(
+            new ShellIntegrationFeatures(true, false, true, false, false, false, true));
+        Assert.Contains("__gui_cursor=1", cursorOn);
 
         string off = ShellIntegration.BashScript(
             new ShellIntegrationFeatures(false, false, false, false, false, false, false));

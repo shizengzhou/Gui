@@ -12,10 +12,12 @@
     covers what only a real window can show: Windows App SDK start-up, XAML layout, the shell
     hand-off, the idle timers (caret blink, IME anchor) and the pane lifecycle.
 
-    Every measured window starts the app with "--no-session-save -e cmd.exe": a saved
-    session must neither change the numbers nor be overwritten by the measurement itself.
+    Every measured window starts the app with "--no-session-save --language=en -e cmd.exe":
+    a saved session must neither change the numbers nor be overwritten by the measurement
+    itself, and the pane action names UI Automation looks up stay English on any system.
 
-    Tabs are opened through the CLI ("gui +new-tab"). The split pass drives the pane header
+    Tabs are opened through the CLI ("gui +new-tab -e cmd.exe", which pins every tab to the
+    window's shell instead of the configured "new-tab-profile"). The split pass drives the pane header
     buttons through UI Automation; when the automation tree does not expose them (a service
     or non-interactive desktop can hide the window's content) that pass is skipped and says
     so rather than failing the run.
@@ -86,7 +88,7 @@ if (-not $NoBuild) {
 }
 
 function Measure-Run {
-    $process = Start-Process -FilePath $Exe -ArgumentList '--no-session-save', '-e', 'cmd.exe' -PassThru
+    $process = Start-Process -FilePath $Exe -ArgumentList '--no-session-save', '--language=en', '-e', 'cmd.exe' -PassThru
     try {
         $watch = [Diagnostics.Stopwatch]::StartNew()
 
@@ -134,8 +136,28 @@ function Measure-Run {
 
 # ---------------- churn: what one pane costs, and what closing it gives back ----------------
 
+# WinUI hosts the XAML content in a child window of the top-level one, so the automation tree
+# has to be queried from whichever window exposes it. Picking the handle with the most
+# descendants also covers builds where the top-level window does carry the content tree.
+function Get-AutomationRoot([IntPtr]$handle) {
+    $best = $handle
+    $bestCount = 0
+    foreach ($candidate in @($handle) + [PerfChildWindows]::Children($handle)) {
+        try {
+            $element = [System.Windows.Automation.AutomationElement]::FromHandle($candidate)
+            if (-not $element) { continue }
+            $count = $element.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                [System.Windows.Automation.Condition]::TrueCondition).Count
+            if ($count -gt $bestCount) { $bestCount = $count; $best = $candidate }
+        } catch {
+            # A window without a UIA provider is simply not the content window.
+        }
+    }
+    return $best
+}
+
 function Find-AutomationButtons([IntPtr]$handle, [string]$name) {
-    $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle((Get-AutomationRoot $handle))
     $byName = New-Object System.Windows.Automation.PropertyCondition(
         [System.Windows.Automation.AutomationElement]::NameProperty, $name)
     $byType = New-Object System.Windows.Automation.PropertyCondition(
@@ -156,6 +178,9 @@ function Invoke-AutomationButton($button) {
 
 # A pane's header buttons (Split/Close Pane) only exist while the pointer is over the pane,
 # so the churn pass parks the cursor inside the window before touching them.
+# Add-Type is session-wide: a second run in the same PowerShell session would otherwise fail
+# with "the type name 'PerfWindow' already exists".
+if (-not ('PerfWindow' -as [type])) {
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
@@ -170,6 +195,25 @@ public static class PerfWindow {
     [DllImport("user32.dll")] public static extern void SwitchToThisWindow(IntPtr handle, bool alt);
 }
 '@
+}
+
+# The child windows a top-level one hosts, which is where WinUI puts the XAML content.
+if (-not ('PerfChildWindows' -as [type])) {
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class PerfChildWindows {
+    public delegate bool EnumProc(IntPtr handle, IntPtr param);
+    [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr parent,
+        EnumProc callback, IntPtr param);
+    public static IntPtr[] Children(IntPtr parent) {
+        var list = new System.Collections.Generic.List<IntPtr>();
+        EnumChildWindows(parent, (handle, param) => { list.Add(handle); return true; }, IntPtr.Zero);
+        return list.ToArray();
+    }
+}
+'@
+}
 
 function Move-CursorIntoWindow([IntPtr]$handle) {
     $rect = New-Object PerfRect
@@ -201,7 +245,7 @@ function Measure-ChurnPhase([ValidateSet('tabs', 'splits')][string]$mode) {
     if ($mode -eq 'tabs' -and -not (Test-Path $cli)) { throw "CLI not found at $cli" }
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 
-    $process = Start-Process -FilePath $Exe -ArgumentList '--no-session-save', '-e', 'cmd.exe' -PassThru
+    $process = Start-Process -FilePath $Exe -ArgumentList '--no-session-save', '--language=en', '-e', 'cmd.exe' -PassThru
     try {
         $watch = [Diagnostics.Stopwatch]::StartNew()
         $process.Refresh()
@@ -217,10 +261,12 @@ function Measure-ChurnPhase([ValidateSet('tabs', 'splits')][string]$mode) {
 
         $created = 0
         if ($mode -eq 'tabs') {
-            # Tabs created through the CLI are background tabs: they price the pane, its
-            # renderer and its CanvasControl without starting a second shell.
+            # Tabs created through the CLI price the pane, its renderer and its CanvasControl.
+            # "-e cmd.exe" pins each tab's shell to the measured window's own; without it the
+            # tab would follow "new-tab-profile" and the number would drift with the user's
+            # config.
             for ($i = 0; $i -lt $ChurnTabs; $i++) {
-                & $cli +new-tab | Out-Null
+                & $cli +new-tab -e cmd.exe | Out-Null
                 $created++
                 Start-Sleep -Milliseconds 350
             }

@@ -109,7 +109,8 @@ public sealed partial class MainWindow : Window
             }
             if (_inheritedDirectory is not null) config.WorkingDirectory = _inheritedDirectory;
             if (_commandOverride is not null) config.Command = _commandOverride;
-            _workspace = new Term.Workspace(config, _movedTab, _restore, launchOverrides: _overrides);
+            _workspace = new Term.Workspace(config, _movedTab, _restore, launchOverrides: _overrides,
+                initialDirectory: _inheritedDirectory, initialCommand: _commandOverride);
             // Subscribed before Attach, which builds the chrome, opens the tabs and starts the
             // timers: if any of that throws, the catch below leaves a live workspace behind
             // and this hook is the only thing that would ever close its shells.

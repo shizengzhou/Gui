@@ -1,6 +1,6 @@
 ﻿---
 title: Shell 集成
-description: Gui 的一些功能需要 shell 配合。把 shell-integration 设为 detect 后，Gui 会为 PowerShell 和 bash 注入集成脚本。
+description: Gui 的一些功能需要 shell 配合。shell-integration 默认是 detect，Gui 会为 PowerShell 和 bash 注入集成脚本。
 ---
 
 ## 功能
@@ -15,7 +15,7 @@ description: Gui 的一些功能需要 shell 配合。把 shell-integration 设�
 
 ## 注入 shell 集成
 
-`shell-integration` 默认是 `none`，不会做任何注入。把它设为 `detect`，Gui 就会按即将运行的可执行文件名（简单的字符串匹配）自动为 PowerShell（`powershell` 与 `pwsh`）和 bash 注入集成脚本：
+`shell-integration` 默认为 `detect`，Gui 会按即将运行的可执行文件名（简单的字符串匹配）自动为 PowerShell（`powershell` 与 `pwsh`）和 bash 注入集成脚本：
 
 ~~~ini
 shell-integration = detect
@@ -30,8 +30,6 @@ shell-integration = detect
 shell-integration = bash
 ~~~
 
-设置页的「Shell 集成」字段直接显示这个值：没有写入配置时显示默认的 `none`，可以在这里填写 `detect` 或具体的 shell 名。
-
 `zsh`、`fish`、`elvish`、`nushell` 这些名字可以写，但 Gui 在 Windows 上没有对应的集成脚本：shell 会不带集成启动，并在日志里留一条提示。
 
 ### 注入的内容
@@ -41,7 +39,7 @@ shell-integration = bash
 - `cursor` —— shell 停在提示符上时使用竖线光标；`cursor:steady` 表示不闪烁。
 - `title` —— 把工作目录写进终端标题。
 
-默认开启光标与标题。
+标题默认开启；光标默认关闭，需要时把 `cursor` 加进 `shell-integration-features`。
 
 ### 验证 shell 集成
 

@@ -4,20 +4,21 @@ using Xunit;
 namespace Gui.LogicTests;
 
 /// <summary>
-/// Feature tags are packed the way Win2D's typography enum stores them. Getting the byte order
-/// wrong is invisible: DirectWrite receives a tag no font has and drops the feature, which is
-/// how "font-feature = cv01" once did nothing at all.
+/// Feature tags are packed the way DWRITE_FONT_FEATURE stores them: the four characters
+/// big-endian, the same value DWRITE_MAKE_OPENTYPE_TAG produces. Getting the byte order wrong
+/// is invisible: DirectWrite receives a tag no font has and drops the feature, which is how
+/// "font-feature = cv01" once did nothing at all.
 /// </summary>
 public class FontFeatureTagTests
 {
     [Fact]
-    public void PackMatchesTheWin2DEnumValues()
+    public void OpenTypeTagMatchesTheDwritePacking()
     {
-        // CanvasTypographyFeatureName.ContextualAlternates and .StandardLigatures hold these.
-        Assert.Equal(0x746C6163u, FontFeatureTag.Pack("calt"));
-        Assert.Equal(0x6167696Cu, FontFeatureTag.Pack("liga"));
+        // DWRITE_MAKE_OPENTYPE_TAG('c', 'a', 'l', 't') and its neighbours.
+        Assert.Equal(0x63616C74u, FontFeatureTag.OpenTypeTag("calt"));
+        Assert.Equal(0x6C696761u, FontFeatureTag.OpenTypeTag("liga"));
         // No enum member: character variants are the reason the packing exists.
-        Assert.Equal(0x31307663u, FontFeatureTag.Pack("cv01"));
+        Assert.Equal(0x63763031u, FontFeatureTag.OpenTypeTag("cv01"));
     }
 
     [Theory]

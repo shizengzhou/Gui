@@ -38,7 +38,7 @@
  "palette-harmonious": "开启 `palette-generate` 时反转生成的调色板，让颜色顺序倒过来。这样基于调色板的程序在亮色和暗色模式下都还能用，因为颜色始终相对协调。\n\n默认关闭：有些老终端程序硬编码假设索引 16–231 由深到浅排列，开启后会变得难以阅读。这不是好假设，建议现代终端程序以更语义化的方式使用索引。\n\n`palette-generate` 关闭时无效。详见 `palette-generate`。",
  "cursor-color": "光标颜色。未设置时自动选择。\n\n可以直接写十六进制（`#RRGGBB` 或 `RRGGBB`）或 11 个具名颜色之一。\n\n另外还有几个特殊值，让颜色在运行时跟随别的颜色：\n\n  * `cell-foreground` - 跟随单元格前景色。\n  * `cell-background` - 跟随单元格背景色。",
  "cursor-opacity": "光标的不透明度（与透明度相反）：1 完全不透明，0 完全透明，超出 0–1 会被夹到最近的有效值。注意 0.3 这样的值可能几乎看不见，光标会很难找。",
- "cursor-style": "光标样式，作为默认值。运行中的程序仍可用转义序列（例如 `CSI q`）指定样式，shell 配置里常会这么做。\n\n注意 shell 集成会自动把提示符处的光标设成竖线，不管这里怎么配；想关掉可以写 `shell-integration-features = no-cursor`，或完全关闭 shell 集成。\n\n取值：`block`、`bar`、`underline`、`block_hollow`。",
+ "cursor-style": "光标样式，作为默认值。运行中的程序仍可用转义序列（例如 `CSI q`）指定样式，shell 配置里常会这么做。\n\n启用 `cursor` 这个 shell 集成特性时（`shell-integration-features = cursor`），提示符处的光标会变成竖线，不管这里怎么配。该特性默认关闭，因此自己管理光标的 shell 不会被覆盖。\n\n取值：`block`、`bar`、`underline`、`block_hollow`。",
  "cursor-style-blink": "光标的默认闪烁状态。这只是默认值，运行中的程序可以用 `DECSCUSR`（`CSI q`）覆盖。\n\n不设置时光标默认闪烁，但这与设成 `true` 并不相同：完全不设置（`null`）时，Ghostty 会尊重 DEC 模式 12（AT&T 光标闪烁）来开关闪烁；设成 `null` 以外的任何值后，DEC 模式 12 被忽略，但 `DECSCUSR` 仍然有效。\n\n取值：空白（空值）、`true`、`false`。",
  "cursor-text": "光标下方文字的颜色。未设置时自动选择。写成十六进制或具名颜色；1.2.0 起也可以写 `cell-foreground` 跟随单元格前景、`cell-background` 跟随单元格背景。",
  "cursor-click-to-move": "允许在提示符处点击文字，把光标移动到点击的位置。\n\n该功能依赖 shell 集成，具体是 `OSC 133` 的提示符标记。Fish（v4）和 Nu（0.111+）原生支持，其它 shell 可能需要额外配置。",

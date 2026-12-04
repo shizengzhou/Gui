@@ -41,6 +41,7 @@
     <Compile Include="../../Gui/Gui/Term/FontFeatureTag.cs" Link="FontFeatureTag.cs" />
     <Compile Include="../../Gui/Gui/Term/Config.cs" Link="Config.cs" />
     <Compile Include="../../Gui/Gui/Term/TerminalProfiles.cs" Link="TerminalProfiles.cs" />
+    <Compile Include="../../Gui/Gui/Term/NewTabLaunch.cs" Link="NewTabLaunch.cs" />
     <Compile Include="../../Gui/Gui/Term/ClipboardPaths.cs" Link="ClipboardPaths.cs" />
     <Compile Include="../../Gui/Gui/Term/ConfigSchema.cs" Link="ConfigSchema.cs" />
     <Compile Include="../../Gui/Gui/Term/ColorReport.cs" Link="ColorReport.cs" />

@@ -5,8 +5,7 @@ description: Gui 全部配置项的参考。
 
 该文档主要来自 Ghostty 的 [Option Reference](https://ghostty.org/docs/config/reference)。
 
-这里列出了 Gui 全部配置项的参考。这些选项大致按照使用频率排序，
-并与相关选项分组。建议使用浏览器的搜索功能来查找你需要的选项。
+这里列出了 Gui 全部配置项的参考。建议使用浏览器的搜索功能来查找你需要的选项。
 
 ## Gui 独有的键
 
@@ -33,6 +32,16 @@ true（默认）时窗格紧贴排列；false 时窗格浮动显示为圆角卡�
 ## `crash-dumps`
 
 向 Windows 错误报告注册以获取完整转储，崩溃后转储文件会留在 %TEMP%\gui-dumps 中。
+
+## `new-tab-profile`
+
+新建标签页时使用的配置文件，值是配置文件的 id（`profile` 行里的 UUID，也就是 `profiles` 目录下的文件名）。默认为内置的 `Windows PowerShell`。
+
+```
+new-tab-profile = 3598fa6a-6ebd-4f3e-9eb8-81fa31e03aac
+```
+
+设置页的「新标签页配置文件」会直接写入 id，一般不需要手填。配置文件里的启动命令和工作目录会用于新标签页；其余设置（字体、内边距等）仍取自窗口配置。id 不存在时回退到 `Windows PowerShell`。选中的是管理员配置文件时，新建标签页会打开一个提权的新窗口，因为 ConPTY 子进程无法在普通窗口里提权。
 
 ## `language`
 
@@ -72,8 +81,9 @@ gui +list-fonts
 
 关于 emoji：Gui 用 DirectWrite 绘制文字并开启彩色字形
 （`EnableColorFont`），所以 emoji 会以彩色字形渲染。默认的
-JetBrainsMono Nerd Font 不含 emoji 字形，主字体没有覆盖的字符会交给
-DirectWrite 的系统回退，在 Windows 上通常由 Segoe UI Emoji 补上。
+Consolas 不含 emoji 字形，主字体没有覆盖的字符会交给
+DirectWrite 的系统回退，在 Windows 上通常由 Segoe UI Emoji 补上；
+Nerd Font 私有区字形由内置的 Symbols Nerd Font 补上。
 你也可以在这里追加字体族作为回退，或用 `font-codepoint-map`
 把指定码位固定映射到某个字体。
 
@@ -1687,7 +1697,7 @@ a = 1
   * `bash`、`elvish`、`fish`、`nushell`、`zsh` - 使用该特定的 shell
     注入方案。
 
-默认值为 `none`。
+默认值为 `detect`。
 
 > **Gui**
 >

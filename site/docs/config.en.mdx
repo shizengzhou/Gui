@@ -2,7 +2,7 @@
 
 ## Zero configuration
 
-Like Ghostty, Gui works out of the box: the JetBrains Mono Nerd Font is bundled, themes ship with it, it follows the system light/dark setting, and every component has sensible defaults. Most people never need to write any config at all — just run it first and see.
+Like Ghostty, Gui works out of the box: the Symbols Nerd Font icon face is bundled, the default font is Consolas, themes ship with it, it follows the system light/dark setting, and every component has sensible defaults. Most people never need to write any config at all — just run it first and see.
 
 ## Configuration format
 
@@ -20,7 +20,7 @@ The syntax is simple; this sample also documents the rules:
 
 ~~~ini
 # One "key = value" per line; whitespace around the equals doesn't matter.
-font-family = JetBrainsMono Nerd Font
+font-family = Consolas
 font-size = 12
 
 # Comments start with # and must be on their own line; blank lines are ignored.
@@ -36,7 +36,7 @@ font-family =
 A few more notes:
 
 - Keys are **case-insensitive**: `Font-Size` and `font-size` are the same key (Ghostty is case-sensitive, so this differs).
-- Values may be quoted or unquoted: `font-family = JetBrainsMono Nerd Font` is the same as `font-family = "JetBrainsMono Nerd Font"`.
+- Values may be quoted or unquoted: `font-family = Consolas` is the same as `font-family = "Consolas"`.
 - An unknown key produces a warning and is ignored; `+show-config` shows those warnings.
 - A line without an `=` is likewise warned about and skipped.
 
@@ -93,7 +93,7 @@ Every configuration key also works as a command-line flag for that one launch, t
 
 ~~~bash
 gui --background=282c34 --font-size=18
-gui --font-family="JetBrainsMono Nerd Font" --window-theme=dark
+gui --font-family="Consolas" --window-theme=dark
 ~~~
 
 - Colours may leave out the `#`: `--background=282c34` is the same as `--background=#282c34`.

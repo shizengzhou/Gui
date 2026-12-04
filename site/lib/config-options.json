@@ -1334,15 +1334,15 @@
     {
       "name": "auto-update",
       "kind": "Enum",
-      "platform": "MacOS",
-      "summary": "auto update",
+      "platform": "All",
+      "summary": "update check on launch: off, check",
       "own": false
     },
     {
       "name": "auto-update-channel",
       "kind": "Enum",
-      "platform": "MacOS",
-      "summary": "auto update channel",
+      "platform": "All",
+      "summary": "update channel: stable, tip",
       "own": false
     },
     {
@@ -1350,6 +1350,13 @@
       "kind": "Enum",
       "platform": "All",
       "summary": "tab strip position: top, left, right",
+      "own": true
+    },
+    {
+      "name": "pane-header",
+      "kind": "Enum",
+      "platform": "All",
+      "summary": "pane header: show, hidden",
       "own": true
     },
     {
@@ -1385,6 +1392,27 @@
       "kind": "Bool",
       "platform": "All",
       "summary": "ask Windows for a full crash dump",
+      "own": true
+    },
+    {
+      "name": "notify-on-program-status",
+      "kind": "Text",
+      "platform": "All",
+      "summary": "OSC 7501 status notifications",
+      "own": true
+    },
+    {
+      "name": "profile",
+      "kind": "List",
+      "platform": "All",
+      "summary": "profile ids for new tabs",
+      "own": true
+    },
+    {
+      "name": "new-tab-profile",
+      "kind": "Text",
+      "platform": "All",
+      "summary": "profile id a new tab starts",
       "own": true
     }
   ]

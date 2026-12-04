@@ -63,7 +63,7 @@ export async function DownloadCards() {
 
 const configLines: [string, string][][] = [
   [['comment', '# Gui · Ghostty format']],
-  [['key', 'font-family'], ['eq', ' = '], ['string', 'JetBrainsMono Nerd Font']],
+  [['key', 'font-family'], ['eq', ' = '], ['string', 'Consolas']],
   [['key', 'font-size'], ['eq', ' = '], ['num', '12']],
   [['key', 'theme'], ['eq', ' = '], ['string', 'light:Gui Light,dark:Gui Dark']],
   [['key', 'window-theme'], ['eq', ' = '], ['string', 'system']],

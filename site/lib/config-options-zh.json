@@ -123,6 +123,7 @@
  "window-save-state": "保存并恢复窗口状态",
  "window-step-resize": "按单元格步进缩放",
  "window-new-tab-position": "新标签页的位置",
+ "new-tab-profile": "新建标签页使用的配置文件",
  "window-show-tab-bar": "标签栏可见性",
  "window-titlebar-background": "标题栏背景色",
  "window-titlebar-foreground": "标题栏前景色",

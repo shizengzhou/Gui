@@ -13,6 +13,7 @@ using Microsoft.Graphics.Canvas.Geometry;
 using Microsoft.Graphics.Canvas.Text;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Text;
+using Vortice.DirectWrite;
 using Windows.Foundation;
 using Windows.Graphics.DirectX;
 using Windows.UI;
@@ -24,7 +25,7 @@ namespace Gui.Term;
 /// </summary>
 public sealed unsafe class TerminalRenderer
 {
-    private readonly Dictionary<(int Face, string Family), CanvasTextFormat> _formats = new();
+    private readonly Dictionary<(int Face, string Family), IDWriteTextFormat> _formats = new();
     private readonly StringBuilder _text = new(64);
 
     /// <summary>Cached text layouts, keyed by the run text and the face it is drawn with.</summary>
@@ -46,17 +47,16 @@ public sealed unsafe class TerminalRenderer
     /// <summary>
     /// A cached layout plus the distance from its top to the first baseline. Fallback faces
     /// have their own ascent, so every layout is drawn shifted onto the primary face's
-    /// baseline; without that, CJK text sits a few pixels off the Latin text.
+    /// baseline; without that, CJK text sits a few pixels off the Latin text. A symbol layout
+    /// also carries its ink height, which its own scale is centred by.
     /// </summary>
-    private sealed record CachedLayout(CanvasTextLayout Layout, float Baseline);
+    private sealed record CachedLayout(IDWriteTextLayout Layout, float Baseline, float InkHeight = 0f);
 
     /// <summary>The primary face's baseline, in DIPs from the top of its layout.</summary>
     private float _primaryBaseline;
 
-    /// <summary>
-    /// Typography for "font-feature"; null when no feature this build understands is set.
-    /// </summary>
-    private CanvasTypography? _typography;
+    /// <summary>Typography for "font-feature"; null when no feature this build understands is set.</summary>
+    private IDWriteTypography? _typography;
 
     /// <summary>An unbounded cache would grow for the lifetime of the window, so it is capped.</summary>
     private const int LayoutCacheCapacity = 1024;
@@ -65,9 +65,6 @@ public sealed unsafe class TerminalRenderer
 
     /// <summary>Whether the system knows a family at all, used to drop a style's dead names.</summary>
     private readonly Dictionary<string, bool> _familyExists = new();
-
-    /// <summary>Resolved faces per family/weight/slant, used to test glyph coverage.</summary>
-    private readonly Dictionary<(string Family, ushort Weight, bool Italic), CanvasFontFace?> _faces = new();
 
     /// <summary>Adjusted text colours per foreground/background pair, for "minimum-contrast".</summary>
     private readonly Dictionary<(Rgb Fg, Rgb Bg), Rgb> _contrast = new();
@@ -89,14 +86,15 @@ public sealed unsafe class TerminalRenderer
 
     /// <summary>
     /// Configured family chains per face (0 regular, 1 bold, 2 italic, 3 bold italic), primary
-    /// first. Ghostty lets "font-family" repeat and uses the later entries as fallbacks.
+    /// first. Ghostty lets "font-family" repeat and uses the later entries as fallbacks; the
+    /// bundled icon face is always the last entry.
     /// </summary>
     private string[][] _familyChains =
     {
-        new[] { "JetBrainsMono Nerd Font" },
-        new[] { "JetBrainsMono Nerd Font" },
-        new[] { "JetBrainsMono Nerd Font" },
-        new[] { "JetBrainsMono Nerd Font" },
+        new[] { FontCache.DefaultFamily, FontCache.SymbolsFamily },
+        new[] { FontCache.DefaultFamily, FontCache.SymbolsFamily },
+        new[] { FontCache.DefaultFamily, FontCache.SymbolsFamily },
+        new[] { FontCache.DefaultFamily, FontCache.SymbolsFamily },
     };
 
     /// <summary>The fallback families for each face, without its primary family.</summary>
@@ -218,9 +216,9 @@ public sealed unsafe class TerminalRenderer
 
     private readonly record struct LayoutKey(string Text, int Face, string Family);
 
-    private CanvasTextFormat _baseFormat = CreateFormat("Consolas", 13f, false, 400);
-    private string _fontFamily = "JetBrainsMono Nerd Font";
-    private string _resolvedFamily = "JetBrainsMono Nerd Font";
+    private IDWriteTextFormat? _baseFormat;
+    private string _fontFamily = FontCache.DefaultFamily;
+    private string _resolvedFamily = FontCache.DefaultFamily;
     private FaceStyle[] _faceStyles =
     {
         new(false, 400, false),
@@ -239,6 +237,14 @@ public sealed unsafe class TerminalRenderer
     private ushort _cursorY;
     private bool _cursorValid;
     private string _imeComposition = string.Empty;
+
+    /// <summary>
+    /// The Direct2D draw target for this frame's text, attached to the Win2D session in
+    /// <see cref="Render"/>. Null when the interop is unavailable, in which case the Win2D
+    /// text path is used instead.
+    /// </summary>
+    private TextDrawSession? _textDraw;
+    private bool _textDrawUnavailableLogged;
 
     /// <summary>The ideograph Ghostty measures a fallback face against (CJK water, U+6C34).</summary>
     private const int IdeographCodepoint = 0x6C34;
@@ -274,7 +280,6 @@ public sealed unsafe class TerminalRenderer
         FontCache.RegisterBundledFonts();
         _baseFormat = CreateFormat(_fontFamily, _fontSize, false, 400);
     }
-
     public CellMetrics CellMetrics => _metrics;
 
     /// <summary>
@@ -307,13 +312,6 @@ public sealed unsafe class TerminalRenderer
     }
 
     /// <summary>
-    /// When true, text runs are drawn through a cached <see cref="CanvasTextLayout"/> so the
-    /// OpenType, codepoint-map and icon-height options apply. When false the original
-    /// <c>DrawText</c> path is used unchanged, which keeps a comparison/fallback available.
-    /// </summary>
-    internal bool UseTextLayout { get; set; } = true;
-
-    /// <summary>
     /// The string the IME is composing right now (the pinyin before a candidate is picked).
     /// The terminal buffer knows nothing about it, so it is painted over the cells at the
     /// cursor and disappears when the composition ends.
@@ -332,19 +330,34 @@ public sealed unsafe class TerminalRenderer
         return _cursorValid;
     }
 
-    private static CanvasTextFormat CreateFormat(string family, float size, bool italic, ushort weight,
+    /// <summary>
+    /// A no-wrap DirectWrite format for the face. It carries the glyph locale, which is the
+    /// only lever that decides which system face DirectWrite falls back to for a character the
+    /// configured families lack.
+    /// </summary>
+    private static IDWriteTextFormat? CreateFormat(string family, float size, bool italic, ushort weight,
         Windows.UI.Text.FontStretch stretch = Windows.UI.Text.FontStretch.Normal)
+    {
+        return DirectWriteText.TryCreateFormat(family, size, weight, italic, stretch, _glyphLocale);
+    }
+
+    /// <summary>
+    /// The Win2D equivalent of a DirectWrite format, used only when the device-context interop
+    /// is unavailable: it cannot see the bundled faces, but the terminal still paints text.
+    /// </summary>
+    private static CanvasTextFormat ToCanvasFormat(IDWriteTextFormat format)
     {
         return new CanvasTextFormat
         {
-            FontFamily = family,
-            FontSize = size,
-            // See _glyphLocale: this is the only lever that reaches DirectWrite's fallback.
+            FontFamily = format.FontFamilyName,
+            FontSize = format.FontSize,
             LocaleName = _glyphLocale,
             WordWrapping = CanvasWordWrapping.NoWrap,
-            FontWeight = new Windows.UI.Text.FontWeight { Weight = weight },
-            FontStyle = italic ? Windows.UI.Text.FontStyle.Italic : Windows.UI.Text.FontStyle.Normal,
-            FontStretch = stretch,
+            FontWeight = new Windows.UI.Text.FontWeight { Weight = (ushort)format.FontWeight },
+            FontStyle = format.FontStyle == FontStyle.Italic
+                ? Windows.UI.Text.FontStyle.Italic
+                : Windows.UI.Text.FontStyle.Normal,
+            FontStretch = (Windows.UI.Text.FontStretch)(int)format.FontStretch,
             // DirectDraw text skips color glyphs unless asked: without this an emoji is
             // painted as its monochrome outline, which is not what any other terminal shows.
             Options = CanvasDrawTextOptions.EnableColorFont,
@@ -393,23 +406,43 @@ public sealed unsafe class TerminalRenderer
         Rebuild();
     }
 
-    private static readonly string[] DefaultFamilies = { "JetBrainsMono Nerd Font" };
+    private static readonly string[] DefaultFamilies = { FontCache.DefaultFamily, FontCache.SymbolsFamily };
 
     private static readonly string[] DefaultFamilyCandidates =
     {
-        "JetBrainsMono Nerd Font",
+        FontCache.DefaultFamily,
         "Cascadia Mono",
         "Cascadia Code",
-        "Consolas",
         "Courier New",
     };
 
     private static string[] Chain(List<string> families, string[]? inherit = null)
     {
-        if (families.Count == 0) return inherit ?? DefaultFamilies;
+        if (families.Count == 0)
+            return WithSymbols(inherit ?? DefaultFamilies);
+
         var chain = new string[families.Count];
         for (int i = 0; i < families.Count; i++) chain[i] = families[i];
-        return chain;
+        return WithSymbols(chain);
+    }
+
+    /// <summary>
+    /// Appends the bundled icon face to a chain unless it is already there. The text family can
+    /// be anything the user likes, but the Nerd Font glyphs a prompt or a program prints must
+    /// never end up as missing-glyph boxes.
+    /// </summary>
+    private static string[] WithSymbols(string[] chain)
+    {
+        foreach (string family in chain)
+        {
+            if (string.Equals(family, FontCache.SymbolsFamily, StringComparison.OrdinalIgnoreCase))
+                return chain;
+        }
+
+        var result = new string[chain.Length + 1];
+        chain.CopyTo(result, 0);
+        result[^1] = FontCache.SymbolsFamily;
+        return result;
     }
 
     /// <summary>
@@ -428,20 +461,20 @@ public sealed unsafe class TerminalRenderer
             if (FamilyExists(family)) chain.Add(family);
         }
 
-        return chain.Count > 0 ? chain.ToArray() : inherit;
+        return chain.Count > 0 ? WithSymbols(chain.ToArray()) : inherit;
     }
 
     /// <summary>
-    /// Monospace family; bundled JetBrainsMono Nerd Font, then system fallbacks when the
+    /// Monospace family; "font-family" or the default, then the system fallbacks when the
     /// requested family is missing. The advance check rejects proportional fallbacks.
     /// </summary>
     public void SetFontFamily(string family)
     {
-        // An empty value (config key removed) restores the bundled default.
-        if (string.IsNullOrEmpty(family)) family = "JetBrainsMono Nerd Font";
+        // An empty value (config key removed) restores the default.
+        if (string.IsNullOrEmpty(family)) family = FontCache.DefaultFamily;
         if (family == _fontFamily) return;
         _fontFamily = family;
-        _familyChains[0] = new[] { family };
+        _familyChains[0] = WithSymbols(new[] { family });
         Rebuild();
     }
 
@@ -473,7 +506,6 @@ public sealed unsafe class TerminalRenderer
         InvalidateLayouts();
         _segments.Clear();
         _coverage.Clear();
-        _faces.Clear();
         _scales.Clear();
         _iconScales.Clear();
 
@@ -483,9 +515,9 @@ public sealed unsafe class TerminalRenderer
         // These are COM wrappers around DirectWrite objects: replacing them without
         // disposing would leave the old ones to the finalizer, which on a small managed
         // heap can take a long time and keep the native memory around.
-        foreach (CanvasTextFormat format in _formats.Values) format.Dispose();
+        foreach (IDWriteTextFormat format in _formats.Values) format.Dispose();
         _formats.Clear();
-        _baseFormat.Dispose();
+        _baseFormat?.Dispose();
         _baseFormat = CreateBaseFormat(_resolvedFamily);
         BuildFallbacks();
         MeasureCell();
@@ -496,8 +528,8 @@ public sealed unsafe class TerminalRenderer
         foreach (string family in families)
         {
             if (string.IsNullOrEmpty(family)) continue;
-            var probe = CreateFormat(family, _fontSize, false, 400);
-            if (!IsMonospace(probe)) continue;
+            using IDWriteTextFormat? probe = CreateFormat(family, _fontSize, false, 400);
+            if (probe is null || !IsMonospace(probe)) continue;
             return family;
         }
         return null;
@@ -524,28 +556,31 @@ public sealed unsafe class TerminalRenderer
     }
 
     /// <summary>The regular face for a family, honoring font-style, variations and synthesis.</summary>
-    private CanvasTextFormat CreateBaseFormat(string family)
+    private IDWriteTextFormat? CreateBaseFormat(string family)
     {
         (ushort weight, bool italic, Windows.UI.Text.FontStretch stretch) = ResolveFace(0, family);
         return CreateFormat(family, _fontSize, italic, weight, stretch);
     }
 
-    private static bool IsMonospace(CanvasTextFormat format)
+    private static bool IsMonospace(IDWriteTextFormat format)
     {
-        using var wide = new CanvasTextLayout(CanvasDevice.GetSharedDevice(), "MMMMMMMMMM", format, 0, 0);
-        using var narrow = new CanvasTextLayout(CanvasDevice.GetSharedDevice(), "iiiiiiiiii", format, 0, 0);
-        double wideAdvance = wide.LayoutBounds.Width;
-        double narrowAdvance = narrow.LayoutBounds.Width;
+        using IDWriteTextLayout? wide = DirectWriteText.TryCreateLayout("MMMMMMMMMM", format);
+        using IDWriteTextLayout? narrow = DirectWriteText.TryCreateLayout("iiiiiiiiii", format);
+        if (wide is null || narrow is null) return false;
+        double wideAdvance = wide.Metrics.Width;
+        double narrowAdvance = narrow.Metrics.Width;
         if (wideAdvance <= 0 || narrowAdvance <= 0) return false;
         return Math.Abs(wideAdvance - narrowAdvance) < 0.05;
     }
 
     private void MeasureCell()
     {
-        using var layout = new CanvasTextLayout(CanvasDevice.GetSharedDevice(), "MMMM", _baseFormat, 0, 0);
-        double advance = layout.LayoutBounds.Width / 4.0;
+        using IDWriteTextLayout? cell = _baseFormat is null
+            ? null
+            : DirectWriteText.TryCreateLayout("MMMM", _baseFormat);
+        double advance = cell?.Metrics.Width / 4.0 ?? 0;
         if (advance < 1.0) advance = _fontSize * 0.6;
-        double height = layout.LayoutBounds.Height;
+        double height = cell?.Metrics.Height ?? 0;
         if (height < 1.0) height = _fontSize * 1.2;
 
         if (_config is not null)
@@ -561,16 +596,18 @@ public sealed unsafe class TerminalRenderer
 
         // Center the glyph box in the cell, then apply the baseline option (a positive
         // adjustment moves the baseline up, so it subtracts from the top offset).
-        float offset = (float)((_metrics.Height - layout.LayoutBounds.Height) / 2.0);
+        float cellHeight = cell?.Metrics.Height ?? (float)height;
+        float offset = (_metrics.Height - cellHeight) / 2f;
         if (_config is not null) offset -= _config.FontBaselineAdjust.Delta(_metrics.Height, _rasterizationScale);
         _textOffsetY = offset;
-        _primaryBaseline = BaselineOf(layout);
+        _primaryBaseline = BaselineOf(cell);
 
         // The primary font's ideograph width, which a fallback is scaled to. A programming
         // font has no ideograph, so Ghostty estimates it from the printable ASCII ink height;
         // measure that once per size change rather than per fallback family.
-        using var ascii = new CanvasTextLayout(CanvasDevice.GetSharedDevice(), PrintableAscii, _baseFormat, 0, 0);
-        _asciiHeight = (float)ascii.DrawBounds.Height;
+        (ushort weight, bool italic, _) = ResolveFace(0, _resolvedFamily);
+        float inkEm = DirectWriteFonts.InkHeightEm(_resolvedFamily, weight, italic, PrintableAscii) ?? 0f;
+        _asciiHeight = inkEm * _fontSize;
         if (_asciiHeight < 0.1f) _asciiHeight = _fontSize * 1.2f;
     }
 
@@ -578,138 +615,31 @@ public sealed unsafe class TerminalRenderer
     private const string PrintableAscii =
         " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
 
-    /// <summary>
-    /// The distance from a layout's top to its first baseline, in DIPs.
-    ///
-    /// Native AOT cannot marshal Win2D's <c>CanvasLineMetrics[]</c>: <c>IsTrimmed</c> is a
-    /// WinRT boolean, which makes the struct non-blittable and the generated getter needs
-    /// runtime marshalling. The layout is backed by an <c>IDWriteTextLayout</c>, so read the
-    /// first line's metrics from that interface instead. The struct below is blittable, and
-    /// the value is the one <c>LineMetrics</c> would have reported.
-    /// </summary>
-    private static unsafe float BaselineOf(CanvasTextLayout layout)
+    /// <summary>The distance from a layout's top to its first baseline, in DIPs.</summary>
+    private static float BaselineOf(IDWriteTextLayout? layout)
     {
-        try
-        {
-            if (!TryGetNativeTextLayout(layout, out IntPtr textLayout)) return 0f;
-            try
-            {
-                DWriteLineMetrics metrics = default;
-                uint count = 0;
-                // IUnknown (3) + IDWriteTextFormat (25) + IDWriteTextLayout.GetLineMetrics (31).
-                var getLineMetrics =
-                    (delegate* unmanaged[Stdcall]<IntPtr, DWriteLineMetrics*, uint, uint*, int>)
-                    (*(void***)textLayout)[LineMetricsSlot];
-                if (getLineMetrics(textLayout, &metrics, 1, &count) < 0 || count == 0)
-                {
-                    WarnBaselineOnce("GetLineMetrics returned no lines");
-                    return 0f;
-                }
-                return metrics.Baseline;
-            }
-            finally
-            {
-                Release(textLayout);
-            }
-        }
-        catch (Exception error)
-        {
-            WarnBaselineOnce($"{error.GetType().Name}: {error.Message}");
-            return 0f;
-        }
-    }
-
-    /// <summary>Slot of IDWriteTextLayout.GetLineMetrics in its vtable.</summary>
-    private const int LineMetricsSlot = 59;
-
-    /// <summary>Win2D's internal COM interface, not part of the public winmd.</summary>
-    private static readonly Guid CanvasResourceWrapperIid =
-        new("5F10688D-EA55-4D55-A3B0-4DDB55C0C20A");
-
-    private static readonly Guid DWriteTextLayoutIid =
-        new("53737037-6D14-410B-9BFE-0B182BB70961");
-
-    /// <summary>The blittable subset of DWRITE_LINE_METRICS this renderer reads.</summary>
-    private struct DWriteLineMetrics
-    {
-        public uint Length;
-        public uint TrailingWhitespaceLength;
-        public uint NewlineLength;
-        public float Height;
-        public float Baseline;
-        public int IsTrimmed;
-    }
-
-    private static bool _baselineWarned;
-
-    private static void WarnBaselineOnce(string detail)
-    {
-        if (_baselineWarned) return;
-        _baselineWarned = true;
-        Diag.Warn("renderer.baseline", detail);
-    }
-
-    /// <summary>
-    /// Gets the native IDWriteTextLayout behind a Win2D text layout through
-    /// ICanvasResourceWrapperNative (the interface Win2D's own interop header exposes).
-    /// </summary>
-    private static unsafe bool TryGetNativeTextLayout(CanvasTextLayout layout, out IntPtr textLayout)
-    {
-        textLayout = IntPtr.Zero;
-        if (layout.Device is not WinRT.IWinRTObject device) return false;
-
-        if (((WinRT.IWinRTObject)layout).NativeObject.TryAs(CanvasResourceWrapperIid, out IntPtr wrapper) < 0)
-        {
-            WarnBaselineOnce("ICanvasResourceWrapperNative is not supported");
-            return false;
-        }
-
-        try
-        {
-            Guid iid = DWriteTextLayoutIid;
-            IntPtr native = IntPtr.Zero;
-            // GetNativeResource follows IUnknown's three slots.
-            var getNativeResource =
-                (delegate* unmanaged[Stdcall]<IntPtr, IntPtr, float, Guid*, IntPtr*, int>)
-                (*(void***)wrapper)[3];
-            if (getNativeResource(wrapper, device.NativeObject.ThisPtr, 0f, &iid, &native) < 0
-                || native == IntPtr.Zero)
-            {
-                WarnBaselineOnce("GetNativeResource(IDWriteTextLayout) failed");
-                return false;
-            }
-            textLayout = native;
-            return true;
-        }
-        finally
-        {
-            Release(wrapper);
-        }
-    }
-
-    /// <summary>Releases a COM reference through its IUnknown vtable.</summary>
-    private static unsafe void Release(IntPtr unknown)
-    {
-        if (unknown != IntPtr.Zero)
-            ((delegate* unmanaged[Stdcall]<IntPtr, uint>)(*(void***)unknown)[2])(unknown);
+        if (layout is null) return 0f;
+        LineMetrics[] metrics = layout.LineMetrics;
+        return metrics.Length > 0 ? metrics[0].Baseline : 0f;
     }
 
     /// <summary>The format for a face, with the family it was drawn with.</summary>
-    private CanvasTextFormat FormatFor(bool bold, bool italic, string? family = null) =>
+    private IDWriteTextFormat? FormatFor(bool bold, bool italic, string? family = null) =>
         FormatFor((bold ? 1 : 0) | (italic ? 2 : 0), family);
 
-    private CanvasTextFormat FormatFor(int key, string? family = null)
+    private IDWriteTextFormat? FormatFor(int key, string? family = null)
     {
         string resolved = family ?? FamilyFor(key);
         if (key == 0 && string.Equals(resolved, _resolvedFamily, StringComparison.Ordinal))
             return _baseFormat;
 
         var cacheKey = (key, resolved);
-        if (_formats.TryGetValue(cacheKey, out CanvasTextFormat? cached)) return cached;
+        if (_formats.TryGetValue(cacheKey, out IDWriteTextFormat? cached)) return cached;
 
         (ushort weight, bool slant, Windows.UI.Text.FontStretch stretch) = ResolveFace(key, resolved);
         float size = _fontSize * ScaleFor(resolved, weight, slant);
-        var format = CreateFormat(resolved, size, slant, weight, stretch);
+        IDWriteTextFormat? format = CreateFormat(resolved, size, slant, weight, stretch);
+        if (format is null) return null;
         _formats[cacheKey] = format;
         return format;
     }
@@ -730,23 +660,17 @@ public sealed unsafe class TerminalRenderer
         float scale = 1f;
         if (HasGlyph(family, weight, italic, IdeographCodepoint) == true)
         {
-            try
+            using IDWriteTextFormat? format = CreateFormat(family, _fontSize, italic, weight);
+            using IDWriteTextLayout? layout = format is null
+                ? null
+                : DirectWriteText.TryCreateLayout("\u6C34", format);
+            double width = layout?.Metrics.Width ?? 0;
+            if (width > 0.1)
             {
-                using CanvasTextFormat format = CreateFormat(family, _fontSize, italic, weight);
-                using var layout = new CanvasTextLayout(CanvasDevice.GetSharedDevice(), "\u6C34", format, 0f, 0f);
-                double width = layout.LayoutBounds.Width;
-                if (width > 0.1)
-                {
-                    // The primary face has no ideograph of its own, so the target is Ghostty's
-                    // estimate for it: the smaller of the ASCII ink height and two cell widths.
-                    float target = MathF.Min(_asciiHeight, 2f * _cellAdvanceX);
-                    scale = Math.Clamp((float)(target / width), MinScale, MaxScale);
-                }
-            }
-            catch
-            {
-                // A face that cannot be measured keeps its own size; the glyph still draws.
-                scale = 1f;
+                // The primary face has no ideograph of its own, so the target is Ghostty's
+                // estimate for it: the smaller of the ASCII ink height and two cell widths.
+                float target = MathF.Min(_asciiHeight, 2f * _cellAdvanceX);
+                scale = Math.Clamp((float)(target / width), MinScale, MaxScale);
             }
         }
 
@@ -873,24 +797,7 @@ public sealed unsafe class TerminalRenderer
         if (name.Length == 0) return false;
         if (_familyExists.TryGetValue(name, out bool cached)) return cached;
 
-        bool exists;
-        try
-        {
-            CanvasFontSet systemFontSet = FontCache.Get();
-            exists = false;
-            foreach (CanvasFontFace face in systemFontSet.Fonts)
-            {
-                if (!HasFamilyName(face, name)) continue;
-                exists = true;
-                break;
-            }
-        }
-        catch
-        {
-            // Without a probe, keep the name so DirectWrite resolves it as before.
-            exists = true;
-        }
-
+        bool exists = DirectWriteFonts.FamilyExists(name);
         _familyExists[name] = exists;
         return exists;
     }
@@ -904,40 +811,9 @@ public sealed unsafe class TerminalRenderer
         var key = (family, weight, italic);
         if (_realFaces.TryGetValue(key, out bool cached)) return cached;
 
-        bool found;
-        try
-        {
-            CanvasFontSet systemFontSet = FontCache.Get();
-            found = false;
-            foreach (CanvasFontFace face in systemFontSet.Fonts)
-            {
-                if (face.Weight.Weight != weight) continue;
-
-                bool slanted = face.Style != Windows.UI.Text.FontStyle.Normal;
-                if (slanted != italic) continue;
-                if (!HasFamilyName(face, family)) continue;
-
-                found = true;
-                break;
-            }
-        }
-        catch
-        {
-            // Without a probe, assume the face exists so DirectWrite keeps its own behavior.
-            found = true;
-        }
-
+        bool found = DirectWriteFonts.FaceExists(family, weight, italic);
         _realFaces[key] = found;
         return found;
-    }
-
-    private static bool HasFamilyName(CanvasFontFace face, string family)
-    {
-        foreach (KeyValuePair<string, string> pair in face.FamilyNames)
-        {
-            if (string.Equals(pair.Value, family, StringComparison.OrdinalIgnoreCase)) return true;
-        }
-        return false;
     }
 
     // ---------------- font fallback ----------------
@@ -976,7 +852,6 @@ public sealed unsafe class TerminalRenderer
     private bool CoversGrapheme(string family, int face, string grapheme, bool assumeWhenUnknown)
     {
         (ushort weight, bool italic, _) = ResolveFace(face, family);
-        if (FindFace(family, weight, italic) is null) return assumeWhenUnknown;
 
         for (int i = 0; i < grapheme.Length; i += CharLength(grapheme, i))
         {
@@ -1006,15 +881,8 @@ public sealed unsafe class TerminalRenderer
 
         if (_coverage.Count >= LayoutCacheCapacity) _coverage.Clear();
 
-        CanvasFontFace? face = FindFace(family, weight, italic);
-        if (face is null) return false;
-
-        bool covered;
-        try
-        {
-            covered = face.HasCharacter((uint)codepoint);
-        }
-        catch
+        bool? covered = DirectWriteFonts.HasGlyph(family, weight, italic, codepoint);
+        if (covered is null)
         {
             // DirectWrite could not answer. Remembering that as "has the glyph" would pin
             // the codepoint to this family for the life of the window, so the answer is
@@ -1022,47 +890,8 @@ public sealed unsafe class TerminalRenderer
             return null;
         }
 
-        _coverage[key] = covered;
-        return covered;
-    }
-
-    /// <summary>The font face DirectWrite would use for a family, weight and slant.</summary>
-    private CanvasFontFace? FindFace(string family, ushort weight, bool italic)
-    {
-        var key = (family, weight, italic);
-        if (_faces.TryGetValue(key, out CanvasFontFace? cached)) return cached;
-
-        CanvasFontFace? face = null;
-        try
-        {
-            CanvasFontSet systemFontSet = FontCache.Get();
-            face = MatchFace(systemFontSet, family, weight, italic) ??
-                   MatchFace(systemFontSet, family, 400, false) ??
-                   MatchFace(systemFontSet, family, 700, false);
-        }
-        catch
-        {
-            // The system collection could not be reached, so nothing was learned about this
-            // family: leave it uncached and ask again rather than pinning the answer.
-            return null;
-        }
-
-        _faces[key] = face;
-        return face;
-    }
-
-    private static CanvasFontFace? MatchFace(CanvasFontSet set, string family, ushort weight, bool italic)
-    {
-        using CanvasFontSet matching = set.GetMatchingFonts(
-            family,
-            new Windows.UI.Text.FontWeight { Weight = weight },
-            Windows.UI.Text.FontStretch.Normal,
-            italic ? Windows.UI.Text.FontStyle.Italic : Windows.UI.Text.FontStyle.Normal);
-        foreach (CanvasFontFace face in matching.Fonts)
-        {
-            return face;
-        }
-        return null;
+        _coverage[key] = covered.Value;
+        return covered.Value;
     }
 
     /// <summary>
@@ -1115,24 +944,10 @@ public sealed unsafe class TerminalRenderer
 
     // ---------------- text layout ----------------
     //
-    // Drawing through a cached CanvasTextLayout is what unlocks "font-feature",
-    // "font-codepoint-map" and "adjust-icon-height": CanvasTextFormat alone carries no
-    // typography and no per-character overrides. The cache is keyed by the exact run text
-    // and face, so a row repainted every frame reuses the same layout objects.
-
-    private static readonly CanvasTypographyFeatureName[] StylisticSets =
-    {
-        CanvasTypographyFeatureName.StylisticSet1, CanvasTypographyFeatureName.StylisticSet2,
-        CanvasTypographyFeatureName.StylisticSet3, CanvasTypographyFeatureName.StylisticSet4,
-        CanvasTypographyFeatureName.StylisticSet5, CanvasTypographyFeatureName.StylisticSet6,
-        CanvasTypographyFeatureName.StylisticSet7, CanvasTypographyFeatureName.StylisticSet8,
-        CanvasTypographyFeatureName.StylisticSet9, CanvasTypographyFeatureName.StylisticSet10,
-        CanvasTypographyFeatureName.StylisticSet11, CanvasTypographyFeatureName.StylisticSet12,
-        CanvasTypographyFeatureName.StylisticSet13, CanvasTypographyFeatureName.StylisticSet14,
-        CanvasTypographyFeatureName.StylisticSet15, CanvasTypographyFeatureName.StylisticSet16,
-        CanvasTypographyFeatureName.StylisticSet17, CanvasTypographyFeatureName.StylisticSet18,
-        CanvasTypographyFeatureName.StylisticSet19, CanvasTypographyFeatureName.StylisticSet20,
-    };
+    // Drawing through a cached DirectWrite layout is what unlocks "font-feature",
+    // "font-codepoint-map" and "adjust-icon-height": a plain format carries no typography and
+    // no per-character overrides. The cache is keyed by the exact run text and face, so a row
+    // repainted every frame reuses the same layout objects.
 
     private void InvalidateLayouts()
     {
@@ -1150,7 +965,7 @@ public sealed unsafe class TerminalRenderer
 
     /// <summary>
     /// Turns "font-feature" values ("-calt", "ss01", "liga=0") into DirectWrite typography.
-    /// Features Win2D does not expose, or values that are not tags, are ignored.
+    /// Anything that is not a four-character OpenType tag is ignored.
     /// </summary>
     private void BuildTypography()
     {
@@ -1158,24 +973,17 @@ public sealed unsafe class TerminalRenderer
         _typography = null;
         if (_config is null || _config.FontFeatures.Count == 0) return;
 
-        CanvasTypography? typography = null;
+        IDWriteTypography? typography = null;
         var named = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (string feature in _config.FontFeatures)
         {
-            if (!TryParseFontFeature(feature, out CanvasTypographyFeatureName name, out uint parameter))
-                continue;
+            if (!TryParseFontFeature(feature, out uint tag, out uint parameter)) continue;
 
             named.Add(FeatureTag(feature));
-            typography ??= new CanvasTypography();
-            try
-            {
-                typography.AddFeature(name, parameter);
-            }
-            catch
-            {
-                // A duplicate feature must not take the renderer down.
-            }
+            typography ??= DirectWriteText.TryCreateTypography();
+            if (typography is null) return;
+            AddFontFeature(typography, tag, parameter);
         }
 
         // Nothing the config asked for made it through: attach nothing at all, because an empty
@@ -1187,18 +995,27 @@ public sealed unsafe class TerminalRenderer
         foreach (string tag in DefaultOnFeatures)
         {
             if (named.Contains(tag)) continue;
-            if (!TryParseFontFeature(tag, out CanvasTypographyFeatureName name, out uint parameter)) continue;
-            try
-            {
-                typography.AddFeature(name, parameter);
-            }
-            catch
-            {
-                // Same as above: a feature DirectWrite rejects must not drop the text.
-            }
+            if (!TryParseFontFeature(tag, out uint value, out uint parameter)) continue;
+            AddFontFeature(typography, value, parameter);
         }
 
         _typography = typography;
+    }
+
+    private static void AddFontFeature(IDWriteTypography typography, uint tag, uint parameter)
+    {
+        try
+        {
+            typography.AddFontFeature(new FontFeature
+            {
+                NameTag = (Vortice.DirectWrite.FontFeatureTag)tag,
+                Parameter = parameter,
+            });
+        }
+        catch
+        {
+            // A duplicate feature DirectWrite rejects must not take the renderer down.
+        }
     }
 
     /// <summary>The OpenType tag of a "font-feature" entry: a sign and an "=value" are stripped.</summary>
@@ -1214,9 +1031,14 @@ public sealed unsafe class TerminalRenderer
         return value.Trim().ToLowerInvariant();
     }
 
-    private static bool TryParseFontFeature(string text, out CanvasTypographyFeatureName name, out uint parameter)
+    /// <summary>
+    /// The OpenType tag and value a "font-feature" entry names. Every four-character tag is
+    /// accepted, so stylistic sets (ss01..ss20) and character variants (cv01..cv99) reach
+    /// DirectWrite the same way the named features do.
+    /// </summary>
+    private static bool TryParseFontFeature(string text, out uint tag, out uint parameter)
     {
-        name = CanvasTypographyFeatureName.None;
+        tag = 0;
         parameter = 1;
 
         string value = text.Trim();
@@ -1244,82 +1066,23 @@ public sealed unsafe class TerminalRenderer
             value = value[..separator].Trim();
         }
 
-        string tag = value.ToLowerInvariant();
-        switch (tag)
-        {
-            case "calt": name = CanvasTypographyFeatureName.ContextualAlternates; break;
-            case "liga": name = CanvasTypographyFeatureName.StandardLigatures; break;
-            case "clig": name = CanvasTypographyFeatureName.ContextualLigatures; break;
-            case "dlig": name = CanvasTypographyFeatureName.DiscretionaryLigatures; break;
-            case "hlig": name = CanvasTypographyFeatureName.HistoricalLigatures; break;
-            case "rlig": name = CanvasTypographyFeatureName.RequiredLigatures; break;
-            case "kern": name = CanvasTypographyFeatureName.Kerning; break;
-            case "smcp": name = CanvasTypographyFeatureName.SmallCapitals; break;
-            case "c2sc": name = CanvasTypographyFeatureName.SmallCapitalsFromCapitals; break;
-            case "pcap": name = CanvasTypographyFeatureName.PetiteCapitals; break;
-            case "c2pc": name = CanvasTypographyFeatureName.PetiteCapitalsFromCapitals; break;
-            case "case": name = CanvasTypographyFeatureName.CaseSensitiveForms; break;
-            case "zero": name = CanvasTypographyFeatureName.SlashedZero; break;
-            case "ordn": name = CanvasTypographyFeatureName.Ordinals; break;
-            case "frac": name = CanvasTypographyFeatureName.Fractions; break;
-            case "afrc": name = CanvasTypographyFeatureName.AlternativeFractions; break;
-            case "sups": name = CanvasTypographyFeatureName.Superscript; break;
-            case "subs": name = CanvasTypographyFeatureName.Subscript; break;
-            case "lnum": name = CanvasTypographyFeatureName.LiningFigures; break;
-            case "onum": name = CanvasTypographyFeatureName.OldStyleFigures; break;
-            case "pnum": name = CanvasTypographyFeatureName.ProportionalFigures; break;
-            case "tnum": name = CanvasTypographyFeatureName.TabularFigures; break;
-            case "swsh": name = CanvasTypographyFeatureName.Swash; break;
-            case "cswh": name = CanvasTypographyFeatureName.ContextualSwash; break;
-            case "salt": name = CanvasTypographyFeatureName.StylisticAlternates; break;
-            case "titl": name = CanvasTypographyFeatureName.Titling; break;
-            case "unic": name = CanvasTypographyFeatureName.Unicase; break;
-            case "hwid": name = CanvasTypographyFeatureName.HalfWidth; break;
-            case "fwid": name = CanvasTypographyFeatureName.FullWidth; break;
-            case "vert": name = CanvasTypographyFeatureName.VerticalWriting; break;
-            case "vrt2": name = CanvasTypographyFeatureName.VerticalAlternatesAndRotation; break;
-            default:
-                // ss01..ss20 have named members; anything else shaped like an OpenType tag is
-                // passed through as one of the enum's undefined values. Win2D stores a member as
-                // the tag's bytes in little-endian order (ContextualAlternates is 0x746C6163)
-                // and its projection swaps them into the tag DirectWrite compares against, so
-                // the four characters are packed the same way here. That is what makes character
-                // variants (cv01..cv99) work even though the enum has no member for them.
-                if (tag.Length == 4 && tag[0] == 's' && tag[1] == 's' &&
-                    int.TryParse(tag[2..], NumberStyles.Integer, CultureInfo.InvariantCulture, out int set) &&
-                    set is >= 1 and <= 20)
-                {
-                    name = StylisticSets[set - 1];
-                    break;
-                }
-
-                if (!FontFeatureTag.IsTag(tag)) return false;
-                name = (CanvasTypographyFeatureName)unchecked((int)FontFeatureTag.Pack(tag));
-                break;
-        }
+        string name = value.ToLowerInvariant();
+        if (!FontFeatureTag.IsTag(name)) return false;
+        tag = FontFeatureTag.OpenTypeTag(name);
         return true;
     }
 
     private CachedLayout? GetLayout(string text, bool bold, bool italic, string? family = null)
     {
-        if (!UseTextLayout || text.Length == 0) return null;
+        if (text.Length == 0) return null;
 
         int face = (bold ? 1 : 0) | (italic ? 2 : 0);
         var key = new LayoutKey(text, face, family ?? FamilyFor(face));
         if (_layouts.TryGetValue(key, out CachedLayout? cached)) return cached;
 
-        CanvasTextLayout layout;
-        try
-        {
-            layout = new CanvasTextLayout(CanvasDevice.GetSharedDevice(), text, FormatFor(face, key.Family), 0f, 0f);
-            // DrawTextLayout reads the options from the layout, not from the format.
-            layout.Options = CanvasDrawTextOptions.EnableColorFont;
-        }
-        catch
-        {
-            // No device or an invalid format: the caller falls back to DrawText.
-            return null;
-        }
+        IDWriteTextFormat? format = FormatFor(face, key.Family);
+        IDWriteTextLayout? layout = format is null ? null : DirectWriteText.TryCreateLayout(text, format);
+        if (layout is null) return null;
 
         ApplyLayoutOptions(layout, text);
 
@@ -1328,14 +1091,14 @@ public sealed unsafe class TerminalRenderer
         return entry;
     }
 
-    /// <summary>Applies the per-character options that a CanvasTextFormat cannot express.</summary>
-    private void ApplyLayoutOptions(CanvasTextLayout layout, string text)
+    /// <summary>Applies the per-character options that a text format cannot express.</summary>
+    private void ApplyLayoutOptions(IDWriteTextLayout layout, string text)
     {
         if (_typography is not null)
         {
             try
             {
-                layout.SetTypography(0, text.Length, _typography);
+                layout.SetTypography(_typography, new TextRange(0, (uint)text.Length));
             }
             catch
             {
@@ -1356,7 +1119,7 @@ public sealed unsafe class TerminalRenderer
                     if (!IsPrivateUse(CodepointAt(text, i))) continue;
                     try
                     {
-                        layout.SetFontSize(i, CharLength(text, i), iconSize);
+                        layout.SetFontSize(iconSize, new TextRange((uint)i, (uint)CharLength(text, i)));
                     }
                     catch
                     {
@@ -1375,7 +1138,7 @@ public sealed unsafe class TerminalRenderer
 
                 try
                 {
-                    layout.SetFontFamily(i, CharLength(text, i), map.Family);
+                    layout.SetFontFamilyName(map.Family, new TextRange((uint)i, (uint)CharLength(text, i)));
                 }
                 catch
                 {
@@ -1398,22 +1161,27 @@ public sealed unsafe class TerminalRenderer
         codepoint is >= 0x100000 and <= 0x10FFFD;
 
     /// <summary>
-    /// Draws a run through the layout cache, falling back to the legacy DrawText call when a
-    /// layout could not be created.
+    /// Draws a run through the layout cache. When the device-context interop or the layout is
+    /// unavailable, Win2D's own text path keeps the terminal readable, though it cannot see the
+    /// bundled faces.
     /// </summary>
     private void DrawTextRun(CanvasDrawingSession ds, string text, float x, float y, Color color,
         bool bold, bool italic, string? family = null)
     {
         CachedLayout? cached = GetLayout(text, bold, italic, family);
-        if (cached is null)
+        TextDrawSession? draw = _textDraw;
+        if (cached is not null && draw is not null)
         {
-            ds.DrawText(text, x, y, color, FormatFor(bold, italic, family));
+            // Sit every face on the primary face's baseline, so a fallback font's taller
+            // ascent does not lift CJK off the line the Latin text sits on.
+            draw.Draw(cached.Layout, x, y + _primaryBaseline - cached.Baseline, color);
             return;
         }
 
-        // Sit every face on the primary face's baseline, so a fallback font's taller
-        // ascent does not lift CJK off the line the Latin text sits on.
-        ds.DrawTextLayout(cached.Layout, x, y + _primaryBaseline - cached.Baseline, color);
+        IDWriteTextFormat? format = FormatFor(bold, italic, family);
+        if (format is null) return;
+        using CanvasTextFormat fallback = ToCanvasFormat(format);
+        ds.DrawText(text, x, y, color, fallback);
     }
 
     /// <summary>
@@ -1428,32 +1196,15 @@ public sealed unsafe class TerminalRenderer
         if (_iconScales.TryGetValue(key, out float cached)) return cached;
 
         float scale = 1f;
-        try
+        (ushort weight, bool italic, _) = ResolveFace(face, family);
+
+        // The glyph's ink extent in em units; one cell is _cellAdvanceX / _fontSize em.
+        float? inkEm = DirectWriteFonts.GlyphInkEm(family, weight, italic, codepoint);
+        if (inkEm is { } ink)
         {
-            (ushort weight, bool italic, _) = ResolveFace(face, family);
-            CanvasFontFace? fontFace = FindFace(family, weight, italic);
-            if (fontFace is not null)
-            {
-                int[] glyphs = fontFace.GetGlyphIndices(new[] { (uint)codepoint });
-                if (glyphs.Length > 0 && glyphs[0] >= 0)
-                {
-                    CanvasGlyphMetrics[] metrics = fontFace.GetGlyphMetrics(glyphs, false);
-                    if (metrics.Length > 0)
-                    {
-                        // DrawBounds.Width is the glyph's ink extent in em units. One cell is
-                        // _cellAdvanceX DIPs, which at _fontSize is _cellAdvanceX / _fontSize em.
-                        float inkEm = (float)metrics[0].DrawBounds.Width;
-                        float cellEm = _cellAdvanceX / _fontSize;
-                        if (inkEm > cellEm && cellEm > 0f)
-                            scale = MathF.Max(0.15f, cellEm / inkEm);
-                    }
-                }
-            }
-        }
-        catch
-        {
-            // A font without glyph metrics keeps its glyph at full size; a spilled icon is
-            // cosmetic, so a failed probe must never drop the glyph.
+            float cellEm = _cellAdvanceX / _fontSize;
+            if (ink > cellEm && cellEm > 0f)
+                scale = MathF.Max(0.15f, cellEm / ink);
         }
 
         _iconScales[key] = scale;
@@ -1467,19 +1218,25 @@ public sealed unsafe class TerminalRenderer
         if (_symbolLayouts.TryGetValue(key, out CachedLayout? cached)) return cached;
         if (scale >= 0.999f) return null;
 
+        IDWriteTextFormat? format = FormatFor(face, family);
+        IDWriteTextLayout? layout = format is null ? null : DirectWriteText.TryCreateLayout(text, format);
+        if (layout is null) return null;
+
         try
         {
-            var layout = new CanvasTextLayout(CanvasDevice.GetSharedDevice(), text, FormatFor(face, family), 0f, 0f);
-            layout.Options = CanvasDrawTextOptions.EnableColorFont;
-            layout.SetFontSize(0, text.Length, _fontSize * scale);
-            var entry = new CachedLayout(layout, BaselineOf(layout));
-            _symbolLayouts[key] = entry;
-            return entry;
+            layout.SetFontSize(_fontSize * scale, new TextRange(0, (uint)text.Length));
         }
         catch
         {
+            layout.Dispose();
             return null;
         }
+
+        (ushort weight, bool italic, _) = ResolveFace(face, family);
+        float inkHeight = (DirectWriteFonts.InkHeightEm(family, weight, italic, text) ?? 0f) * _fontSize * scale;
+        var entry = new CachedLayout(layout, BaselineOf(layout), inkHeight);
+        _symbolLayouts[key] = entry;
+        return entry;
     }
 
     /// <summary>
@@ -1512,16 +1269,17 @@ public sealed unsafe class TerminalRenderer
                                string.IsNullOrWhiteSpace(graphemes[cell + 1]);
                 float scale = hasRoom ? 1f : IconScale(codepoint, face, family);
                 CachedLayout? symbol = scale < 0.999f ? GetSymbolLayout(grapheme, face, family, scale) : null;
-                if (symbol is not null)
+                TextDrawSession? draw = _textDraw;
+                if (symbol is not null && draw is not null)
                 {
                     // The reduced font still has its own baseline; sharing it with the line
                     // puts the small glyph at the bottom of the cell. Center its ink on the
                     // line's ink instead, leaving the icon's size untouched.
-                    // Full ink-centering overcorrects for a glyph whose DrawBounds covers the
-                    // font's line box rather than visible ink, so apply half of it: enough to
-                    // lift the icon off the baseline without floating above the text.
-                    float inkCenter = (float)((symbol.Layout.DrawBounds.Height - _asciiHeight) * 0.25);
-                    ds.DrawTextLayout(symbol.Layout, x,
+                    // Full ink-centering overcorrects for a glyph whose ink covers the font's
+                    // line box rather than visible ink, so apply half of it: enough to lift the
+                    // icon off the baseline without floating above the text.
+                    float inkCenter = (symbol.InkHeight - _asciiHeight) * 0.25f;
+                    draw.Draw(symbol.Layout, x,
                         textY + _primaryBaseline - symbol.Baseline + inkCenter, run.Fg);
                 }
                 else
@@ -1626,22 +1384,58 @@ public sealed unsafe class TerminalRenderer
 
         if (_shaderEffects.Count == 0)
         {
-            RenderScene(ds, state, session, cursorOn, viewportWidth, viewportHeight, resources, changed);
+            using (AttachText(ds))
+                RenderScene(ds, state, session, cursorOn, viewportWidth, viewportHeight, resources, changed);
             return true;
         }
 
         EnsureShaderTarget(viewportWidth, viewportHeight);
         if (_shaderTarget is null)
         {
-            RenderScene(ds, state, session, cursorOn, viewportWidth, viewportHeight, resources, changed);
+            using (AttachText(ds))
+                RenderScene(ds, state, session, cursorOn, viewportWidth, viewportHeight, resources, changed);
             return true;
         }
 
+        // The scene is drawn into the shader target, so the text has to follow it there.
         using (CanvasDrawingSession inner = _shaderTarget.CreateDrawingSession())
+        using (AttachText(inner))
             RenderScene(inner, state, session, cursorOn, viewportWidth, viewportHeight, resources, changed);
 
         DrawShaderChain(ds, _shaderTarget, viewportWidth, viewportHeight);
         return true;
+    }
+
+    /// <summary>
+    /// Binds this frame's text drawing to the session the scene is painted into. DirectWrite
+    /// text goes through the Direct2D device context behind that session, which is the only
+    /// way the bundled faces reach the screen.
+    /// </summary>
+    private TextDrawScope AttachText(CanvasDrawingSession session) => new(this, session);
+
+    /// <summary>Sets <see cref="_textDraw"/> for the duration of one scene and restores it after.</summary>
+    private readonly struct TextDrawScope : IDisposable
+    {
+        private readonly TerminalRenderer _owner;
+        private readonly TextDrawSession? _previous;
+
+        public TextDrawScope(TerminalRenderer owner, CanvasDrawingSession session)
+        {
+            _owner = owner;
+            _previous = owner._textDraw;
+            owner._textDraw = TextDrawSession.TryCreate(session);
+            if (owner._textDraw is null && !owner._textDrawUnavailableLogged)
+            {
+                owner._textDrawUnavailableLogged = true;
+                Diag.Warn("text.d2d", "Win2D session has no device context; drawing text through Win2D");
+            }
+        }
+
+        public void Dispose()
+        {
+            _owner._textDraw?.Dispose();
+            _owner._textDraw = _previous;
+        }
     }
 
     /// <summary>Draws the terminal itself, either directly or into the shader scene target.</summary>
@@ -1768,6 +1562,11 @@ public sealed unsafe class TerminalRenderer
                 int col = 0;
                 bool spacer = false;
                 byte[]? widths = null;
+                // Search matches are reported in grid coordinates and cover a double-width
+                // glyph's head cell only; its trailing spacer cell is a separate run that
+                // would otherwise keep its plain background. Remember the head's highlight
+                // so the tail can inherit it and both cells paint as one full-width block.
+                Color? wideHeadBg = null;
 
                 while (GhosttyNative.ghostty_render_state_row_cells_next(cells))
                 {
@@ -1852,12 +1651,27 @@ public sealed unsafe class TerminalRenderer
 
                     // Search highlights win over normal and selected cell colors. The selected
                     // match gets its own pair, exactly like Ghostty's find bar.
-                    if (_searchByRow.TryGetValue(viewportY, out List<SearchSpan>? searchRow) &&
-                        FindSearchSpan(searchRow, col, out bool searchSelected))
+                    bool searchHit = false;
+                    bool searchSelected = false;
+                    if (_searchByRow.TryGetValue(viewportY, out List<SearchSpan>? searchRow))
+                        searchHit = FindSearchSpan(searchRow, col, out searchSelected);
+                    if (searchHit)
                     {
                         Color cellBg = bg;
                         bg = SearchBackgroundColor(searchSelected, cellBg);
                         textFg = SearchForegroundColor(searchSelected, fg, cellBg);
+                    }
+
+                    // A wide glyph's tail spacer cell has no glyph of its own and the match
+                    // span stops at the head, so carry the head's highlight onto the tail.
+                    // Both runs then share one background colour and merge into a single
+                    // full-width rectangle instead of highlighting only the left half.
+                    if (wide)
+                        wideHeadBg = searchHit ? bg : null;
+                    else if (!searchHit && wideHeadBg.HasValue)
+                    {
+                        bg = wideHeadBg.Value;
+                        wideHeadBg = null;
                     }
 
                     // "minimum-contrast" lifts text that would otherwise sit too close to its
@@ -3340,15 +3154,15 @@ public sealed unsafe class TerminalRenderer
         InvalidateLayouts();
         _segments.Clear();
         _coverage.Clear();
-        _faces.Clear();
         _scales.Clear();
         _iconScales.Clear();
         _familyExists.Clear();
         _contrast.Clear();
 
-        foreach (CanvasTextFormat format in _formats.Values) format.Dispose();
+        foreach (IDWriteTextFormat format in _formats.Values) format.Dispose();
         _formats.Clear();
-        _baseFormat.Dispose();
+        _baseFormat?.Dispose();
+        _baseFormat = null;
         _typography?.Dispose();
         _typography = null;
         // The system font set is process-wide (FontCache); a pane dying must not release it.

@@ -317,13 +317,14 @@ if ($Terminal -contains 'rex') {
 }
 
 # Gui takes a pane's shell from the "command" config key, not from a launch flag ("-e" only
-# covers the first tab), so the layout passes hand it a config file holding that one key: the
-# window and every tab opened in it then run the same -Command. The file is read after the
-# default config, so it wins over a "command" the user set there. "maximize = true" opens the
-# window maximized, which is where every pass is measured; the startup and emit launches get a
-# config file with just that key.
+# covers the first tab); "profile = none" clears the profiles so the chord's new tab falls back
+# to that key instead of "new-tab-profile" (Windows PowerShell by default), and the window and
+# every tab opened in it then run the same -Command. The file is read after the default config,
+# so it wins over a "command" the user set there. "maximize = true" opens the window maximized,
+# which is where every pass is measured; the startup and emit launches get a config file with
+# just that key.
 $guiLayoutConfig = Join-Path $workDir 'gui-layout-config'
-Set-Content -Path $guiLayoutConfig -Value @('command = ' + $Command, 'maximize = true') -Encoding utf8
+Set-Content -Path $guiLayoutConfig -Value @('command = ' + $Command, 'profile = none', 'maximize = true') -Encoding utf8
 $guiMaximizeConfig = Join-Path $workDir 'gui-maximize-config'
 Set-Content -Path $guiMaximizeConfig -Value 'maximize = true' -Encoding utf8
 
