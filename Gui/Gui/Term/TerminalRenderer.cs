@@ -91,10 +91,10 @@ public sealed unsafe class TerminalRenderer
     /// </summary>
     private string[][] _familyChains =
     {
-        new[] { FontCache.BundledFamily, FontCache.SymbolsFamily },
-        new[] { FontCache.BundledFamily, FontCache.SymbolsFamily },
-        new[] { FontCache.BundledFamily, FontCache.SymbolsFamily },
-        new[] { FontCache.BundledFamily, FontCache.SymbolsFamily },
+        new[] { FontCache.DefaultFamily, FontCache.SymbolsFamily },
+        new[] { FontCache.DefaultFamily, FontCache.SymbolsFamily },
+        new[] { FontCache.DefaultFamily, FontCache.SymbolsFamily },
+        new[] { FontCache.DefaultFamily, FontCache.SymbolsFamily },
     };
 
     /// <summary>The fallback families for each face, without its primary family.</summary>
@@ -217,8 +217,8 @@ public sealed unsafe class TerminalRenderer
     private readonly record struct LayoutKey(string Text, int Face, string Family);
 
     private IDWriteTextFormat? _baseFormat;
-    private string _fontFamily = FontCache.BundledFamily;
-    private string _resolvedFamily = FontCache.BundledFamily;
+    private string _fontFamily = FontCache.DefaultFamily;
+    private string _resolvedFamily = FontCache.DefaultFamily;
     private FaceStyle[] _faceStyles =
     {
         new(false, 400, false),
@@ -406,14 +406,13 @@ public sealed unsafe class TerminalRenderer
         Rebuild();
     }
 
-    private static readonly string[] DefaultFamilies = { FontCache.BundledFamily, FontCache.SymbolsFamily };
+    private static readonly string[] DefaultFamilies = { FontCache.DefaultFamily, FontCache.SymbolsFamily };
 
     private static readonly string[] DefaultFamilyCandidates =
     {
-        FontCache.BundledFamily,
+        FontCache.DefaultFamily,
         "Cascadia Mono",
         "Cascadia Code",
-        "Consolas",
         "Courier New",
     };
 
@@ -466,13 +465,13 @@ public sealed unsafe class TerminalRenderer
     }
 
     /// <summary>
-    /// Monospace family; bundled JetBrains Mono, then system fallbacks when the requested
-    /// family is missing. The advance check rejects proportional fallbacks.
+    /// Monospace family; "font-family" or the default, then the system fallbacks when the
+    /// requested family is missing. The advance check rejects proportional fallbacks.
     /// </summary>
     public void SetFontFamily(string family)
     {
-        // An empty value (config key removed) restores the bundled default.
-        if (string.IsNullOrEmpty(family)) family = FontCache.BundledFamily;
+        // An empty value (config key removed) restores the default.
+        if (string.IsNullOrEmpty(family)) family = FontCache.DefaultFamily;
         if (family == _fontFamily) return;
         _fontFamily = family;
         _familyChains[0] = WithSymbols(new[] { family });

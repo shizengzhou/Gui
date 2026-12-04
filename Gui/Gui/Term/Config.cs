@@ -121,7 +121,7 @@ public sealed class Config
     public string WindowTitle = string.Empty;      // empty: follow the active pane title
     public bool Maximize;                          // "maximize": start maximized
     public bool Fullscreen;                        // "fullscreen": start fullscreen
-    public string FontFamily = string.Empty;       // empty: JetBrains Mono (plus Symbols Nerd Font)
+    public string FontFamily = string.Empty;       // empty: Consolas (plus Symbols Nerd Font)
     public string FontFamilyBold = string.Empty;   // empty: FontFamily
     public string FontFamilyItalic = string.Empty; // empty: FontFamily
     public string FontFamilyBoldItalic = string.Empty; // empty: FontFamilyBold or FontFamily

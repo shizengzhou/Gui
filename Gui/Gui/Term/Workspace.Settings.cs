@@ -52,7 +52,7 @@ public sealed partial class Workspace
     }
 
     /// <summary>The family the renderer falls back to when "font-family" is unset.</summary>
-    private const string DefaultFontFamily = FontCache.BundledFamily;
+    private const string DefaultFontFamily = FontCache.DefaultFamily;
 
 
     private Grid? _settingsLayer;

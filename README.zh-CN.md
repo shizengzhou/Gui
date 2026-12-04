@@ -58,7 +58,6 @@ Gui 与 Ghostty 项目没有隶属关系，也未获其背书。
 | --- | --- |
 | libghostty-vt（`Gui/Gui/native/*/ghostty-vt.dll`） | MIT，官方 Windows 预编译包 |
 | ConPTY（`native/*/conpty/`） | MIT，见 `ConPTY-LICENSE.txt` |
-| JetBrains Mono | SIL OFL 1.1，见 `Assets/Fonts/OFL.txt` |
 | Symbols Nerd Font | MIT，见 `Assets/Fonts/SymbolsNerdFont-LICENSE.txt` |
 | 内置主题 | Ghostty 主题集，MIT，见 `Assets/Themes/CREDITS.md` |
 | 安装程序简体中文消息（`installer/languages/`） | MIT，见目录中的许可文件 |

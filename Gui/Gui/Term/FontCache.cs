@@ -18,8 +18,8 @@ internal static class FontCache
 {
     private const uint FR_PRIVATE = 0x10;
 
-    /// <summary>The bundled monospace text face, also the default "font-family".</summary>
-    internal const string BundledFamily = "JetBrains Mono";
+    /// <summary>The default "font-family". Consolas ships with Windows, so nothing is bundled for it.</summary>
+    internal const string DefaultFamily = "Consolas";
 
     /// <summary>
     /// The bundled icon face. It is appended to every family chain so Nerd Font glyphs a text
@@ -30,10 +30,6 @@ internal static class FontCache
 
     private static readonly string[] BundledFontFiles =
     {
-        "JetBrainsMono-Regular.ttf",
-        "JetBrainsMono-Bold.ttf",
-        "JetBrainsMono-Italic.ttf",
-        "JetBrainsMono-BoldItalic.ttf",
         "SymbolsNerdFont-Regular.ttf",
     };
 
@@ -66,11 +62,6 @@ internal static class FontCache
     }
 
     /// <summary>
-    /// Every family DirectWrite marks as monospaced, sorted by name, plus the bundled default.
-    /// A cache left stale by removed fonts is a tolerated, logged failure here, never a
-    /// process crash, and the registry still answers when the collection cannot be read.
-    /// </summary>
-    /// <summary>
     /// A picker entry: <paramref name="Name"/> is the en-us family name a config stores and the
     /// renderer resolves, <paramref name="DisplayName"/> is the localized name shown for it.
     /// </summary>
@@ -78,11 +69,11 @@ internal static class FontCache
 
     /// <summary>
     /// Every family DirectWrite marks as monospaced, sorted by its localized name the way
-    /// Windows Terminal sorts its font list, plus the bundled default.
+    /// Windows Terminal sorts its font list, plus the default family.
     /// A cache left stale by removed fonts is a tolerated, logged failure here, never a
     /// process crash, and the registry still answers when the collection cannot be read.
     /// </summary>
-    internal static IReadOnlyList<FontFamilyChoice> MonospaceFamilies(string bundledFamily)
+    internal static IReadOnlyList<FontFamilyChoice> MonospaceFamilies(string defaultFamily)
     {
         lock (Gate)
         {
@@ -112,8 +103,8 @@ internal static class FontCache
                     }
                 }
 
-                if (seen.Add(bundledFamily))
-                    choices.Add(new FontFamilyChoice(bundledFamily, bundledFamily));
+                if (seen.Add(defaultFamily))
+                    choices.Add(new FontFamilyChoice(defaultFamily, defaultFamily));
 
                 choices.Sort((a, b) => string.CompareOrdinal(a.DisplayName, b.DisplayName));
                 _monospaceFamilies = choices;
@@ -127,13 +118,13 @@ internal static class FontCache
     /// settings page so its first build never enumerates fonts on the UI thread; concurrent
     /// callers share one background probe. Returns immediately when the list is cached.
     /// </summary>
-    internal static Task<IReadOnlyList<FontFamilyChoice>> EnsureMonospaceAsync(string bundledFamily)
+    internal static Task<IReadOnlyList<FontFamilyChoice>> EnsureMonospaceAsync(string defaultFamily)
     {
         lock (Gate)
         {
             if (_monospaceFamilies is not null)
                 return Task.FromResult<IReadOnlyList<FontFamilyChoice>>(_monospaceFamilies);
-            return _pendingFamilies ??= Task.Run(() => MonospaceFamilies(bundledFamily));
+            return _pendingFamilies ??= Task.Run(() => MonospaceFamilies(defaultFamily));
         }
     }
 

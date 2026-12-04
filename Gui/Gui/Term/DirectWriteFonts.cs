@@ -8,12 +8,12 @@ namespace Gui.Term;
 
 /// <summary>
 /// The process-wide DirectWrite font state: one shared factory and a font collection that
-/// merges the system fonts with the faces bundled under Assets\Fonts (JetBrains Mono and the
-/// Symbols Nerd Font icon face). DirectWrite's own system collection cannot see a face
+/// merges the system fonts with the face bundled under Assets\Fonts (the Symbols Nerd Font icon
+/// face). DirectWrite's own system collection cannot see a face
 /// registered with AddFontResourceEx(FR_PRIVATE), which is why Win2D drew the bundled faces as
 /// Cascadia Mono; a collection built from a font set is the supported way to hand those files to
 /// DirectWrite. The system set is merged in as well, so the fallback DirectWrite picks for a
-/// script neither bundled face covers still resolves inside this collection.
+/// script the bundled face does not cover still resolves inside this collection.
 /// DirectWrite is reached without a wrapper because the CLI ships no packages: the factory is
 /// created by DWriteCreateFactory and the few methods needed are called through the vtable.
 /// </summary>
@@ -32,10 +32,6 @@ internal static class DirectWriteFonts
 
     private static readonly string[] BundledFontFiles =
     {
-        "JetBrainsMono-Regular.ttf",
-        "JetBrainsMono-Bold.ttf",
-        "JetBrainsMono-Italic.ttf",
-        "JetBrainsMono-BoldItalic.ttf",
         "SymbolsNerdFont-Regular.ttf",
     };
 

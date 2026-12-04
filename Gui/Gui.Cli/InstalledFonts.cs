@@ -10,8 +10,7 @@ namespace Gui.Cli;
 /// <summary>
 /// The font families a Gui pane can draw with. DirectWrite is the source of truth: it is the
 /// engine the terminal renders through, its monospaced answer is the one the settings page shows,
-/// and it can see the fonts built into the bundle (JetBrains Mono and the Symbols Nerd Font icon
-/// face). The registry is still consulted for the file a family came from, which the preview
+/// and it can see the font built into the bundle (the Symbols Nerd Font icon face). The registry is still consulted for the file a family came from, which the preview
 /// displays, and serves as a fallback when DirectWrite cannot be reached.
 /// </summary>
 internal static class InstalledFonts

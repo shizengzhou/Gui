@@ -340,8 +340,8 @@ def emit(render, out_dir):
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else "."
     os.makedirs(out, exist_ok=True)
-    font = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
-                        "Gui", "Gui", "Assets", "Fonts", "JetBrainsMono-Bold.ttf")
+    # The icon's "G" is drawn with a system face; the app no longer bundles a text font.
+    font = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", "consolab.ttf")
 
     font = os.path.normpath(font)
     candidates = {

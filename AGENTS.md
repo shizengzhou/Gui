@@ -12,7 +12,7 @@ Gui/Gui/                          # WinUI 3 application project (Gui.csproj) —
   Diag.cs                         # startup/crash logging (%TEMP%\gui-startup.log)
   Term/                           # the terminal application (see the table below)
   Assets/app.ico                  # app icon, embedded in Gui.exe and the setup
-  Assets/Fonts/                   # bundled JetBrainsMono Nerd Font (4 faces)
+  Assets/Fonts/                   # bundled Symbols Nerd Font icon face
   Assets/Themes/light|dark/       # ~890 bundled Ghostty themes, split by background brightness
   native/<platform>/ghostty-vt.dll# the official prebuilt libghostty-vt (see native/get-ghostty-vt.ps1)
   native/<platform>/conpty/       # Windows Terminal's ConPTY, for x64 and ARM64 both
@@ -601,7 +601,8 @@ dragged, 120..480), `debug-tap` and `crash-dumps`.
   `unlimited`; both caps apply and whichever is reached first trims the history. `scrollbar`
   is `system` (default: visible only while the scrollback does not fit) or `never`.
 - Bundled fonts are registered for the process with `AddFontResourceEx(FR_PRIVATE)` so DirectWrite
-  resolves `JetBrainsMono Nerd Font` even when it is not installed.
+  resolves the bundled `Symbols Nerd Font` icon face even when it is not installed. The default
+  `font-family` is `Consolas`, a face Windows ships.
 
 ## Native dependency: libghostty-vt
 
