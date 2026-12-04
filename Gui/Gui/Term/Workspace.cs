@@ -352,6 +352,13 @@ public sealed partial class Workspace
     private readonly WindowState? _restore;
 
     /// <summary>
+    /// The directory and command this window's first tab was launched with ("gui +new-tab",
+    /// "Open Config in New Terminal Window"); null leaves the tab on the new-tab profile.
+    /// </summary>
+    private readonly string? _initialDirectory;
+    private readonly string? _initialCommand;
+
+    /// <summary>
     /// The tab whose chip is showing the inline rename editor. While it is set the window's
     /// preview key handler must stay out of the way: the editor owns the keyboard.
     /// </summary>
@@ -416,13 +423,16 @@ public sealed partial class Workspace
     private TerminalPane? _imeCompositionPane;
 
     internal Workspace(Config config, MovedTab? initialTab = null, WindowState? restore = null,
-        bool quickTerminal = false, IReadOnlyList<string>? launchOverrides = null)
+        bool quickTerminal = false, IReadOnlyList<string>? launchOverrides = null,
+        string? initialDirectory = null, string? initialCommand = null)
     {
         _config = config;
         _launchOverrides = launchOverrides;
         _quickTerminal = quickTerminal;
         _initialTab = initialTab;
         _restore = restore;
+        _initialDirectory = initialDirectory;
+        _initialCommand = initialCommand;
         _placement = PlacementFrom(config.TabPosition);
         _sidebarWidth = ClampSidebarWidth(SidebarWidthFromConfig());
         _sidebarCollapsed = restore?.SidebarCollapsed == true;
@@ -508,7 +518,7 @@ public sealed partial class Workspace
         }
         else
         {
-            NewTab();
+            OpenTabCore(_initialDirectory, _initialCommand, null);
         }
         Activate(_restore is { } state && _tabs.Count > 0
             ? Math.Clamp(state.ActiveTab, 0, _tabs.Count - 1)
@@ -2687,9 +2697,10 @@ public sealed partial class Workspace
 
     /// <summary>
     /// Opens a tab on behalf of the CLI's "+new-tab": the caller may pin the directory, the
-    /// command and the title; everything else follows this window's config. The tab becomes
-    /// active right away, like the new-tab button: a background tab's surface stays out of
-    /// the tree, so its shell would not start until the user clicked the chip.
+    /// command and the title, which win over the new-tab profile; everything else follows the
+    /// window's config. The tab becomes active right away, like the new-tab button: a
+    /// background tab's surface stays out of the tree, so its shell would not start until the
+    /// user clicked the chip.
     /// </summary>
     internal void OpenTab(string? workingDirectory, string? command, string? title)
     {
@@ -2708,8 +2719,11 @@ public sealed partial class Workspace
             config.CopyFrom(_config);
         }
 
-        if (!string.IsNullOrWhiteSpace(workingDirectory)) config.WorkingDirectory = workingDirectory!;
-        if (!string.IsNullOrWhiteSpace(command)) config.Command = command!;
+        // The profile is the base for every new tab; the caller's own arguments (the CLI's
+        // "+new-tab", a launch command) are more specific and win over it.
+        TerminalProfile? profile = DefaultNewTabProfile();
+        NewTabLaunch.Apply(config, profile, profile is null ? null : ProfileDirectory(profile),
+            workingDirectory, command);
 
         var pane = new TerminalPane(config);
         WirePane(pane);
@@ -2717,32 +2731,11 @@ public sealed partial class Workspace
         bool named = !string.IsNullOrWhiteSpace(title);
         if (named) pane.SetTitleOverride(title);
 
-        return AddTab(named ? title! : ShellDisplayName(config.Command), named ? title : null, pane,
-            new SplitNode { Pane = pane });
+        return AddTab(NewTabLaunch.Title(title, profile, command, ShellDisplayName(config.Command)),
+            named ? title : null, pane, new SplitNode { Pane = pane });
     }
 
-    private Tab NewTab()
-    {
-        TerminalProfile? profile = DefaultNewTabProfile();
-        Config config = NewTabConfig(ActivePane());
-        if (profile is not null)
-        {
-            // The profile's command and starting directory replace the config's; everything
-            // else (font, padding, ...) still comes from the window's config.
-            if (ReferenceEquals(config, _config))
-            {
-                config = new Config();
-                config.CopyFrom(_config);
-            }
-            if (!string.IsNullOrWhiteSpace(profile.Command)) config.Command = profile.Command;
-            if (ProfileDirectory(profile) is { } directory) config.WorkingDirectory = directory;
-        }
-
-        var pane = new TerminalPane(config);
-        WirePane(pane);
-        return AddTab(profile is not null ? profile.Name : ShellDisplayName(config.Command), null, pane,
-            new SplitNode { Pane = pane });
-    }
+    private Tab NewTab() => OpenTabCore(null, null, null);
 
     /// <summary>
     /// The profile "new-tab-profile" names by id, or Windows PowerShell when the key is
