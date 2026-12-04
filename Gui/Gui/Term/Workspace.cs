@@ -1976,7 +1976,7 @@ public sealed partial class Workspace
         ChromeButton add = ToolButton('\uE710', Theme.ChromeIconFaint, Theme.ChipHover);
         RailTip(add, Strings.NewTab, "new_tab", "Ctrl+Shift+T");
         add.SetAccessibleName(Strings.NewTab);
-        add.Click += (_, _) => Activate(IndexOf(NewTab()));
+        add.Click += (_, _) => RequestNewTab();
         add.RightTapped += (_, args) =>
         {
             args.Handled = true;
@@ -2718,9 +2718,47 @@ public sealed partial class Workspace
 
     private Tab NewTab()
     {
-        var pane = new TerminalPane(NewTabConfig(ActivePane()));
+        TerminalProfile? profile = DefaultNewTabProfile();
+        Config config = NewTabConfig(ActivePane());
+        if (profile is not null)
+        {
+            // The profile's command and starting directory replace the config's; everything
+            // else (font, padding, ...) still comes from the window's config.
+            if (ReferenceEquals(config, _config))
+            {
+                config = new Config();
+                config.CopyFrom(_config);
+            }
+            if (!string.IsNullOrWhiteSpace(profile.Command)) config.Command = profile.Command;
+            if (ProfileDirectory(profile) is { } directory) config.WorkingDirectory = directory;
+        }
+
+        var pane = new TerminalPane(config);
         WirePane(pane);
-        return AddTab(ShellDisplayName(_config.Command), null, pane, new SplitNode { Pane = pane });
+        return AddTab(profile is not null ? profile.Name : ShellDisplayName(config.Command), null, pane,
+            new SplitNode { Pane = pane });
+    }
+
+    /// <summary>
+    /// The profile "new-tab-profile" names by id, or Windows PowerShell when the key is
+    /// absent or names a profile that no longer exists. Null when neither exists, which
+    /// leaves the tab on the window's own "command".
+    /// </summary>
+    private TerminalProfile? DefaultNewTabProfile()
+    {
+        string id = _config.NewTabProfile.Length > 0
+            ? _config.NewTabProfile
+            : TerminalProfiles.WindowsPowerShellId;
+
+        TerminalProfile? windowsPowerShell = null;
+        foreach (TerminalProfile profile in _config.Profiles)
+        {
+            if (string.Equals(profile.Id, id, StringComparison.OrdinalIgnoreCase)) return profile;
+            if (string.Equals(profile.Id, TerminalProfiles.WindowsPowerShellId,
+                    StringComparison.OrdinalIgnoreCase))
+                windowsPowerShell = profile;
+        }
+        return windowsPowerShell;
     }
 
     /// <summary>
@@ -3481,7 +3519,17 @@ public sealed partial class Workspace
     /// </summary>
     private void RequestNewTab()
     {
-        void Create() => Activate(IndexOf(NewTab()));
+        void Create()
+        {
+            // An elevated shell cannot share this window's console, so the profile's admin
+            // flag opens an elevated window the same way the new-tab menu does.
+            if (DefaultNewTabProfile() is { Administrator: true } elevated)
+            {
+                OpenProfile(elevated);
+                return;
+            }
+            Activate(IndexOf(NewTab()));
+        }
 
         if (_dispatcher is null)
         {

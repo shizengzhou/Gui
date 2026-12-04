@@ -156,7 +156,7 @@ public sealed unsafe class TerminalSession : IDisposable
 
     /// <summary>
     /// True between the command's output start (C) and its finish (D), or while the shell has
-    /// a live child process. Shell integration reports the marks; with the default "none" the
+    /// a live child process. Shell integration reports the marks; without them the
     /// process tree is the only sign that a program is still running.
     /// </summary>
     public bool CommandRunning => _marks.CommandRunning || (_pty?.HasChildProcesses ?? false);

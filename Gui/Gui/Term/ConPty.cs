@@ -134,7 +134,7 @@ internal sealed class ConPty : IDisposable
 
     /// <summary>
     /// True while a process other than the shell itself still runs under it. Shell integration
-    /// reports a running command over OSC 133; without it (the default "none") the process tree
+    /// reports a running command over OSC 133; without it the process tree
     /// is the only signal, which is what Windows Terminal and otty use for their close prompt.
     /// </summary>
     public bool HasChildProcesses

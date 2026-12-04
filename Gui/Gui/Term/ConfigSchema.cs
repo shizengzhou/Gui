@@ -245,6 +245,7 @@ public static class ConfigSchema
         new("crash-dumps", ConfigKind.Bool, ConfigPlatform.All, "ask Windows for a full crash dump"),
         new("notify-on-program-status", ConfigKind.Text, ConfigPlatform.All, "OSC 7501 status notifications"),
         new("profile", ConfigKind.List, ConfigPlatform.All, "profile ids for new tabs"),
+        new("new-tab-profile", ConfigKind.Text, ConfigPlatform.All, "profile id a new tab starts"),
     };
 
     private static readonly Dictionary<string, ConfigOption> Index = BuildIndex();

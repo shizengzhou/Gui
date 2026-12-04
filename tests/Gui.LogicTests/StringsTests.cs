@@ -25,7 +25,6 @@ public class StringsTests
     // below skips them.
     private static readonly string[] Untranslated =
     {
-        nameof(Strings.SettingsCommandAuto),
         nameof(Strings.SettingsProfileDirectoryPlaceholder),
     };
 

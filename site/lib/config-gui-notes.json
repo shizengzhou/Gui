@@ -67,8 +67,12 @@
   "zh": "一个主题名，或 light:X,dark:Y 分别指定明暗；Ghostty 主题随程序分发。只有 window-theme 选中的那一半会被绘制。",
   "en": "A theme name, or light:X,dark:Y for separate appearances; Ghostty themes ship with the app. Only the half window-theme selects is painted."
  },
+ "new-tab-profile": {
+  "zh": "新建标签页使用的配置文件 id，默认是内置 Windows PowerShell 的 id；管理员配置文件会打开提权的新窗口。",
+  "en": "The id of the profile new tabs start with, the built-in Windows PowerShell by default; an administrator profile opens an elevated window."
+ },
  "shell-integration": {
-  "zh": "默认是 none（Ghostty 为 detect），也就是不做自动注入；要注入请显式写成 detect 或具体的 shell 名。Windows 上只注入 PowerShell 和 bash；其它 shell 会给出提示，但不会被改动。",
-  "en": "The default is none (Ghostty's is detect), so nothing is injected unless you write detect or a specific shell name. On Windows only PowerShell and bash are injected; other shells get a notice and are left alone."
+  "zh": "默认是 detect（与 Ghostty 一致），Gui 会自动识别 PowerShell 和 bash 并注入；写 none 可关闭自动注入。Windows 上只注入 PowerShell 和 bash；其它 shell 会给出提示，但不会被改动。",
+  "en": "The default is detect (Ghostty's default), so Gui injects into a recognized PowerShell or bash; write none to turn the automatic injection off. On Windows only PowerShell and bash are injected; other shells get a notice and are left alone."
  }
 }

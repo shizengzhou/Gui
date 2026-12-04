@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Gui.Term;
 using Xunit;
 
@@ -25,19 +26,26 @@ public class TerminalProfilesTests
         var values = new Dictionary<string, List<string>>();
         List<TerminalProfile> profiles = TerminalProfiles.Load(values, TempDirectory());
 
-        Assert.Equal(5, profiles.Count);
+        Assert.Equal(7, profiles.Count);
         Assert.Equal("Command Prompt", profiles[0].Name);
         Assert.Equal("cmd.exe", profiles[0].Command);
         Assert.False(profiles[0].Administrator);
         Assert.Equal("Windows PowerShell", profiles[1].Name);
         Assert.Equal("powershell.exe", profiles[1].Command);
-        Assert.Equal("WSL", profiles[2].Name);
-        Assert.Equal("wsl.exe", profiles[2].Command);
+        Assert.Equal(TerminalProfiles.WindowsPowerShellId, profiles[1].Id);
+        Assert.Equal(7, profiles.Select(profile => profile.Id).Distinct().Count());
+        Assert.Equal("PowerShell", profiles[2].Name);
+        Assert.Equal("pwsh.exe", profiles[2].Command);
         Assert.False(profiles[2].Administrator);
-        Assert.True(profiles[3].Administrator);
-        Assert.Equal("cmd.exe", profiles[3].Command);
+        Assert.Equal("WSL", profiles[3].Name);
+        Assert.Equal("wsl.exe", profiles[3].Command);
+        Assert.False(profiles[3].Administrator);
         Assert.True(profiles[4].Administrator);
-        Assert.Equal("powershell.exe", profiles[4].Command);
+        Assert.Equal("cmd.exe", profiles[4].Command);
+        Assert.True(profiles[5].Administrator);
+        Assert.Equal("powershell.exe", profiles[5].Command);
+        Assert.True(profiles[6].Administrator);
+        Assert.Equal("pwsh.exe", profiles[6].Command);
     }
 
     [Fact]
@@ -104,7 +112,7 @@ public class TerminalProfilesTests
                 [TerminalProfiles.Key] = new() { "command=cmd.exe" },
             };
 
-            Assert.Equal(5, TerminalProfiles.Load(values, directory).Count);
+            Assert.Equal(7, TerminalProfiles.Load(values, directory).Count);
         }
         finally
         {

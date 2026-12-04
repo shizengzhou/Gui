@@ -387,6 +387,7 @@ public class ConfigTests : IDisposable
             HasUnfocusedSplitFill = true,
             UnfocusedSplitFill = new Rgb(1, 2, 3),
             TabPosition = "left",
+            NewTabProfile = "3598fa6a-6ebd-4f3e-9eb8-81fa31e03aac",
             SidebarWidthLeft = 320.0,
             SidebarWidthRight = 410.0,
             ThemeMode = "light",
@@ -411,6 +412,7 @@ public class ConfigTests : IDisposable
         Assert.Equal(source.HasUnfocusedSplitFill, target.HasUnfocusedSplitFill);
         Assert.Equal(source.UnfocusedSplitFill, target.UnfocusedSplitFill);
         Assert.Equal(source.TabPosition, target.TabPosition);
+        Assert.Equal(source.NewTabProfile, target.NewTabProfile);
         Assert.Equal(source.ThemeMode, target.ThemeMode);
         Assert.Equal(source.ThemeLightName, target.ThemeLightName);
         Assert.Equal(source.ThemeDarkName, target.ThemeDarkName);

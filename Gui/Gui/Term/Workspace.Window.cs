@@ -872,7 +872,7 @@ public sealed partial class Workspace
     // ---------------- command notifications and close confirmation ----------------
 
     /// <summary>
-    /// "notify-on-command-finish": the shell integration reports every finished command;
+    /// "notify-on-command-finish": the OSC 133 marks report every finished command;
     /// notify when it ran for at least "notify-on-command-finish-after" and the pane is
     /// unfocused (or the mode is always).
     /// </summary>
@@ -1716,7 +1716,7 @@ public sealed partial class Workspace
             switch (args.Key)
             {
                 case VirtualKey.T:
-                    Activate(IndexOf(NewTab()));
+                    RequestNewTab();
                     return true;
                 case VirtualKey.N:
                     OpenNewWindow();

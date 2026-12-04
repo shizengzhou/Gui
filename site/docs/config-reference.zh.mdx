@@ -33,6 +33,16 @@ true（默认）时窗格紧贴排列；false 时窗格浮动显示为圆角卡�
 
 向 Windows 错误报告注册以获取完整转储，崩溃后转储文件会留在 %TEMP%\gui-dumps 中。
 
+## `new-tab-profile`
+
+新建标签页时使用的配置文件，值是配置文件的 id（`profile` 行里的 UUID，也就是 `profiles` 目录下的文件名）。默认为内置的 `Windows PowerShell`。
+
+```
+new-tab-profile = 3598fa6a-6ebd-4f3e-9eb8-81fa31e03aac
+```
+
+设置页的「新标签页配置文件」会直接写入 id，一般不需要手填。配置文件里的启动命令和工作目录会用于新标签页；其余设置（字体、内边距等）仍取自窗口配置。id 不存在时回退到 `Windows PowerShell`。选中的是管理员配置文件时，新建标签页会打开一个提权的新窗口，因为 ConPTY 子进程无法在普通窗口里提权。
+
 ## `language`
 
 Gui 图形界面的语言：`en` 或 `zh-CN`。例如：
@@ -1687,7 +1697,7 @@ a = 1
   * `bash`、`elvish`、`fish`、`nushell`、`zsh` - 使用该特定的 shell
     注入方案。
 
-默认值为 `none`。
+默认值为 `detect`。
 
 > **Gui**
 >

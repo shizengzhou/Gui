@@ -1436,40 +1436,22 @@ public sealed partial class Workspace
     {
         var page = SettingsPageStack();
 
-        // Show what the config file holds, not the resolved value: an absent
-        // "working-directory" resolves to %USERPROFILE%, and inherited directories only live
-        // in memory, so both would fill a field the user never set.
+        // Show what the config file holds, not the resolved value: an absent "font-feature"
+        // would otherwise be filled with the parsed defaults the user never set.
         Config stored = Config.Load();
 
-        page.Children.Add(SettingsGroup(Strings.SettingsStartup, SettingsCard(
-            SettingsRow(Strings.SettingsCommand, null,
-                SettingsText(StoredValue(stored, "command"), Strings.SettingsCommandAuto, 180, value =>
-                {
-                    _config.Command = value;
-                    Config.SaveValue("command", value);
-                })),
-            SettingsRow(Strings.SettingsWorkingDirectory, null,
-                SettingsText(StoredValue(stored, "working-directory"), "%USERPROFILE%", 180, value =>
-                {
-                    _config.WorkingDirectory = value;
-                    Config.SaveValue("working-directory", value);
-                })),
-            SettingsRow(Strings.SettingsShellIntegration, null,
-                SettingsText(
-                    StoredValue(stored, "shell-integration") is { Length: > 0 } mode ? mode : "none",
-                    "none", 180, ApplyShellIntegrationValue)),
-            SettingsRow(Strings.SettingsShellFeatures, null,
-                SettingsText(StoredValue(stored, "shell-integration-features"), "cursor,title", 180,
-                    ApplyShellFeatureList)),
-            SettingsRow(Strings.SettingsNewTabPosition, null,
-                SettingsSelect(
-                    new[] { Strings.SettingsNewTabPositionCurrent, Strings.SettingsNewTabPositionEnd },
-                    _config.NewTabPosition == "end" ? 1 : 0, 110,
-                    index => ApplyNewTabPositionChoice(index == 1 ? "end" : "current"))),
-            SettingsRow(Strings.SettingsTabInheritWorkingDirectory, null,
-                SettingsSwitch(_config.TabInheritWorkingDirectory, ApplyTabInheritWorkingDirectoryChoice)),
-            SettingsRow(Strings.SettingsSplitInheritWorkingDirectory, null,
-                SettingsSwitch(_config.SplitInheritWorkingDirectory, ApplySplitInheritWorkingDirectoryChoice)))));
+        var startupRows = new List<FrameworkElement>(4);
+        if (NewTabProfileRow() is { } profileRow) startupRows.Add(profileRow);
+        startupRows.Add(SettingsRow(Strings.SettingsNewTabPosition, null,
+            SettingsSelect(
+                new[] { Strings.SettingsNewTabPositionCurrent, Strings.SettingsNewTabPositionEnd },
+                _config.NewTabPosition == "end" ? 1 : 0, 110,
+                index => ApplyNewTabPositionChoice(index == 1 ? "end" : "current"))));
+        startupRows.Add(SettingsRow(Strings.SettingsTabInheritWorkingDirectory, null,
+            SettingsSwitch(_config.TabInheritWorkingDirectory, ApplyTabInheritWorkingDirectoryChoice)));
+        startupRows.Add(SettingsRow(Strings.SettingsSplitInheritWorkingDirectory, null,
+            SettingsSwitch(_config.SplitInheritWorkingDirectory, ApplySplitInheritWorkingDirectoryChoice)));
+        page.Children.Add(SettingsGroup(Strings.SettingsStartup, SettingsCard(startupRows.ToArray())));
 
         IReadOnlyList<FontCache.FontFamilyChoice> families = MonospaceFontFamilies();
         ComboBox fontFamilies = SettingsFontSelect(
@@ -2918,23 +2900,6 @@ public sealed partial class Workspace
         RefreshPaneFonts();
     }
 
-    private void ApplyShellIntegrationValue(string value)
-    {
-        // Existing panes already started their shell, so this only reaches new tabs. An empty
-        // field means the default (none), and the value is matched like the config parser
-        // does: lower-case, with anything this build cannot honor behaving like "none".
-        string mode = value.Trim().ToLowerInvariant();
-        _config.ShellIntegration = mode.Length == 0 ? "none" : mode;
-        Config.SaveValue("shell-integration", value.Trim());
-    }
-
-    private void ApplyShellFeatureList(string value)
-    {
-        // Existing panes already started their shell, so this only reaches new tabs.
-        _config.ShellFeatures = Config.ParseShellFeatures(value);
-        Config.SaveValue("shell-integration-features", value);
-    }
-
     private void ApplyNewTabPositionChoice(string position)
     {
         _config.NewTabPosition = position;
@@ -2951,6 +2916,38 @@ public sealed partial class Workspace
     {
         _config.SplitInheritWorkingDirectory = inherit;
         Config.SaveValue("split-inherit-working-directory", inherit ? "true" : "false");
+    }
+
+    /// <summary>
+    /// "new-tab-profile": the profile new tabs start, offered from the configured profiles.
+    /// The value written is the profile's id, so renaming it keeps the choice. Null when the
+    /// profile list is empty, because the picker would have nothing to show.
+    /// </summary>
+    private FrameworkElement? NewTabProfileRow()
+    {
+        IReadOnlyList<TerminalProfile> profiles = _config.Profiles;
+        if (profiles.Count == 0) return null;
+
+        string[] names = profiles.Select(profile => profile.Name).ToArray();
+        string? selectedId = DefaultNewTabProfile()?.Id;
+        int index = 0;
+        for (int i = 0; i < profiles.Count; i++)
+        {
+            if (string.Equals(profiles[i].Id, selectedId, StringComparison.OrdinalIgnoreCase))
+            {
+                index = i;
+                break;
+            }
+        }
+
+        return SettingsRow(Strings.SettingsNewTabProfile, null,
+            SettingsSelect(names, index, 180, choice => ApplyNewTabProfileChoice(profiles[choice])));
+    }
+
+    private void ApplyNewTabProfileChoice(TerminalProfile profile)
+    {
+        _config.NewTabProfile = profile.Id;
+        Config.SaveValue("new-tab-profile", profile.Id);
     }
 
     private void ApplyCursorStyle(string style)

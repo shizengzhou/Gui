@@ -35,6 +35,21 @@ Record the raw VT byte stream in both directions as hex in the log.
 
 Register with Windows Error Reporting for full dumps, left in %TEMP%\gui-dumps on a crash.
 
+## `new-tab-profile`
+
+The profile new tabs start with, given as the profile's id (the UUID in a `profile` line,
+which is also the file name under `profiles`). Defaults to the built-in `Windows PowerShell`.
+
+```
+new-tab-profile = 3598fa6a-6ebd-4f3e-9eb8-81fa31e03aac
+```
+
+The Settings page's "New tab profile" picker writes the id for you. The profile's command
+and working directory are used for the new tab; everything else (font, padding, ...) still
+comes from the window's configuration. An unknown id falls back to `Windows PowerShell`.
+When the selected profile runs as administrator, the new tab opens an elevated window,
+because a ConPTY child cannot elevate inside a normal window.
+
 ## `language`
 
 Gui's graphical user interface language: `en` or `zh-CN`. For example:
@@ -1933,7 +1948,7 @@ Allowable values are:
 
   * `bash`, `elvish`, `fish`, `nushell`, `zsh` - Use this specific shell injection scheme.
 
-The default value is `none`.
+The default value is `detect`.
 
 > **Gui**
 >

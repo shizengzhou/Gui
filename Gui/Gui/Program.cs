@@ -26,7 +26,7 @@ public static class Program
     [STAThread]
     private static void Main(string[] args)
     {
-        // Before any shell integration: the notification registration and the taskbar both
+        // Before any shell starts: the notification registration and the taskbar both
         // read the process AUMID the first time they need it.
         SetCurrentProcessExplicitAppUserModelID(AppUserModelId);
 

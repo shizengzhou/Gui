@@ -36,13 +36,28 @@ internal static class TerminalProfiles
     /// <summary>The value that stands for "the user removed every profile".</summary>
     public const string NoneMarker = "none";
 
+    /// <summary>
+    /// The built-ins. Their ids are fixed so "new-tab-profile" can name one before the list
+    /// has ever been saved to the profiles folder.
+    /// </summary>
+    public const string WindowsPowerShellId = "627fff6d-cf1b-4145-a5c3-031b22dd34cf";
+
     public static IReadOnlyList<TerminalProfile> Defaults { get; } = new[]
     {
-        new TerminalProfile("Command Prompt", "cmd.exe", string.Empty, false),
-        new TerminalProfile("Windows PowerShell", "powershell.exe", string.Empty, false),
-        new TerminalProfile("WSL", "wsl.exe", string.Empty, false),
-        new TerminalProfile("Command Prompt (Administrator)", "cmd.exe", string.Empty, true),
-        new TerminalProfile("Windows PowerShell (Administrator)", "powershell.exe", string.Empty, true),
+        new TerminalProfile("Command Prompt", "cmd.exe", string.Empty, false)
+            { Id = "32c080c0-4e4a-445b-8505-18fc3a6231d1" },
+        new TerminalProfile("Windows PowerShell", "powershell.exe", string.Empty, false)
+            { Id = WindowsPowerShellId },
+        new TerminalProfile("PowerShell", "pwsh.exe", string.Empty, false)
+            { Id = "3598fa6a-6ebd-4f3e-9eb8-81fa31e03aac" },
+        new TerminalProfile("WSL", "wsl.exe", string.Empty, false)
+            { Id = "da300899-5b3e-4808-993c-7488ff79aab0" },
+        new TerminalProfile("Command Prompt (Administrator)", "cmd.exe", string.Empty, true)
+            { Id = "212f171c-5bd1-45a7-9ece-fb34f66a8707" },
+        new TerminalProfile("Windows PowerShell (Administrator)", "powershell.exe", string.Empty, true)
+            { Id = "e0f11131-6913-4417-8055-cf31817fe615" },
+        new TerminalProfile("PowerShell (Administrator)", "pwsh.exe", string.Empty, true)
+            { Id = "51eca836-03b5-48bc-8f4f-fdf7600a857d" },
     };
 
     /// <summary>The "profiles" folder beside a config file.</summary>
