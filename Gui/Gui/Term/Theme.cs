@@ -255,6 +255,17 @@ public static class Theme
     public static Color ChipHover() => ChipHoverFor(Light);
 
     /// <summary>
+    /// A settings card sits on the terminal background, so its fill is a small neutral tonal
+    /// step away from that background rather than a separate surface. The 5% white lift in
+    /// dark matches CardBackgroundFillColorDefault; a light page needs a slight sink instead,
+    /// or the card would be invisible on the design's white background.
+    /// </summary>
+    public static Color SettingsCardFill() => Tint(255, Tone(Light ? 0.02 : 0.05));
+
+    /// <summary>The hover fill of a settings card: the chip tint composited on the card surface.</summary>
+    public static Color CardHover() => Over(ChipHover(), SettingsCardFill());
+
+    /// <summary>
     /// Track of a switch that is off: a real fill, not a stroke, and heavy enough that the
     /// white knob keeps 3:1 against it in both palettes. The strong stroke this used to take
     /// left the knob at 1.4:1 on the light palette, which read as white on white.

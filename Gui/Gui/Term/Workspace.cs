@@ -392,6 +392,8 @@ public sealed partial class Workspace
     // the surface itself.
     private Border? _captionPlate;
     private Brush? _captionPlateBrush;
+    private Brush? _settingsCardFillBrush;
+    private Brush? _cardHoverBrush;
 
     private Tab? _dragTab;
     private bool _dragArmed;
@@ -1100,6 +1102,9 @@ public sealed partial class Workspace
     private Brush AccentSoftBrush() => ThemedBrush(Theme.AccentSoft);
     private Brush AccentStrokeBrush() => ThemedBrush(Theme.AccentStroke);
     private Brush ChipHoverBrush() => ThemedBrush(Theme.ChipHover);
+    private Brush SettingsCardFillBrush() =>
+        _settingsCardFillBrush ??= ThemedBrush(Theme.SettingsCardFill);
+    private Brush CardHoverBrush() => _cardHoverBrush ??= ThemedBrush(Theme.CardHover);
     private Brush ControlFillOffBrush() => ThemedBrush(Theme.ControlFillOff);
     private Brush ChromeTextStrongBrush() => ThemedBrush(Theme.ChromeTextStrong);
     private Brush ChromeTextBodyBrush() => ThemedBrush(Theme.ChromeTextBody);

@@ -1,4 +1,4 @@
-﻿﻿﻿using System;
+﻿﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -76,13 +76,15 @@ public sealed partial class Workspace
     private readonly List<(string Title, FrameworkElement View)> _settingsPagesList = new();
 
     // Every page's rows, with the page that owns them, so the search can find and reveal one.
-    private readonly List<(string Page, string Title, string? Description, Grid Row)> _settingsRows = new();
+    private readonly List<(string Page, string Title, string? Description, Border Row)> _settingsRows = new();
+    // Rows that live inside a shared card (the About page) rest on the card fill, not their own.
+    private static readonly object SettingsInnerRowTag = new();
     private string _settingsBuildingPage = string.Empty;
     private TextBox? _settingsSearchBox;
     private ScrollViewer? _settingsSearchView;
     private StackPanel? _settingsSearchResults;
     /// <summary>The first hit of the current query; Enter in the field opens it.</summary>
-    private (string Page, Grid Row)? _settingsFirstHit;
+    private (string Page, Border Row)? _settingsFirstHit;
 
     /// <summary>
     /// The settings page from the design: a card over the window body with a category rail
@@ -651,7 +653,7 @@ public sealed partial class Workspace
         foreach (SettingsNavEntry entry in _settingsNavEntries)
         {
             var rows = new List<FrameworkElement>();
-            foreach ((string page, string title, string? description, Grid row) in _settingsRows)
+            foreach ((string page, string title, string? description, Border row) in _settingsRows)
             {
                 if (page != entry.Page) continue;
                 if (!title.Contains(needle, StringComparison.OrdinalIgnoreCase) &&
@@ -677,23 +679,22 @@ public sealed partial class Workspace
 
     /// <summary>One hit: the row's own title and description, a click opens it.</summary>
     private FrameworkElement SettingsSearchResultRow(
-        string title, string? description, string page, Grid target)
+        string title, string? description, string page, Border target)
     {
-        Grid row = SettingsRowCore(title, description, null);
-        row.Background = ClearBrush();
-        row.PointerEntered += (_, _) => row.Background = ChipHoverBrush();
-        row.PointerExited += (_, _) => row.Background = ClearBrush();
-        row.Tapped += (_, args) =>
+        Border card = SettingsRowCard(SettingsRowCore(title, description, null));
+        card.PointerEntered += (_, _) => card.Background = CardHoverBrush();
+        card.PointerExited += (_, _) => card.Background = SettingsCardFillBrush();
+        card.Tapped += (_, args) =>
         {
             args.Handled = true;
             RevealSettingsRow(page, target);
         };
-        AutomationProperties.SetName(row, title);
-        return row;
+        AutomationProperties.SetName(card, title);
+        return card;
     }
 
     /// <summary>Leaves the search, opens the row's page and scrolls the row into view.</summary>
-    private void RevealSettingsRow(string page, Grid row)
+    private void RevealSettingsRow(string page, Border row)
     {
         ClearSettingsSearch();
         SelectSettingsPage(page);
@@ -703,7 +704,7 @@ public sealed partial class Workspace
             Diag.Guard("ws.settings.reveal", () => ScrollAndFlashSettingsRow(page, row)));
     }
 
-    private void ScrollAndFlashSettingsRow(string page, Grid row)
+    private void ScrollAndFlashSettingsRow(string page, Border row)
     {
         foreach ((string title, FrameworkElement view) in _settingsPagesList)
         {
@@ -725,8 +726,12 @@ public sealed partial class Workspace
             break;
         }
 
-        // Flash the row so the eye lands on it after the jump.
-        row.Background = ChipHoverBrush();
+        // Flash the row so the eye lands on it after the jump. A row inside a shared card
+        // owns no fill of its own, so it goes back to transparent.
+        row.Background = CardHoverBrush();
+        Brush resting = ReferenceEquals(row.Tag, SettingsInnerRowTag)
+            ? ClearBrush()
+            : SettingsCardFillBrush();
         if (_dispatcher is null) return;
         var timer = _dispatcher.CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(1400);
@@ -734,7 +739,7 @@ public sealed partial class Workspace
         timer.Tick += (_, _) =>
         {
             timer.Stop();
-            row.Background = ClearBrush();
+            row.Background = resting;
         };
         timer.Start();
     }
@@ -906,7 +911,7 @@ public sealed partial class Workspace
             actions.Children.Add(delete);
 
             rows.Add(SettingsRow(profile.Name, ProfileSummary(profile), actions,
-                profile.Administrator ? '\uE7EF' : null));
+                profile.Administrator ? '\uE7EF' : null, rightInset: 8));
         }
 
         // The add action sits under the card as an ordinary button: the rows stay inert and
@@ -1293,22 +1298,23 @@ public sealed partial class Workspace
             percent => ApplyBackgroundImageOpacityChoice(percent / 100.0));
 
         // The image options only mean anything with a picture chosen, so they ride along with
-        // the path row and come and go with it. The block carries its own top separator; the
-        // card's separator before it belongs to the path row and stays whether it is shown.
-        var imageOptions = new Border
+        // the path row and come and go with it.
+        var imageOptions = new StackPanel
         {
-            BorderThickness = new Thickness(0, 1, 0, 0),
-            BorderBrush = PanelStrokeBrush(),
+            Spacing = SettingsCardGap,
             Visibility = _config.BackgroundImage.Length > 0 ? Visibility.Visible : Visibility.Collapsed,
-            Child = SettingsRowStack(
-                SettingsRow(Strings.SettingsBackgroundImageOpacity, null, imageOpacityRow),
-                SettingsRow(Strings.SettingsBackgroundImagePosition, null, imagePosition),
-                SettingsRow(Strings.SettingsBackgroundImageFit, null, imageFit),
-                SettingsRow(Strings.SettingsBackgroundImageRepeat, null,
-                    SettingsSwitch(_config.BackgroundImageRepeat, ApplyBackgroundImageRepeatChoice))),
         };
+        imageOptions.Children.Add(
+            SettingsRow(Strings.SettingsBackgroundImageOpacity, null, imageOpacityRow));
+        imageOptions.Children.Add(
+            SettingsRow(Strings.SettingsBackgroundImagePosition, null, imagePosition));
+        imageOptions.Children.Add(
+            SettingsRow(Strings.SettingsBackgroundImageFit, null, imageFit));
+        imageOptions.Children.Add(
+            SettingsRow(Strings.SettingsBackgroundImageRepeat, null,
+                SettingsSwitch(_config.BackgroundImageRepeat, ApplyBackgroundImageRepeatChoice)));
 
-        var imageSection = new StackPanel();
+        var imageSection = new StackPanel { Spacing = SettingsCardGap };
         imageSection.Children.Add(SettingsRow(Strings.SettingsBackgroundImage, null,
             SettingsPathChoice(_config.BackgroundImage, PickBackgroundImageAsync, path =>
             {
@@ -2054,30 +2060,15 @@ public sealed partial class Workspace
             int visible = 0;
             foreach ((FrameworkElement view, List<(FrameworkElement Row, Func<string> Text)> rows) in groups)
             {
-                // Rows after the first sit inside a Border that draws the separator line.
-                // Hiding only the row would leave that line (and its height) behind, so the
-                // wrapper is hidden too and the first visible row drops its top line: the
-                // card then looks exactly like one rebuilt from the matches.
-                bool firstVisible = true;
+                // Each row is its own card, so hiding it takes its whole surface with it and
+                // the card stack closes the gap.
                 int shown = 0;
                 foreach ((FrameworkElement row, Func<string> text) in rows)
                 {
                     bool match = query.Length == 0 ||
                         text().Contains(query, StringComparison.OrdinalIgnoreCase);
                     row.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
-                    if (row.Parent is Border separator)
-                    {
-                        separator.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
-                        // Only the line between two visible rows is kept: the wrapper itself
-                        // has to stay visible, or it would take the row down with it.
-                        separator.BorderThickness = match && !firstVisible
-                            ? new Thickness(0, 1, 0, 0)
-                            : new Thickness(0);
-                    }
-                    if (!match) continue;
-
-                    firstVisible = false;
-                    shown++;
+                    if (match) shown++;
                 }
                 view.Visibility = shown > 0 ? Visibility.Visible : Visibility.Collapsed;
                 visible += shown;
@@ -2541,22 +2532,9 @@ public sealed partial class Workspace
     {
         var page = SettingsPageStack();
 
-        // Drawn with the page's own primitives rather than the toolkit's expander: that control
-        // fills its header from Fluent's card brush (a white sheet on this theme) and keeps its
-        // pointer-over colours after the pointer leaves, and neither is reachable through the
-        // page's resources.
-        var content = new Border
-        {
-            BorderThickness = new Thickness(0, 1, 0, 0),
-            BorderBrush = PanelStrokeBrush(),
-            Visibility = Visibility.Collapsed,
-        };
-
-        var body = SettingsRowStack(
-            SettingsRow(Strings.AboutRepository, null, RepositoryControl()),
-            SettingsRow(Strings.AboutLicense, null,
-                StyledLabel("MIT License", BodyStyle, TextFaintBrush())));
-        content.Child = body;
+        // The About card is one surface: the identity header sits above the repository and
+        // license rows, which are separated by hairlines instead of becoming cards of their own.
+        var body = new StackPanel { Visibility = Visibility.Collapsed };
 
         var icon = new Image
         {
@@ -2577,7 +2555,12 @@ public sealed partial class Workspace
         FontIcon chevron = Glyph('\uE76C', NoteSize, TextFaintBrush());
         chevron.VerticalAlignment = VerticalAlignment.Center;
 
-        var headerGrid = new Grid { Padding = new Thickness(13, 11, 13, 11), ColumnSpacing = 10 };
+        var headerGrid = new Grid
+        {
+            Padding = new Thickness(16, 0, 16, 0),
+            MinHeight = SettingsCardHeight,
+            ColumnSpacing = 10,
+        };
         AddAutoColumn(headerGrid);
         AddStarColumn(headerGrid);
         AddAutoColumn(headerGrid);
@@ -2592,37 +2575,65 @@ public sealed partial class Workspace
 
         var header = new Border
         {
-            CornerRadius = new CornerRadius(Theme.RadiusField),
             Background = ClearBrush(),
+            CornerRadius = new CornerRadius(Theme.RadiusField),
             Child = headerGrid,
         };
-        header.PointerEntered += (_, _) => header.Background = ChipHoverBrush();
+        header.PointerEntered += (_, _) => header.Background = CardHoverBrush();
         header.PointerExited += (_, _) => header.Background = ClearBrush();
         header.PointerReleased += (_, args) =>
         {
             if (!IsPrimaryRelease(args, header)) return;
-            bool open = content.Visibility != Visibility.Visible;
-            content.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-            // The header is the whole card while closed; with the body open it is only its
-            // top edge, so the fill and hover should be square where the separator follows.
+            bool open = body.Visibility != Visibility.Visible;
+            body.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            // The header is the whole card while closed; with the body open it is only the
+            // top edge, so its hover fill must be square where the separator follows.
             header.CornerRadius = open
                 ? new CornerRadius(Theme.RadiusField, Theme.RadiusField, 0, 0)
                 : new CornerRadius(Theme.RadiusField);
             chevron.Glyph = open ? "\uE70D" : "\uE76C";
         };
 
+        body.Children.Add(AboutRow(Strings.AboutRepository, RepositoryControl(), last: false));
+        body.Children.Add(AboutRow(Strings.AboutLicense,
+            StyledLabel("MIT License", BodyStyle, TextFaintBrush()), last: true));
+
         var stack = new StackPanel();
         stack.Children.Add(header);
-        stack.Children.Add(content);
+        stack.Children.Add(body);
 
         page.Children.Add(new Border
         {
             CornerRadius = new CornerRadius(Theme.RadiusField),
             BorderThickness = new Thickness(1),
             BorderBrush = PanelStrokeBrush(),
+            Background = SettingsCardFillBrush(),
             Child = stack,
         });
         return page;
+    }
+
+    /// <summary>One row inside the About card, separated from the row above by a hairline.</summary>
+    private FrameworkElement AboutRow(string title, FrameworkElement control, bool last)
+    {
+        Grid grid = SettingsRowCore(title, null, control);
+        grid.Padding = new Thickness(16, 0, 16, 0);
+        grid.MinHeight = SettingsCardHeight;
+        var host = new Border
+        {
+            Child = grid,
+            Tag = SettingsInnerRowTag,
+            CornerRadius = last
+                ? new CornerRadius(0, 0, Theme.RadiusField, Theme.RadiusField)
+                : new CornerRadius(0),
+        };
+        _settingsRows.Add((_settingsBuildingPage, title, null, host));
+        return new Border
+        {
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            BorderBrush = PanelStrokeBrush(),
+            Child = host,
+        };
     }
 
     /// <summary>The repository link and the copy button the toolkit card used to provide.</summary>
@@ -3056,129 +3067,6 @@ public sealed partial class Workspace
         };
     }
 
-    private FrameworkElement SettingsGroup(string? title, FrameworkElement card)
-    {
-        var group = new StackPanel { Spacing = 8 };
-        if (!string.IsNullOrEmpty(title))
-        {
-            group.Children.Add(new TextBlock
-            {
-                Text = title,
-                Style = TextStyle(GroupStyle),
-                Foreground = TextStrongBrush(),
-                Margin = new Thickness(2, 0, 2, 0),
-            });
-        }
-        group.Children.Add(card);
-        return group;
-    }
-
-    private Border SettingsCard(params FrameworkElement[] rows)
-    {
-        return new Border
-        {
-            CornerRadius = new CornerRadius(Theme.RadiusField),
-            BorderThickness = new Thickness(1),
-            BorderBrush = PanelStrokeBrush(),
-            Child = SettingsRowStack(rows),
-        };
-    }
-
-    /// <summary>
-    /// Stacks rows with the 1 DIP separator the cards use between neighbours, for surfaces
-    /// that already own their border (a card, the About page's expanded body).
-    /// </summary>
-    private StackPanel SettingsRowStack(params FrameworkElement[] rows)
-    {
-        var stack = new StackPanel();
-        for (int i = 0; i < rows.Length; i++)
-        {
-            if (i == 0)
-            {
-                stack.Children.Add(rows[i]);
-                continue;
-            }
-            stack.Children.Add(new Border
-            {
-                BorderThickness = new Thickness(0, 1, 0, 0),
-                BorderBrush = PanelStrokeBrush(),
-                Child = rows[i],
-            });
-        }
-        return stack;
-    }
-
-    private Grid SettingsRow(string title, string? description, FrameworkElement? control,
-        char? glyph = null)
-    {
-        Grid grid = SettingsRowCore(title, description, control, glyph);
-        // Recorded against the page being built, so the search can find and reveal this row.
-        _settingsRows.Add((_settingsBuildingPage, title, description, grid));
-        return grid;
-    }
-
-    private Grid SettingsRowCore(string title, string? description, FrameworkElement? control,
-        char? glyph = null)
-    {
-        var grid = new Grid
-        {
-            Padding = new Thickness(13, 11, 13, 11),
-            MinHeight = 46,
-            ColumnSpacing = 14,
-        };
-        AddStarColumn(grid);
-        AddAutoColumn(grid);
-
-        var label = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        var titleBlock = new TextBlock
-        {
-            Text = title,
-            Style = TextStyle(BodyStyle),
-            Foreground = TextStrongBrush(),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        if (glyph is { } badge)
-        {
-            // A small badge in front of the title, the way Windows Terminal marks an
-            // elevated profile instead of writing "administrator" into the row.
-            var head = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 6,
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            FontIcon icon = Glyph(badge, NoteSize, TextBodyBrush());
-            icon.VerticalAlignment = VerticalAlignment.Center;
-            head.Children.Add(icon);
-            head.Children.Add(titleBlock);
-            label.Children.Add(head);
-        }
-        else
-        {
-            label.Children.Add(titleBlock);
-        }
-        if (!string.IsNullOrEmpty(description))
-        {
-            label.Children.Add(new TextBlock
-            {
-                Text = description,
-                Style = TextStyle(CaptionStyle),
-                Foreground = TextFaintBrush(),
-            });
-        }
-        grid.Children.Add(label);
-
-        if (control is not null)
-        {
-            control.VerticalAlignment = VerticalAlignment.Center;
-            control.HorizontalAlignment = HorizontalAlignment.Right;
-            Grid.SetColumn(control, 1);
-            grid.Children.Add(control);
-        }
-
-        return grid;
-    }
-
     private static T? FirstDescendant<T>(DependencyObject root) where T : DependencyObject
     {
         int count = VisualTreeHelper.GetChildrenCount(root);
@@ -3397,7 +3285,7 @@ public sealed partial class Workspace
         // value (the same brush the switch takes when it is on) and the card's own surface and
         // stroke for the plate around the thumb and its rim.
         Brush sliderAccent = AccentBrush();
-        Brush sliderPlate = TermBgBrush();
+        Brush sliderPlate = SettingsCardFillBrush();
         Brush sliderRim = PanelStrokeBrush();
         slider.Foreground = sliderAccent;
         foreach (string key in new[]
