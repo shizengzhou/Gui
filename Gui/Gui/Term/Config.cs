@@ -29,13 +29,14 @@ public readonly record struct FontCodepointMap(int Start, int End, string Family
 public readonly record struct FontVariation(string Axis, float Value);
 
 /// <summary>
-/// "shell-integration-features": which pieces the injected script emits. Defaults mirror
-/// Ghostty: cursor and title on, the sudo/ssh/path helpers off (and irrelevant on Windows).
+/// "shell-integration-features": which pieces the injected script emits. The title is on by
+/// default; the bar cursor is off, so a shell that manages its own cursor keeps it. The
+/// sudo/ssh/path helpers are off (and irrelevant on Windows).
 /// </summary>
 public readonly record struct ShellIntegrationFeatures(
     bool Cursor, bool CursorSteady, bool Title, bool Sudo, bool SshEnv, bool SshTerminfo, bool Path)
 {
-    public static ShellIntegrationFeatures Default => new(true, false, true, false, false, false, true);
+    public static ShellIntegrationFeatures Default => new(false, false, true, false, false, false, true);
 }
 
 /// <summary>Where a search highlight color comes from.</summary>

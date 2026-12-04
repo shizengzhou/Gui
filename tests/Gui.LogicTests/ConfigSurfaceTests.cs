@@ -276,6 +276,8 @@ public class ConfigSurfaceTests : IDisposable
         Config defaults = Config.Load(Write(string.Empty));
         Assert.Equal("detect", defaults.ShellIntegration);
         Assert.Equal(ShellIntegrationFeatures.Default, defaults.ShellFeatures);
+        Assert.False(defaults.ShellFeatures.Cursor);
+        Assert.True(defaults.ShellFeatures.Title);
 
         Config config = Config.Load(Write(
             "shell-integration = powershell\n" +
