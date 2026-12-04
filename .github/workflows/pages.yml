@@ -2,14 +2,11 @@
 
 # Builds the Next.js docs site in site/ and publishes the static export to GitHub
 # Pages. Repository settings > Pages must have "GitHub Actions" as the source;
-# the first run can enable it through actions/configure-pages.
+# the first run can enable it through actions/configure-pages. Releases call this
+# workflow after the GitHub release is created, and it can also be run by hand.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'site/**'
-      - '.github/workflows/pages.yml'
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
