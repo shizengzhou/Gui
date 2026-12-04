@@ -332,6 +332,7 @@ public sealed partial class Workspace
             PlaceholderText = Strings.SettingsSearch,
             Height = 32,
             Margin = new Thickness(4, 0, 4, 8),
+            CornerRadius = new CornerRadius(Theme.RadiusField),
         };
         AutomationProperties.SetName(_settingsSearchBox, Strings.SettingsSearch);
         _settingsSearchBox.TextChanged += (_, _) => UpdateSettingsSearch(_settingsSearchBox.Text);
