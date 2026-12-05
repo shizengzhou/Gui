@@ -2121,17 +2121,20 @@ public sealed partial class Workspace
                 Text = "Gui",
                 FontSize = Theme.FontTitle,
                 FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                IsTextSelectionEnabled = true,
             });
             identity.Children.Add(new TextBlock
             {
                 Text = Strings.AboutVersion(AppVersion()),
                 FontSize = Theme.FontBody,
+                IsTextSelectionEnabled = true,
             });
             identity.Children.Add(new TextBlock
             {
                 Text = Strings.AboutCopyright(DateTime.Now.Year),
                 FontSize = Theme.FontCaption,
                 TextWrapping = TextWrapping.Wrap,
+                IsTextSelectionEnabled = true,
             });
 
             var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
@@ -2140,19 +2143,24 @@ public sealed partial class Workspace
 
             var body = new StackPanel { Spacing = 14, Width = 380 };
             body.Children.Add(header);
-            body.Children.Add(new HyperlinkButton
+
+            // A TextBlock with a Hyperlink inline rather than a HyperlinkButton: the whole
+            // dialog's text is selectable, and the URL stays clickable.
+            var repository = new TextBlock
             {
-                Content = RepositoryUrl,
-                NavigateUri = new Uri(RepositoryUrl),
                 FontSize = Theme.FontBody,
-                Padding = new Thickness(0),
-                MinWidth = 0,
-            });
+                IsTextSelectionEnabled = true,
+            };
+            var repositoryLink = new Hyperlink { NavigateUri = new Uri(RepositoryUrl) };
+            repositoryLink.Inlines.Add(new Run { Text = RepositoryUrl });
+            repository.Inlines.Add(repositoryLink);
+            body.Children.Add(repository);
             body.Children.Add(new TextBlock
             {
                 Text = Strings.AboutLicense + ": MIT License",
                 FontSize = Theme.FontBody,
                 TextWrapping = TextWrapping.Wrap,
+                IsTextSelectionEnabled = true,
             });
 
             var dialog = new ContentDialog
