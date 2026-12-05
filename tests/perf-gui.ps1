@@ -22,6 +22,13 @@
     or non-interactive desktop can hide the window's content) that pass is skipped and says
     so rather than failing the run.
 
+    The churn phases ask the app to collect garbage (a "gc" request on its control pipe)
+    before every reading they report. Without that, closed panes' XAML trees and wrappers
+    that were merely waiting for the next Gen2 GC counted as retained memory, so the figure
+    moved with GC timing instead of with a real leak. The split pass therefore measures two
+    equal open/close rounds, collecting before each reading: a leak adds its panes again,
+    while GC lag and the allocator's high-water mark do not.
+
     Run it on an idle machine, with no other Gui.exe open, and compare against a baseline
     recorded on the same machine:
 
@@ -55,8 +62,10 @@ $Tolerance = [ordered]@{ startup = 0.50; shell = 0.50; idleCpu = 1.00; privateMb
 
 # Churn limits are absolute rather than baseline-relative: they exist to catch a pane that
 # costs far more than a terminal should, and a close path that never gives memory back.
-# The retained figures include managed wrappers still waiting for a GC, so they are generous.
-$Limits = [ordered]@{ tabMb = 8.0; idleCpuTabs = 2.0; paneMb = 8.0; splitRetainedMb = 16.0 }
+# splitRetainedMb is the growth between two equal open/close rounds, each read after the
+# app collected garbage: a close path that keeps a pane alive adds that pane again on the
+# second round, while GC lag and the allocator's high-water mark do not.
+$Limits = [ordered]@{ tabMb = 8.0; idleCpuTabs = 2.0; paneMb = 8.0; splitRetainedMb = 6.0 }
 
 # Waits until the process has been quiet for a few consecutive samples, so start-up work
 # (GPU, glyph cache, theme brushes) is never mistaken for idle cost. Capped so a busy app
@@ -164,11 +173,15 @@ function Find-AutomationButtons([IntPtr]$handle, [string]$name) {
         [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
         [System.Windows.Automation.ControlType]::Button)
     $both = New-Object System.Windows.Automation.AndCondition($byName, $byType)
-    $visible = @()
+    # Every button counts, even one whose rectangle is clipped away: a pane narrowed by a
+    # chain of splits can report an empty (or infinite) rect for its header buttons, yet
+    # UIA can still invoke them. Filtering those out is what left extra panes open here,
+    # and an unclosed pane reads as retained memory after the churn.
+    $buttons = @()
     foreach ($item in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $both)) {
-        if (-not $item.Current.BoundingRectangle.IsEmpty) { $visible += $item }
+        $buttons += $item
     }
-    return ,$visible
+    return ,$buttons
 }
 
 function Invoke-AutomationButton($button) {
@@ -240,6 +253,31 @@ function Move-CursorIntoWindow([IntPtr]$handle) {
     Start-Sleep -Milliseconds 300
 }
 
+# The retained numbers are only meaningful after a collection: otherwise they include the
+# closed panes' XAML trees and wrappers that are merely waiting for the next Gen2 GC, and a
+# real leak is indistinguishable from GC lag. The app answers this on its control pipe.
+function Send-AppGc([Diagnostics.Process]$process) {
+    $pipeName = "gui-terminal-gui-$($env:USERNAME.ToLowerInvariant())-$($process.SessionId)"
+    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', $pipeName,
+        [System.IO.Pipes.PipeDirection]::InOut)
+    try {
+        $pipe.Connect(3000)
+        $payload = [Text.Encoding]::UTF8.GetBytes("{`"action`":`"gc`"}`n")
+        $pipe.Write($payload, 0, $payload.Length)
+        $pipe.Flush()
+        $reader = New-Object System.IO.StreamReader($pipe, [Text.Encoding]::UTF8)
+        $reply = $reader.ReadLine()
+        if ($null -eq $reply -or $reply -notmatch '"ok"\s*:\s*true') {
+            throw "the app did not answer the gc request ($reply)"
+        }
+    }
+    finally {
+        $pipe.Dispose()
+    }
+    # Finalizers and the composition layer release their references over the next turns.
+    Start-Sleep -Milliseconds 600
+}
+
 function Measure-ChurnPhase([ValidateSet('tabs', 'splits')][string]$mode) {
     $cli = Join-Path (Split-Path -Parent $Exe) 'bin/gui.exe'
     if ($mode -eq 'tabs' -and -not (Test-Path $cli)) { throw "CLI not found at $cli" }
@@ -255,7 +293,10 @@ function Measure-ChurnPhase([ValidateSet('tabs', 'splits')][string]$mode) {
         }
 
         # Shell start-up is CPU work in the app; let it finish before the first reading.
+        # The collection drops the start-up wrappers that are already garbage, so the same
+        # baseline is reached on every run instead of depending on when a GC landed.
         Wait-Quiet $process 0.02 3 20
+        Send-AppGc $process
         $process.Refresh()
         $baseline = $process.PrivateMemorySize64 / 1MB
 
@@ -294,6 +335,7 @@ function Measure-ChurnPhase([ValidateSet('tabs', 'splits')][string]$mode) {
             Wait-Quiet $process
         }
 
+        Send-AppGc $process
         $process.Refresh()
         $withExtras = $process.PrivateMemorySize64 / 1MB
 
@@ -324,13 +366,42 @@ function Measure-ChurnPhase([ValidateSet('tabs', 'splits')][string]$mode) {
         }
 
         Wait-Quiet $process
+        # Collect what the closed panes left behind. Without this the figure is dominated
+        # by graphs waiting for a Gen2 GC, which made it read ~14 MB for both a leaking and
+        # a healthy close path; after a collection a real leak still shows and lag does not.
+        Send-AppGc $process
         $process.Refresh()
-        $retained = $process.PrivateMemorySize64 / 1MB
+        $retained1 = $process.PrivateMemorySize64 / 1MB
+
+        # Second round: the same churn once more. What a leak costs is added again, while a
+        # GC's lag or the allocator's high-water mark does not grow past the first round.
+        # Measuring the growth between equal rounds is what makes the figure stable enough
+        # to gate a release.
+        for ($i = 0; $i -lt $ChurnSplits; $i++) {
+            Move-CursorIntoWindow $process.MainWindowHandle
+            $split = Find-AutomationButtons $process.MainWindowHandle 'Split Right'
+            if ($split.Count -eq 0) { break }
+            Invoke-AutomationButton $split[0]
+            Start-Sleep -Milliseconds 700
+        }
+        Wait-Quiet $process
+        while ((Find-AutomationButtons $process.MainWindowHandle 'Close Pane').Count -gt 1) {
+            Move-CursorIntoWindow $process.MainWindowHandle
+            $panes = Find-AutomationButtons $process.MainWindowHandle 'Close Pane'
+            if ($panes.Count -le 1) { break }
+            Invoke-AutomationButton $panes[$panes.Count - 1]
+            Start-Sleep -Milliseconds 500
+        }
+
+        Wait-Quiet $process
+        Send-AppGc $process
+        $process.Refresh()
+        $retained2 = $process.PrivateMemorySize64 / 1MB
 
         return [ordered]@{
             added    = ($withExtras - $baseline) / $created
             idleCpu  = $null
-            retained = $retained - $baseline
+            retained = $retained2 - $retained1
         }
     }
     finally {

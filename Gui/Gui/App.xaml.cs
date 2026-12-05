@@ -331,6 +331,17 @@ public partial class App : Application
     /// </summary>
     private string? HandleIpcRequest(Term.IpcProtocol.Request request)
     {
+        if (string.Equals(request.Action, "gc", StringComparison.Ordinal))
+        {
+            // tests/perf-gui.ps1 asks for this before it reads the churn's retained bytes:
+            // without a collection that number only shows the XAML trees and wrappers that
+            // are still waiting for the next Gen2 GC, so a leak and GC lag look alike.
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            return null;
+        }
+
         if (string.Equals(request.Action, "render-sample", StringComparison.Ordinal))
         {
             if (string.IsNullOrEmpty(request.Family) || string.IsNullOrEmpty(request.Output))
