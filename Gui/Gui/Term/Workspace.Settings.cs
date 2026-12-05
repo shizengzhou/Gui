@@ -500,7 +500,16 @@ public sealed partial class Workspace
 
     private Grid BuildSettingsMain()
     {
-        var main = new Grid();
+        // The content column sits on the window background (the same surface the chrome and
+        // the content island use), so it reads as part of the window while the rail and the
+        // rows keep the terminal surface. Its right corners follow the card's rounding.
+        var main = new Grid
+        {
+            Background = CardFillBrush(),
+            CornerRadius = CompactDensity
+                ? new CornerRadius(0)
+                : new CornerRadius(0, Theme.RadiusSurface, Theme.RadiusSurface, 0),
+        };
         AddAutoRow(main);
         AddStarRow(main);
 
