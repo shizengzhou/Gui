@@ -743,6 +743,9 @@ public sealed partial class Workspace
             _config.ShowTabBar = false;
             _config.Compact = true;
         }
+        // The file was read into the same instance, so a settings page that kept its
+        // controls has to be told that what it was built from has changed.
+        Config.BumpRevision();
         RefreshKeybinds();
 
         // Split panes keep their own copy of the config (their session command and working
@@ -1142,11 +1145,14 @@ public sealed partial class Workspace
         // underline); refresh them in the same pass.
         RefreshSettingsBrushes();
 
-        // A rebuilt page leaves its old buttons behind; drop them as they go.
+        // A rebuilt page or chrome leaves its old buttons behind; a button whose tree is no
+        // longer connected to a XAML root (or that lost its parent) belongs to a dropped
+        // subtree, so the reference is dropped as it goes instead of keeping that subtree
+        // alive through the button's parent chain.
         for (int i = _chromeButtons.Count - 1; i >= 0; i--)
         {
             ChromeButton button = _chromeButtons[i];
-            if (button.Parent is null && button.XamlRoot is null)
+            if (button.XamlRoot is null || button.Parent is null)
             {
                 _chromeButtons.RemoveAt(i);
                 continue;
@@ -1162,7 +1168,7 @@ public sealed partial class Workspace
 
     private Brush WindowMicaBrush() => ThemedBrush(Theme.WindowMica);
     private Brush ScrimBrush() => ThemedBrush(Theme.Scrim);
-    private Brush PanelStrokeBrush() => ThemedBrush(Theme.Stroke);
+    private Brush PanelStrokeBrush() => ThemedBrush(Theme.PanelStroke);
     private Brush StrokeStrongBrush() => ThemedBrush(Theme.StrokeStrong);
     private Brush CardFillBrush() => ThemedBrush(Theme.ContentBg);
 
@@ -1177,6 +1183,10 @@ public sealed partial class Workspace
     private Brush ChipHoverBrush() => ThemedBrush(Theme.ChipHover);
     private Brush SettingsCardFillBrush() =>
         _settingsCardFillBrush ??= ThemedBrush(Theme.SettingsCardFill);
+    private Brush SettingsFieldFillBrush() => ThemedBrush(Theme.SettingsFieldFill);
+    private Brush SettingsFieldHoverBrush() => ThemedBrush(Theme.SettingsFieldHover);
+    private Brush SettingsRailFieldFillBrush() => ThemedBrush(Theme.SettingsRailFieldFill);
+    private Brush SettingsRailFieldHoverBrush() => ThemedBrush(Theme.SettingsRailFieldHover);
     private Brush CardHoverBrush() => _cardHoverBrush ??= ThemedBrush(Theme.CardHover);
     private Brush ControlFillOffBrush() => ThemedBrush(Theme.ControlFillOff);
     private Brush ChromeTextStrongBrush() => ThemedBrush(Theme.ChromeTextStrong);
@@ -1333,7 +1343,7 @@ public sealed partial class Workspace
             _captionPlate.Background = onBarePane ? CaptionPlateBrush() : null;
             // The plate takes over the rounded corner; compact mode squares it like the pane.
             _captionPlate.CornerRadius = onBarePane && !CompactDensity
-                ? new CornerRadius(0, 12, 0, 0)
+                ? new CornerRadius(0, Theme.RadiusSurface, 0, 0)
                 : new CornerRadius(0);
         }
 
@@ -1350,7 +1360,7 @@ public sealed partial class Workspace
 
         if (_closeCaption is null) return;
         _closeCaption.CornerRadius = onPaneCorner && !onBarePane
-            ? new CornerRadius(0, 12, 0, 0)
+            ? new CornerRadius(0, Theme.RadiusSurface, 0, 0)
             : new CornerRadius(0);
     }
 
@@ -1372,7 +1382,7 @@ public sealed partial class Workspace
     private ChromeButton ToolButton(char code, Func<Color> icon, Func<Color> hoverFill)
     {
         var button = new ChromeButton(Glyph(code, 13, ThemedBrush(icon)), ToolButtonWidth, ToolButtonHeight,
-            new CornerRadius(Theme.RadiusField))
+            new CornerRadius(Theme.RadiusControl))
         {
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -1389,7 +1399,7 @@ public sealed partial class Workspace
 
     private ChromeButton ToolButton(Path icon, Func<Color> iconColor, Func<Color> hoverFill)
     {
-        var button = new ChromeButton(icon, ToolButtonWidth, ToolButtonHeight, new CornerRadius(Theme.RadiusField))
+        var button = new ChromeButton(icon, ToolButtonWidth, ToolButtonHeight, new CornerRadius(Theme.RadiusControl))
         {
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -2411,8 +2421,8 @@ public sealed partial class Workspace
         // mode squares the bottom edge of a top-strip chip, where it meets the edge-to-edge
         // surface; a rail row keeps its four corners, it sits beside the surface, not above it.
         tab.Chip.CornerRadius = CompactDensity && top
-            ? new CornerRadius(8, 8, 0, 0)
-            : new CornerRadius(Theme.RadiusField);
+            ? new CornerRadius(Theme.RadiusCard, Theme.RadiusCard, 0, 0)
+            : new CornerRadius(Theme.RadiusCard);
         // Symmetric insets: the shell icon (16 DIP) and the close button (16 DIP) sit the
         // same distance from their edge, so the chip reads as one balanced row.
         tab.Chip.Padding = top ? new Thickness(11, 0, 11, 0) : new Thickness(8, 0, 8, 0);
@@ -2836,7 +2846,7 @@ public sealed partial class Workspace
 
         OpenTab(ProfileDirectory(profile),
             string.IsNullOrWhiteSpace(profile.Command) ? null : profile.Command,
-            profile.Name);
+            null);
     }
 
     private void LaunchElevatedWindow(TerminalProfile profile)

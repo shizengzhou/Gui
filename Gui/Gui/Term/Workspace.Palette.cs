@@ -342,7 +342,7 @@ public sealed partial class Workspace
         return new Border
         {
             Height = RowHeight,
-            CornerRadius = new CornerRadius(Theme.RadiusField),
+            CornerRadius = new CornerRadius(Theme.RadiusControl),
             Padding = new Thickness(10, 0, 10, 0),
             BorderThickness = new Thickness(0),
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
@@ -1084,7 +1084,7 @@ public sealed partial class Workspace
         bool selected = index == _paletteThemeSelected;
         bool hovered = index == _paletteThemeHovered;
         row.Height = RowHeight;
-        row.CornerRadius = new CornerRadius(Theme.RadiusField);
+        row.CornerRadius = new CornerRadius(Theme.RadiusControl);
         // Same fill rules as StylePaletteRow so the two levels read as one list.
         row.Background = selected
             ? (hovered ? AccentStrokeBrush() : AccentSoftBrush())
@@ -2279,7 +2279,7 @@ public sealed partial class Workspace
 
         _updatePill = new Border
         {
-            CornerRadius = new CornerRadius(12),
+            CornerRadius = new CornerRadius(Theme.RadiusSurface),
             Padding = new Thickness(10, 4, 10, 4),
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Bottom,

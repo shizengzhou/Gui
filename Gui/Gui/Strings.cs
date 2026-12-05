@@ -146,7 +146,7 @@ public static class Strings
     public static string SettingsWindow => Pick("Window", "窗口");
     public static string SettingsWindowSaveState => Pick("Save window state", "保存窗口状态");
     public static string SettingsConfirmClose => Pick("Confirm before closing", "关闭前确认");
-    public static string SettingsConfirmCloseRunning => Pick("Running only", "运行中");
+    public static string SettingsConfirmCloseRunning => Pick("Running", "运行中");
     public static string SettingsConfirmCloseAlways => Pick("Always", "总是");
     public static string SettingsConfirmCloseNever => Pick("Never", "从不");
     public static string SettingsUpdates => Pick("Updates", "更新");

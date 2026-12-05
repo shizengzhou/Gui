@@ -99,16 +99,32 @@ public sealed partial class Workspace
     private readonly List<SettingsNavEntry> _settingsNavEntries = new();
     private readonly List<(string Title, FrameworkElement View)> _settingsPagesList = new();
 
+    /// <summary>
+    /// One builder per page. Pages are built the first time they are selected, so opening
+    /// Settings only pays for the page on screen; the search reads its own index instead.
+    /// </summary>
+    private readonly Dictionary<string, Func<FrameworkElement>> _settingsPageBuilders = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The page's buttons, also present in the window's chrome list; kept here so a rebuild can
+    /// take them back out. A leftover button keeps its whole page alive through the parent
+    /// chain, and pages are rebuilt on every open.
+    /// </summary>
+    private readonly List<ChromeButton> _settingsChromeButtons = new();
+
     // Every page's rows, with the page that owns them, so the search can find and reveal one.
     private readonly List<(string Page, string Title, string? Description, Border Row)> _settingsRows = new();
     // Rows that live inside a shared card (the About page) rest on the card fill, not their own.
     private static readonly object SettingsInnerRowTag = new();
     private string _settingsBuildingPage = string.Empty;
+
+    /// <summary>Config revision the current layer was built from (see Config.Revision).</summary>
+    private int _settingsRevision;
     private TextBox? _settingsSearchBox;
     private ScrollViewer? _settingsSearchView;
     private StackPanel? _settingsSearchResults;
     /// <summary>The first hit of the current query; Enter in the field opens it.</summary>
-    private (string Page, Border Row)? _settingsFirstHit;
+    private (string Page, string Title, int Occurrence)? _settingsFirstHit;
 
     /// <summary>
     /// The settings page from the design: a card over the window body with a category rail
@@ -122,10 +138,19 @@ public sealed partial class Workspace
         CancelKeybindCapture(restore: false);
 
         Grid? previous = _settingsLayer;
-        if (previous is not null && previous.Parent is Panel owner) owner.Children.Remove(previous);
+        if (previous is not null)
+        {
+            // The page's buttons live in the window's chrome list. A layer that is replaced
+            // has to take them with it: each button keeps a reference to its page through the
+            // parent chain, so a leftover one would keep the whole old page alive for good.
+            if (previous.Parent is Panel owner) owner.Children.Remove(previous);
+        }
+        foreach (ChromeButton button in _settingsChromeButtons) _chromeButtons.Remove(button);
+        _settingsChromeButtons.Clear();
         _settingsLayer = null;
         _settingsNavEntries.Clear();
         _settingsPagesList.Clear();
+        _settingsPageBuilders.Clear();
         _settingsRows.Clear();
         _settingsSearchBox = null;
         _settingsSearchView = null;
@@ -187,14 +212,15 @@ public sealed partial class Workspace
             RelativeTransform = new ScaleTransform { ScaleY = -1, CenterY = 0.5 },
         };
         focusedRing.GradientStops.Add(new GradientStop { Offset = 1.0, Color = Theme.Accent() });
-        focusedRing.GradientStops.Add(new GradientStop { Offset = 1.0, Color = Theme.Stroke() });
+        focusedRing.GradientStops.Add(new GradientStop { Offset = 1.0, Color = Theme.PanelStroke() });
         _settingsLayer.Resources["TextControlBorderBrushFocused"] = focusedRing;
         _fieldFocusRing = focusedRing;
 
-        // The fill behind a field: flat on the card until the pointer is on it, then the same
-        // subtle tint a row takes, so hovering no longer brings Fluent's white back.
-        Brush fieldFill = ClearBrush();
-        Brush fieldFillHover = ChipHoverBrush();
+        // The fill behind a field: one ramp step above its card, and one more under the
+        // pointer, so a text box or a drop-down is a layer of the card rather than a second
+        // surface cut out of it.
+        Brush fieldFill = SettingsFieldFillBrush();
+        Brush fieldFillHover = SettingsFieldHoverBrush();
         foreach (string key in new[]
                  {
                      "TextControlBackground", "TextControlBackgroundFocused",
@@ -292,6 +318,10 @@ public sealed partial class Workspace
             // pass has run so typing stays on the settings page.
             FocusSettingsOwner();
         }
+
+        // What this layer was built from: a later open compares it with Config.Revision and
+        // reuses the live controls when nothing changed.
+        _settingsRevision = Config.Revision;
     }
 
     /// <summary>
@@ -328,7 +358,7 @@ public sealed partial class Workspace
         // The page closes on release, not on press: collapsing it under the pointer would
         // leave the release to hit-test whatever the page covered. A button already works
         // that way, so Click carries the whole rule.
-        var back = new ChromeButton(backRow, double.NaN, 32, new CornerRadius(Theme.RadiusField))
+        var back = new ChromeButton(backRow, double.NaN, 32, new CornerRadius(Theme.RadiusControl))
         {
             Padding = new Thickness(10, 0, 10, 0),
             Margin = new Thickness(0, 0, 0, 6),
@@ -340,7 +370,7 @@ public sealed partial class Workspace
         back.SetColors(Theme.PaneIconFaint, hoverFill: Theme.ChipHover);
         back.SetAccessibleName(Strings.SettingsBack);
         back.Click += (_, _) => HideSettings();
-        _chromeButtons.Add(back);
+        AddSettingsChromeButton(back);
         panel.Children.Add(back);
 
         panel.Children.Add(new TextBlock
@@ -357,19 +387,41 @@ public sealed partial class Workspace
         {
             PlaceholderText = Strings.SettingsSearch,
             Height = 32,
-            Margin = new Thickness(4, 0, 4, 8),
-            CornerRadius = new CornerRadius(Theme.RadiusField),
+            // Leave room for the search glyph inside the field.
+            Padding = new Thickness(32, 5, 6, 6),
         };
         AutomationProperties.SetName(_settingsSearchBox, Strings.SettingsSearch);
+
+        // The search field sits on the rail rather than on a card, so it takes the rail's own
+        // ramp step. The page-wide field fill is derived from the content column, which would
+        // put a grey slab on the near-black dark rail.
+        foreach (string key in new[]
+                 {
+                     "TextControlBackground", "TextControlBackgroundFocused",
+                     "TextControlBackgroundDisabled",
+                 })
+        {
+            _settingsSearchBox.Resources[key] = SettingsRailFieldFillBrush();
+        }
+        _settingsSearchBox.Resources["TextControlBackgroundPointerOver"] = SettingsRailFieldHoverBrush();
+
         _settingsSearchBox.TextChanged += (_, _) => UpdateSettingsSearch(_settingsSearchBox.Text);
         _settingsSearchBox.KeyDown += (_, args) =>
         {
             // Enter opens the first hit, so the field works without reaching for the pointer.
             if (args.Key != VirtualKey.Enter || _settingsFirstHit is not { } hit) return;
             args.Handled = true;
-            RevealSettingsRow(hit.Page, hit.Row);
+            RevealSettingsRow(hit.Page, hit.Title, hit.Occurrence);
         };
-        panel.Children.Add(_settingsSearchBox);
+
+        FontIcon searchIcon = Glyph('\uE721', 16, SurfaceIconFaintBrush());
+        searchIcon.HorizontalAlignment = HorizontalAlignment.Left;
+        searchIcon.Margin = new Thickness(10, 0, 0, 0);
+        searchIcon.IsHitTestVisible = false;
+        var searchHost = new Grid { Margin = new Thickness(4, 0, 4, 8) };
+        searchHost.Children.Add(_settingsSearchBox);
+        searchHost.Children.Add(searchIcon);
+        panel.Children.Add(searchHost);
 
         panel.Children.Add(SettingsNavItem("general", '\uE713', Strings.SettingsNavGeneral));
         panel.Children.Add(SettingsNavItem("appearance", '\uE790', Strings.SettingsNavAppearance));
@@ -388,7 +440,7 @@ public sealed partial class Workspace
         footRow.Children.Add(Glyph('\uE8E5', 16, SurfaceIconFaintBrush()));
         footRow.Children.Add(StyledLabel(Strings.SettingsOpenConfig, BodyStyle, TextBodyBrush()));
 
-        var foot = new ChromeButton(footRow, double.NaN, 32, new CornerRadius(Theme.RadiusField))
+        var foot = new ChromeButton(footRow, double.NaN, 32, new CornerRadius(Theme.RadiusControl))
         {
             Padding = new Thickness(10, 0, 10, 0),
             Margin = new Thickness(0, 0, 0, 2),
@@ -398,7 +450,7 @@ public sealed partial class Workspace
         foot.SetColors(Theme.PaneIconFaint, hoverFill: Theme.ChipHover);
         foot.SetAccessibleName(Strings.SettingsOpenConfig);
         foot.Click += (_, _) => OpenConfig();
-        _chromeButtons.Add(foot);
+        AddSettingsChromeButton(foot);
 
         // The foot sits at the bottom of the rail regardless of how many categories exist.
         var layout = new Grid();
@@ -423,7 +475,7 @@ public sealed partial class Workspace
     {
         if (_fieldFocusRing is not { GradientStops.Count: 2 } ring) return;
         ring.GradientStops[0].Color = Theme.Accent();
-        ring.GradientStops[1].Color = Theme.Stroke();
+        ring.GradientStops[1].Color = Theme.PanelStroke();
     }
 
     private ChromeButton SettingsNavItem(string page, char glyph, string label)
@@ -453,7 +505,7 @@ public sealed partial class Workspace
         row.Children.Add(icon);
         row.Children.Add(text);
 
-        var button = new ChromeButton(row, double.NaN, 32, new CornerRadius(Theme.RadiusField))
+        var button = new ChromeButton(row, double.NaN, 32, new CornerRadius(Theme.RadiusControl))
         {
             Padding = new Thickness(7, 0, 10, 0),
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -470,7 +522,7 @@ public sealed partial class Workspace
             ClearSettingsSearch();
             SelectSettingsPage(page);
         };
-        _chromeButtons.Add(button);
+        AddSettingsChromeButton(button);
 
         _settingsNavEntries.Add(new SettingsNavEntry
         {
@@ -486,7 +538,16 @@ public sealed partial class Workspace
 
     private Grid BuildSettingsMain()
     {
-        var main = new Grid();
+        // The content column sits on the window background (the same surface the chrome and
+        // the content island use), so it reads as part of the window while the rail and the
+        // rows keep the terminal surface. Its right corners follow the card's rounding.
+        var main = new Grid
+        {
+            Background = CardFillBrush(),
+            CornerRadius = CompactDensity
+                ? new CornerRadius(0)
+                : new CornerRadius(0, Theme.RadiusSurface, Theme.RadiusSurface, 0),
+        };
         AddAutoRow(main);
         AddStarRow(main);
 
@@ -520,6 +581,7 @@ public sealed partial class Workspace
         close.CornerRadius = new CornerRadius(0, CompactDensity ? 0 : Theme.RadiusSurface, 0, 0);
 
         _settingsCaptionButtons = new[] { minimize, maximize, close };
+        foreach (ChromeButton caption in _settingsCaptionButtons) _settingsChromeButtons.Add(caption);
         _settingsMaximizeIcon = maximize.Content as FontIcon;
         UpdateMaximizeIcon();
         UpdateCaptionTips();
@@ -577,14 +639,25 @@ public sealed partial class Workspace
         return main;
     }
 
-    private void AddSettingsPage(string page, Func<FrameworkElement> build)
+    private void AddSettingsPage(string page, Func<FrameworkElement> build) =>
+        _settingsPageBuilders[page] = build;
+
+    /// <summary>
+    /// Builds a page the first time it is needed and returns its scroller. The page title goes
+    /// at the top of the scrolling content, the way the Windows settings pages carry it: it
+    /// scrolls away with the page instead of sitting in the window-button band.
+    /// </summary>
+    private ScrollViewer? EnsureSettingsPage(string page)
     {
+        foreach ((string title, FrameworkElement view) in _settingsPagesList)
+        {
+            if (title == page) return view as ScrollViewer;
+        }
+        if (_settingsPages is null || !_settingsPageBuilders.TryGetValue(page, out var build)) return null;
+
         // Rows record the page that owns them while it is built, for the settings search.
         _settingsBuildingPage = page;
         FrameworkElement content = build();
-        // The page title lives at the top of the scrolling content, the way the Windows
-        // settings pages carry it: it scrolls away with the page instead of sitting in the
-        // window-button band.
         if (content is StackPanel stack)
         {
             string title = _settingsNavEntries.FirstOrDefault(entry => entry.Page == page)?.Label ?? string.Empty;
@@ -620,18 +693,20 @@ public sealed partial class Workspace
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Visibility = page == _settingsPage ? Visibility.Visible : Visibility.Collapsed,
         };
-        _settingsPages!.Children.Add(scroller);
+        _settingsPages.Children.Add(scroller);
         _settingsPagesList.Add((page, scroller));
 
         // The page's own surface has to be hit-testable and at least viewport-tall, otherwise
         // a press on empty space falls through to the scroller, whose press handling gives
         // the keyboard to the first field instead of the page owner.
         scroller.SizeChanged += (_, _) => content.MinHeight = Math.Max(0, scroller.ViewportHeight);
+        return scroller;
     }
 
     private void SelectSettingsPage(string page)
     {
         _settingsPage = page;
+        EnsureSettingsPage(page);
 
         foreach (SettingsNavEntry entry in _settingsNavEntries)
         {
@@ -651,8 +726,9 @@ public sealed partial class Workspace
     }
 
     /// <summary>
-    /// Filters every page's rows by title and description and shows the matches in place of
-    /// the current page. An empty field brings the page back.
+    /// Filters the search index by title and description and shows the matches in place of
+    /// the current page. An empty field brings the page back. The index is independent of the
+    /// page builders, so a query no longer has to build every page to find a row.
     /// </summary>
     private void UpdateSettingsSearch(string? query)
     {
@@ -674,19 +750,17 @@ public sealed partial class Workspace
         _settingsSearchResults.Children.Clear();
         _settingsFirstHit = null;
         int hits = 0;
+        List<SettingsSearchEntry> index = SettingsSearchIndex();
         foreach (SettingsNavEntry entry in _settingsNavEntries)
         {
             var rows = new List<FrameworkElement>();
-            foreach ((string page, string title, string? description, Border row) in _settingsRows)
+            foreach (SettingsSearchEntry candidate in index)
             {
-                if (page != entry.Page) continue;
-                if (!title.Contains(needle, StringComparison.OrdinalIgnoreCase) &&
-                    !(description?.Contains(needle, StringComparison.OrdinalIgnoreCase) ?? false))
-                {
-                    continue;
-                }
-                rows.Add(SettingsSearchResultRow(title, description, page, row));
-                _settingsFirstHit ??= (page, row);
+                if (candidate.Page != entry.Page) continue;
+                if (!SettingsSearchMatches(candidate, needle)) continue;
+                rows.Add(SettingsSearchResultRow(candidate.Title, candidate.Description,
+                    candidate.Page, candidate.Occurrence));
+                _settingsFirstHit ??= (candidate.Page, candidate.Title, candidate.Occurrence);
             }
             if (rows.Count == 0) continue;
             hits += rows.Count;
@@ -703,7 +777,7 @@ public sealed partial class Workspace
 
     /// <summary>One hit: the row's own title and description, a click opens it.</summary>
     private FrameworkElement SettingsSearchResultRow(
-        string title, string? description, string page, Border target)
+        string title, string? description, string page, int occurrence)
     {
         Border card = SettingsRowCard(SettingsRowCore(title, description, null));
         card.PointerEntered += (_, _) => card.Background = CardHoverBrush();
@@ -711,21 +785,30 @@ public sealed partial class Workspace
         card.Tapped += (_, args) =>
         {
             args.Handled = true;
-            RevealSettingsRow(page, target);
+            RevealSettingsRow(page, title, occurrence);
         };
         AutomationProperties.SetName(card, title);
         return card;
     }
 
     /// <summary>Leaves the search, opens the row's page and scrolls the row into view.</summary>
-    private void RevealSettingsRow(string page, Border row)
+    private void RevealSettingsRow(string page, string title, int occurrence)
     {
         ClearSettingsSearch();
         SelectSettingsPage(page);
         _settingsFocus?.Focus(FocusState.Programmatic);
         if (_dispatcher is null) return;
-        _dispatcher.TryEnqueue(() =>
-            Diag.Guard("ws.settings.reveal", () => ScrollAndFlashSettingsRow(page, row)));
+        _dispatcher.TryEnqueue(() => Diag.Guard("ws.settings.reveal", () =>
+        {
+            if (FindSettingsRow(page, title, occurrence) is not { } row)
+            {
+                // The row disappeared between the search and the page build (a profile was
+                // removed, a shader dropped); the page is still the right destination.
+                Diag.Warn("ws.settings.reveal", $"row not found: {page} / {title}");
+                return;
+            }
+            ScrollAndFlashSettingsRow(page, row);
+        }));
     }
 
     private void ScrollAndFlashSettingsRow(string page, Border row)
@@ -784,6 +867,17 @@ public sealed partial class Workspace
         if (_paletteLayer is not null && _paletteLayer.Visibility == Visibility.Visible)
             HideCommandPalette();
 
+        // The layer survives a close, so reopening it is free until a save or a reload has
+        // changed what it was built from. This is Windows Terminal's UpdateSettings model at
+        // our page granularity: the UI stays up, and a config revision asks for the refresh.
+        if (_settingsLayer is not null &&
+            ReferenceEquals(_settingsLayer.Parent, _shell) &&
+            _settingsRevision == Config.Revision)
+        {
+            ActivateSettingsTab();
+            return;
+        }
+
         // Font enumeration probes every installed face (~600 ms). BuildSettings reads the
         // list synchronously, so make sure it is ready on a background thread first — a
         // cold/expired cache must never block the UI here. Hot path is await-CompletedTask.
@@ -798,10 +892,21 @@ public sealed partial class Workspace
         }
         if (_body is null) return;
 
-        // Rebuild on open so the controls start from the live config: the theme may have been
-        // changed from the palette, and a reload may have rewritten other values.
+        // The first open, or a config change since the layer was built: rebuild from the
+        // live config. An unchanged reopen returned above and never gets here.
         BuildSettings();
         ActivateSettingsTab();
+    }
+
+    /// <summary>
+    /// Registers a settings-page button with the window's chrome list while remembering it, so
+    /// a rebuild can take it back. A button left behind keeps its page alive through the
+    /// parent chain, and the page's controls are recreated on every open.
+    /// </summary>
+    private void AddSettingsChromeButton(ChromeButton button)
+    {
+        _chromeButtons.Add(button);
+        _settingsChromeButtons.Add(button);
     }
 
     /// <summary>
@@ -823,6 +928,9 @@ public sealed partial class Workspace
     private void HideSettings()
     {
         CancelKeybindCapture(restore: false);
+        // A reopened page must not come back on the old query: the layer is now kept, so the
+        // search view would otherwise still be the visible one.
+        ClearSettingsSearch();
         DeactivateSettings();
         if (_tabs.Count > 0) FocusKeyboardAnchor();
     }
@@ -884,7 +992,7 @@ public sealed partial class Workspace
                 Strings.SettingsConfirmCloseRunning, Strings.SettingsConfirmCloseAlways,
                 Strings.SettingsConfirmCloseNever,
             },
-            confirmCloseIndex, 130, ApplyConfirmCloseSurfaceChoice);
+            confirmCloseIndex, ApplyConfirmCloseSurfaceChoice);
 
         page.Children.Add(SettingsGroup(Strings.SettingsWindow, SettingsCard(
             SettingsRow(Strings.SettingsWindowSaveState, null,
@@ -1050,7 +1158,6 @@ public sealed partial class Workspace
         PlaceholderText = placeholder,
         BorderBrush = PanelStrokeBrush(),
         Background = ClearBrush(),
-        CornerRadius = new CornerRadius(Theme.RadiusField),
     };
 
     private void DeleteProfile(int index)
@@ -1172,7 +1279,6 @@ public sealed partial class Workspace
             MinWidth = 0,
             MinHeight = 0,
             Padding = new Thickness(0),
-            CornerRadius = new CornerRadius(Theme.RadiusControl),
             BorderThickness = new Thickness(0),
             Background = ClearBrush(),
             HorizontalContentAlignment = HorizontalAlignment.Center,
@@ -1216,7 +1322,7 @@ public sealed partial class Workspace
         bool languageConfigured = _config.Values.ContainsKey("language");
         int languageIndex = !languageConfigured ? 2 : _config.Language == Language.Chinese ? 1 : 0;
         ComboBox language = SettingsSelect(
-            new[] { "English", "简体中文", Strings.FollowSystem }, languageIndex, 130,
+            new[] { "English", "简体中文", Strings.FollowSystem }, languageIndex,
             index => ApplyLanguageChoice(languages[Math.Clamp(index, 0, 2)].Value));
 
         int windowThemeIndex = _config.WindowThemeMode switch
@@ -1226,7 +1332,7 @@ public sealed partial class Workspace
             _ => 0,
         };
         FrameworkElement windowTheme = SettingsSelect(
-            new[] { Strings.FollowSystem, Strings.Light, Strings.Dark }, windowThemeIndex, 110,
+            new[] { Strings.FollowSystem, Strings.Light, Strings.Dark }, windowThemeIndex,
             index => ApplyWindowThemeChoice(index switch
             {
                 1 => "light",
@@ -1242,7 +1348,7 @@ public sealed partial class Workspace
         };
         FrameworkElement placement = SettingsSelect(
             new[] { Strings.SettingsTabTop, Strings.SettingsTabLeft, Strings.SettingsTabRight },
-            placementIndex, 110, index => DeferSettingsChange(() => SetTabPlacement(index switch
+            placementIndex, index => DeferSettingsChange(() => SetTabPlacement(index switch
             {
                 1 => "left",
                 2 => "right",
@@ -1251,7 +1357,7 @@ public sealed partial class Workspace
 
         FrameworkElement paneHeader = SettingsSelect(
             new[] { Strings.SettingsPaneHeaderShow, Strings.SettingsPaneHeaderHidden },
-            _config.PaneHeader == "hidden" ? 1 : 0, 110,
+            _config.PaneHeader == "hidden" ? 1 : 0,
             index => ApplyPaneHeaderChoice(index == 1 ? "hidden" : "show"));
 
         page.Children.Add(SettingsGroup(null, SettingsCard(
@@ -1302,7 +1408,7 @@ public sealed partial class Workspace
         int positionIndex = Array.IndexOf(positionValues, _config.BackgroundImagePosition);
         if (positionIndex < 0) positionIndex = 4;
         ComboBox imagePosition = SettingsSelect(
-            positionLabels, positionIndex, 130,
+            positionLabels, positionIndex,
             index => ApplyBackgroundImagePositionChoice(positionValues[index]));
 
         string[] fitValues = { "contain", "cover", "stretch", "none" };
@@ -1314,7 +1420,7 @@ public sealed partial class Workspace
         int fitIndex = Array.IndexOf(fitValues, _config.BackgroundImageFit);
         if (fitIndex < 0) fitIndex = 0;
         ComboBox imageFit = SettingsSelect(
-            fitLabels, fitIndex, 130,
+            fitLabels, fitIndex,
             index => ApplyBackgroundImageFitChoice(fitValues[index]));
 
         FrameworkElement imageOpacityRow = SettingsPercentSlider(
@@ -1379,7 +1485,6 @@ public sealed partial class Workspace
             Width = width,
             BorderBrush = PanelStrokeBrush(),
             Background = ClearBrush(),
-            CornerRadius = new CornerRadius(Theme.RadiusField),
             Text = selected,
             PlaceholderText = Strings.SettingsSearchThemes,
             VerticalAlignment = VerticalAlignment.Center,
@@ -1476,7 +1581,7 @@ public sealed partial class Workspace
         startupRows.Add(SettingsRow(Strings.SettingsNewTabPosition, null,
             SettingsSelect(
                 new[] { Strings.SettingsNewTabPositionCurrent, Strings.SettingsNewTabPositionEnd },
-                _config.NewTabPosition == "end" ? 1 : 0, 110,
+                _config.NewTabPosition == "end" ? 1 : 0,
                 index => ApplyNewTabPositionChoice(index == 1 ? "end" : "current"))));
         startupRows.Add(SettingsRow(Strings.SettingsTabInheritWorkingDirectory, null,
             SettingsSwitch(_config.TabInheritWorkingDirectory, ApplyTabInheritWorkingDirectoryChoice)));
@@ -1488,7 +1593,6 @@ public sealed partial class Workspace
         ComboBox fontFamilies = SettingsFontSelect(
             families,
             _config.FontFamily.Length > 0 ? _config.FontFamily : DefaultFontFamily,
-            240,
             ApplyFontFamilyChoice);
 
         page.Children.Add(SettingsGroup(Strings.SettingsFont, SettingsCard(
@@ -1513,7 +1617,7 @@ public sealed partial class Workspace
                 Strings.SettingsCursorBlock, Strings.SettingsCursorBlockHollow,
                 Strings.SettingsCursorBar, Strings.SettingsCursorUnderline,
             },
-            cursorIndex, 130, index => ApplyCursorStyle(index switch
+            cursorIndex, index => ApplyCursorStyle(index switch
             {
                 1 => "block_hollow",
                 2 => "bar",
@@ -1545,13 +1649,13 @@ public sealed partial class Workspace
             SettingsRow(Strings.SettingsCopyOnSelect, null,
                 SettingsSwitch(_config.CopyOnSelect, ApplyCopyOnSelectChoice)),
             SettingsRow(Strings.SettingsRightClickAction, null,
-                SettingsSelect(rightClickActions, rightClickIndex, 150, ApplyRightClickActionChoice)))));
+                SettingsSelect(rightClickActions, rightClickIndex, ApplyRightClickActionChoice)))));
 
         page.Children.Add(SettingsGroup(Strings.SettingsScrolling, SettingsCard(
             SettingsRow(Strings.SettingsScrollbar, null,
                 SettingsSelect(
                     new[] { Strings.SettingsScrollbarSystem, Strings.SettingsScrollbarNever },
-                    _config.Scrollbar == "never" ? 1 : 0, 110,
+                    _config.Scrollbar == "never" ? 1 : 0,
                     index => ApplyScrollbarChoice(index == 1 ? "never" : "system"))))));
 
         // "custom-shader" is repeatable, so the chain is one row per shader plus an add row;
@@ -1595,7 +1699,7 @@ public sealed partial class Workspace
         };
         FrameworkElement when = SettingsSelect(
             new[] { Strings.SettingsNotifyNever, Strings.SettingsNotifyUnfocused, Strings.SettingsNotifyAlways },
-            mode, 130, index => ApplyNotifyMode(index switch
+            mode, index => ApplyNotifyMode(index switch
             {
                 2 => "always",
                 0 => "never",
@@ -1958,7 +2062,6 @@ public sealed partial class Workspace
             MinHeight = 32,
             BorderBrush = PanelStrokeBrush(),
             Background = ClearBrush(),
-            CornerRadius = new CornerRadius(Theme.RadiusField),
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         page.Children.Add(search);
@@ -1977,63 +2080,7 @@ public sealed partial class Workspace
         // Every action this build can run, grouped the way the commands are used. The action
         // ids are the ones a "keybind" line names; the labels and the chords both come from
         // the live configuration, so the page always shows what is actually bound.
-        (string Title, string[] Actions)[] definitions =
-        {
-            (Strings.SettingsKeysGroupTabs, new[]
-            {
-                "new_tab", "next_tab", "previous_tab", "last_tab", "move_tab:-1", "move_tab:1",
-                "move_tab_to_new_window",
-                "goto_tab:1", "goto_tab:2", "goto_tab:3", "goto_tab:4",
-                "goto_tab:5", "goto_tab:6", "goto_tab:7", "goto_tab:8",
-                "close_tab:this", "close_tab:other", "close_tab:right",
-            }),
-            (Strings.SettingsKeysGroupPanes, new[]
-            {
-                "new_split:right", "new_split:down", "new_split:left", "new_split:up",
-                "goto_split:previous", "goto_split:next",
-                "goto_split:left", "goto_split:right", "goto_split:up", "goto_split:down",
-                "resize_split:left", "resize_split:right", "resize_split:up", "resize_split:down",
-                "toggle_split_zoom", "toggle_readonly", "equalize_splits", "close_surface",
-            }),
-            (Strings.SettingsKeysGroupTerminal, new[]
-            {
-                "increase_font_size:1", "decrease_font_size:1", "reset_font_size",
-                "scroll_to_top", "scroll_to_bottom", "scroll_to_selection",
-                "scroll_page_up", "scroll_page_down",
-                "jump_to_prompt:-1", "jump_to_prompt:1",
-                "select_all",
-                "adjust_selection:left", "adjust_selection:right",
-                "adjust_selection:up", "adjust_selection:down",
-                "clear_screen", "reset",
-            }),
-            (Strings.SettingsKeysGroupClipboard, new[]
-            {
-                "copy_to_clipboard", "copy_to_clipboard:plain", "copy_to_clipboard:vt",
-                "copy_to_clipboard:html", "copy_url_to_clipboard", "copy_title_to_clipboard",
-                "paste_from_clipboard", "paste_from_selection",
-                "write_screen_file:copy", "write_screen_file:paste", "write_screen_file:open",
-            }),
-            (Strings.SettingsKeysGroupSearch, new[]
-            {
-                "start_search", "search_selection", "end_search",
-                "navigate_search:next", "navigate_search:previous",
-            }),
-            (Strings.SettingsKeysGroupWindow, new[]
-            {
-                "new_window", "toggle_sidebar", "toggle_maximize", "toggle_fullscreen",
-                "toggle_window_float_on_top", "reset_window_size", "show_on_screen_keyboard",
-                "toggle_mouse_reporting", "toggle_background_opacity",
-                "prompt_surface_title", "prompt_tab_title", "prompt_window_title",
-                "close_window", "close_all_windows",
-            }),
-            (Strings.SettingsKeysGroupApp, new[]
-            {
-                "toggle_command_palette", "open_config", "open_config:new_window",
-                "open_config_file", "reload_config", "quit",
-            }),
-        };
-
-        foreach ((string title, string[] actions) in definitions)
+        foreach ((string title, string[] actions) in KeybindGroupDefinitions())
         {
             var rows = new List<(FrameworkElement Row, Func<string> Text)>();
             var elements = new List<FrameworkElement>();
@@ -2105,6 +2152,66 @@ public sealed partial class Workspace
 
         return page;
     }
+
+    /// <summary>
+    /// The shortcut page's groups and the actions each one lists. Both the page and the
+    /// search index walk this table, so a new action cannot land on one and miss the other.
+    /// </summary>
+    private static (string Title, string[] Actions)[] KeybindGroupDefinitions() => new[]
+    {
+        (Strings.SettingsKeysGroupTabs, new[]
+        {
+            "new_tab", "next_tab", "previous_tab", "last_tab", "move_tab:-1", "move_tab:1",
+            "move_tab_to_new_window",
+            "goto_tab:1", "goto_tab:2", "goto_tab:3", "goto_tab:4",
+            "goto_tab:5", "goto_tab:6", "goto_tab:7", "goto_tab:8",
+            "close_tab:this", "close_tab:other", "close_tab:right",
+        }),
+        (Strings.SettingsKeysGroupPanes, new[]
+        {
+            "new_split:right", "new_split:down", "new_split:left", "new_split:up",
+            "goto_split:previous", "goto_split:next",
+            "goto_split:left", "goto_split:right", "goto_split:up", "goto_split:down",
+            "resize_split:left", "resize_split:right", "resize_split:up", "resize_split:down",
+            "toggle_split_zoom", "toggle_readonly", "equalize_splits", "close_surface",
+        }),
+        (Strings.SettingsKeysGroupTerminal, new[]
+        {
+            "increase_font_size:1", "decrease_font_size:1", "reset_font_size",
+            "scroll_to_top", "scroll_to_bottom", "scroll_to_selection",
+            "scroll_page_up", "scroll_page_down",
+            "jump_to_prompt:-1", "jump_to_prompt:1",
+            "select_all",
+            "adjust_selection:left", "adjust_selection:right",
+            "adjust_selection:up", "adjust_selection:down",
+            "clear_screen", "reset",
+        }),
+        (Strings.SettingsKeysGroupClipboard, new[]
+        {
+            "copy_to_clipboard", "copy_to_clipboard:plain", "copy_to_clipboard:vt",
+            "copy_to_clipboard:html", "copy_url_to_clipboard", "copy_title_to_clipboard",
+            "paste_from_clipboard", "paste_from_selection",
+            "write_screen_file:copy", "write_screen_file:paste", "write_screen_file:open",
+        }),
+        (Strings.SettingsKeysGroupSearch, new[]
+        {
+            "start_search", "search_selection", "end_search",
+            "navigate_search:next", "navigate_search:previous",
+        }),
+        (Strings.SettingsKeysGroupWindow, new[]
+        {
+            "new_window", "toggle_sidebar", "toggle_maximize", "toggle_fullscreen",
+            "toggle_window_float_on_top", "reset_window_size", "show_on_screen_keyboard",
+            "toggle_mouse_reporting", "toggle_background_opacity",
+            "prompt_surface_title", "prompt_tab_title", "prompt_window_title",
+            "close_window", "close_all_windows",
+        }),
+        (Strings.SettingsKeysGroupApp, new[]
+        {
+            "toggle_command_palette", "open_config", "open_config:new_window",
+            "open_config_file", "reload_config", "quit",
+        }),
+    };
 
     /// <summary>The text a shortcut row is matched against: label, action id and current chords.</summary>
     private string KeybindSearchText(Dictionary<string, string> labels, string action) =>
@@ -2600,7 +2707,7 @@ public sealed partial class Workspace
         var header = new Border
         {
             Background = ClearBrush(),
-            CornerRadius = new CornerRadius(Theme.RadiusField),
+            CornerRadius = new CornerRadius(Theme.RadiusCard),
             Child = headerGrid,
         };
         header.PointerEntered += (_, _) => header.Background = CardHoverBrush();
@@ -2613,8 +2720,8 @@ public sealed partial class Workspace
             // The header is the whole card while closed; with the body open it is only the
             // top edge, so its hover fill must be square where the separator follows.
             header.CornerRadius = open
-                ? new CornerRadius(Theme.RadiusField, Theme.RadiusField, 0, 0)
-                : new CornerRadius(Theme.RadiusField);
+                ? new CornerRadius(Theme.RadiusCard, Theme.RadiusCard, 0, 0)
+                : new CornerRadius(Theme.RadiusCard);
             chevron.Glyph = open ? "\uE70D" : "\uE76C";
         };
 
@@ -2628,7 +2735,7 @@ public sealed partial class Workspace
 
         page.Children.Add(new Border
         {
-            CornerRadius = new CornerRadius(Theme.RadiusField),
+            CornerRadius = new CornerRadius(Theme.RadiusCard),
             BorderThickness = new Thickness(1),
             BorderBrush = PanelStrokeBrush(),
             Background = SettingsCardFillBrush(),
@@ -2648,7 +2755,7 @@ public sealed partial class Workspace
             Child = grid,
             Tag = SettingsInnerRowTag,
             CornerRadius = last
-                ? new CornerRadius(0, 0, Theme.RadiusField, Theme.RadiusField)
+                ? new CornerRadius(0, 0, Theme.RadiusCard, Theme.RadiusCard)
                 : new CornerRadius(0),
         };
         _settingsRows.Add((_settingsBuildingPage, title, null, host));
@@ -2684,7 +2791,7 @@ public sealed partial class Workspace
         copy.SetAccessibleName(Strings.AboutCopyRepository);
         Tips.Set(copy, Strings.AboutCopyRepository);
         copy.Click += (_, _) => ClipboardAccess.TryWriteText(RepositoryUrl);
-        _chromeButtons.Add(copy);
+        AddSettingsChromeButton(copy);
 
         var row = new StackPanel
         {
@@ -2977,7 +3084,7 @@ public sealed partial class Workspace
         }
 
         return SettingsRow(Strings.SettingsNewTabProfile, null,
-            SettingsSelect(names, index, 180, choice => ApplyNewTabProfileChoice(profiles[choice])));
+            SettingsSelect(names, index, choice => ApplyNewTabProfileChoice(profiles[choice])));
     }
 
     private void ApplyNewTabProfileChoice(TerminalProfile profile)
@@ -3103,14 +3210,18 @@ public sealed partial class Workspace
         return null;
     }
 
+    // Settings combo boxes size to their text; these minimums only keep very short items
+    // from collapsing, the font picker's being wider because it carries a family name.
+    private const double SettingsSelectMinWidth = 80;
+    private const double SettingsFontMinWidth = 120;
+
     private ComboBox SettingsSelect(
-        IReadOnlyList<string> items, int selectedIndex, double width, Action<int> changed)
+        IReadOnlyList<string> items, int selectedIndex, Action<int> changed)
     {
         var box = new ComboBox
         {
-            Width = width,
+            MinWidth = SettingsSelectMinWidth,
             BorderBrush = PanelStrokeBrush(),
-            CornerRadius = new CornerRadius(Theme.RadiusField),
             VerticalAlignment = VerticalAlignment.Center,
         };
         foreach (string item in items) box.Items.Add(item);
@@ -3128,14 +3239,12 @@ public sealed partial class Workspace
     /// name the renderer resolves; a name typed by hand is taken literally.
     /// </summary>
     private ComboBox SettingsFontSelect(
-        IReadOnlyList<FontCache.FontFamilyChoice> items, string current, double width,
-        Action<string> changed)
+        IReadOnlyList<FontCache.FontFamilyChoice> items, string current, Action<string> changed)
     {
         var box = new ComboBox
         {
-            Width = width,
+            MinWidth = SettingsFontMinWidth,
             BorderBrush = PanelStrokeBrush(),
-            CornerRadius = new CornerRadius(Theme.RadiusField),
             IsEditable = true,
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -3248,7 +3357,6 @@ public sealed partial class Workspace
             SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline,
             Width = 150,
             BorderBrush = PanelStrokeBrush(),
-            CornerRadius = new CornerRadius(Theme.RadiusField),
             VerticalAlignment = VerticalAlignment.Center,
         };
         box.ValueChanged += (_, args) =>
@@ -3291,7 +3399,6 @@ public sealed partial class Workspace
             // Wide enough that the value stays readable while the clear button is showing.
             Width = 80,
             BorderBrush = PanelStrokeBrush(),
-            CornerRadius = new CornerRadius(Theme.RadiusField),
             VerticalAlignment = VerticalAlignment.Center,
         };
         var slider = new Slider
@@ -3394,7 +3501,6 @@ public sealed partial class Workspace
             Width = width,
             BorderBrush = PanelStrokeBrush(),
             Background = ClearBrush(),
-            CornerRadius = new CornerRadius(Theme.RadiusField),
             VerticalContentAlignment = VerticalAlignment.Center,
         };
 
@@ -3440,7 +3546,6 @@ public sealed partial class Workspace
         {
             Content = label,
             MinWidth = 0,
-            CornerRadius = new CornerRadius(Theme.RadiusControl),
             BorderBrush = stroke,
             Background = clear,
             Foreground = TextBodyBrush(),
@@ -3535,7 +3640,6 @@ public sealed partial class Workspace
             MinWidth = 0,
             MinHeight = 0,
             Padding = new Thickness(8, 4, 8, 4),
-            CornerRadius = new CornerRadius(Theme.RadiusControl),
             BorderThickness = new Thickness(1),
             BorderBrush = stroke,
             Background = fill,
@@ -3587,7 +3691,6 @@ public sealed partial class Workspace
             FontSize = NoteSize,
             TextAlignment = TextAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
-            CornerRadius = new CornerRadius(Theme.RadiusControl),
             BorderThickness = new Thickness(1),
             BorderBrush = PanelStrokeBrush(),
             Background = ClearBrush(),
