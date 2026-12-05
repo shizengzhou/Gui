@@ -188,14 +188,15 @@ public sealed partial class Workspace
             RelativeTransform = new ScaleTransform { ScaleY = -1, CenterY = 0.5 },
         };
         focusedRing.GradientStops.Add(new GradientStop { Offset = 1.0, Color = Theme.Accent() });
-        focusedRing.GradientStops.Add(new GradientStop { Offset = 1.0, Color = Theme.Stroke() });
+        focusedRing.GradientStops.Add(new GradientStop { Offset = 1.0, Color = Theme.PanelStroke() });
         _settingsLayer.Resources["TextControlBorderBrushFocused"] = focusedRing;
         _fieldFocusRing = focusedRing;
 
-        // The fill behind a field: flat on the card until the pointer is on it, then the same
-        // subtle tint a row takes, so hovering no longer brings Fluent's white back.
-        Brush fieldFill = ClearBrush();
-        Brush fieldFillHover = ChipHoverBrush();
+        // The fill behind a field: one ramp step above its card, and one more under the
+        // pointer, so a text box or a drop-down is a layer of the card rather than a second
+        // surface cut out of it.
+        Brush fieldFill = SettingsFieldFillBrush();
+        Brush fieldFillHover = SettingsFieldHoverBrush();
         foreach (string key in new[]
                  {
                      "TextControlBackground", "TextControlBackgroundFocused",
@@ -367,6 +368,20 @@ public sealed partial class Workspace
             CornerRadius = new CornerRadius(Theme.RadiusField),
         };
         AutomationProperties.SetName(_settingsSearchBox, Strings.SettingsSearch);
+
+        // The search field sits on the rail rather than on a card, so it takes the rail's own
+        // ramp step. The page-wide field fill is derived from the content column, which would
+        // put a grey slab on the near-black dark rail.
+        foreach (string key in new[]
+                 {
+                     "TextControlBackground", "TextControlBackgroundFocused",
+                     "TextControlBackgroundDisabled",
+                 })
+        {
+            _settingsSearchBox.Resources[key] = SettingsRailFieldFillBrush();
+        }
+        _settingsSearchBox.Resources["TextControlBackgroundPointerOver"] = SettingsRailFieldHoverBrush();
+
         _settingsSearchBox.TextChanged += (_, _) => UpdateSettingsSearch(_settingsSearchBox.Text);
         _settingsSearchBox.KeyDown += (_, args) =>
         {
@@ -437,7 +452,7 @@ public sealed partial class Workspace
     {
         if (_fieldFocusRing is not { GradientStops.Count: 2 } ring) return;
         ring.GradientStops[0].Color = Theme.Accent();
-        ring.GradientStops[1].Color = Theme.Stroke();
+        ring.GradientStops[1].Color = Theme.PanelStroke();
     }
 
     private ChromeButton SettingsNavItem(string page, char glyph, string label)

@@ -1105,7 +1105,7 @@ public sealed partial class Workspace
 
     private Brush WindowMicaBrush() => ThemedBrush(Theme.WindowMica);
     private Brush ScrimBrush() => ThemedBrush(Theme.Scrim);
-    private Brush PanelStrokeBrush() => ThemedBrush(Theme.Stroke);
+    private Brush PanelStrokeBrush() => ThemedBrush(Theme.PanelStroke);
     private Brush StrokeStrongBrush() => ThemedBrush(Theme.StrokeStrong);
     private Brush CardFillBrush() => ThemedBrush(Theme.ContentBg);
 
@@ -1120,6 +1120,10 @@ public sealed partial class Workspace
     private Brush ChipHoverBrush() => ThemedBrush(Theme.ChipHover);
     private Brush SettingsCardFillBrush() =>
         _settingsCardFillBrush ??= ThemedBrush(Theme.SettingsCardFill);
+    private Brush SettingsFieldFillBrush() => ThemedBrush(Theme.SettingsFieldFill);
+    private Brush SettingsFieldHoverBrush() => ThemedBrush(Theme.SettingsFieldHover);
+    private Brush SettingsRailFieldFillBrush() => ThemedBrush(Theme.SettingsRailFieldFill);
+    private Brush SettingsRailFieldHoverBrush() => ThemedBrush(Theme.SettingsRailFieldHover);
     private Brush CardHoverBrush() => _cardHoverBrush ??= ThemedBrush(Theme.CardHover);
     private Brush ControlFillOffBrush() => ThemedBrush(Theme.ControlFillOff);
     private Brush ChromeTextStrongBrush() => ThemedBrush(Theme.ChromeTextStrong);

@@ -78,6 +78,17 @@ public static class Theme
             Blend(top.B, bottom.B, alpha));
     }
 
+    /// <summary>
+    /// One step of the surface ramp: the base colour with a translucent wash on top. Dark
+    /// themes lift with white, light themes sink with black, so a nested surface always keeps
+    /// moving away from the base instead of flipping back to the terminal colour.
+    /// </summary>
+    private static Color Wash(Color bottom, double amount)
+    {
+        Rgb pole = Light ? new Rgb(0, 0, 0) : new Rgb(255, 255, 255);
+        return Over(Tint((byte)(amount * 255.0 + 0.5), pole), bottom);
+    }
+
     // --- window backdrop ---------------------------------------------------
     public static Color WindowMica() =>
         CustomTheme ? Tint(255, Tone(Light ? 0.06 : 0.18))
@@ -142,6 +153,15 @@ public static class Theme
     public static Color PaneStrokeHover() =>
         CustomTheme ? Tint(Light ? (byte)0x29 : (byte)0x2C, Terminal.Foreground)
                     : Light ? Rgba(0x29, 0, 0, 0) : Rgba(0x2C, 255, 255, 255);
+
+    /// <summary>
+    /// The 1px outline every elevated panel and field carries. Kept translucent so it is an
+    /// overlay on the surface it encloses instead of a colour fixed to one layer.
+    /// </summary>
+    public static Color PanelStroke() =>
+        CustomTheme ? Tint(Light ? (byte)0x17 : (byte)0x1A, Terminal.Foreground)
+                    : Tint(Light ? (byte)0x17 : (byte)0x1A,
+                        Light ? new Rgb(0, 0, 0) : new Rgb(255, 255, 255));
 
     // --- text ----------------------------------------------------------------
     public static Color TextStrongFor(bool lightTheme) =>
@@ -255,12 +275,24 @@ public static class Theme
     public static Color ChipHover() => ChipHoverFor(Light);
 
     /// <summary>
-    /// A settings card sits on the terminal background, so its fill is a small neutral tonal
-    /// step away from that background rather than a separate surface. The 5% white lift in
-    /// dark matches CardBackgroundFillColorDefault; a light page needs a slight sink instead,
-    /// or the card would be invisible on the design's white background.
+    /// A settings card is the content column plus one step of the surface ramp. The fields on
+    /// it take the next step and hover one more, so the page, its cards and their controls
+    /// stack in one direction instead of alternating between two fixed surfaces.
     /// </summary>
-    public static Color SettingsCardFill() => Tint(255, Tone(Light ? 0.02 : 0.05));
+    public static Color SettingsCardFill() => Wash(ContentBg(), Light ? 0.03 : 0.05);
+
+    /// <summary>A field rests one ramp step above its card and lifts one more under the pointer.</summary>
+    public static Color SettingsFieldFill() => Wash(SettingsCardFill(), Light ? 0.04 : 0.06);
+
+    public static Color SettingsFieldHover() => Wash(SettingsFieldFill(), Light ? 0.04 : 0.06);
+
+    /// <summary>
+    /// A field in the settings rail is a layer of that rail, not of the content column, so it
+    /// takes its ramp step from the terminal surface underneath it instead of the card stack.
+    /// </summary>
+    public static Color SettingsRailFieldFill() => Wash(TermSurfaceBg(), Light ? 0.05 : 0.08);
+
+    public static Color SettingsRailFieldHover() => Wash(SettingsRailFieldFill(), Light ? 0.05 : 0.06);
 
     /// <summary>The hover fill of a settings card: the chip tint composited on the card surface.</summary>
     public static Color CardHover() => Over(ChipHover(), SettingsCardFill());

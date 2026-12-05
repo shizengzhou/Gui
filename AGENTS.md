@@ -604,6 +604,30 @@ dragged, 120..480), `debug-tap` and `crash-dumps`.
   resolves the bundled `Symbols Nerd Font` icon face even when it is not installed. The default
   `font-family` is `Consolas`, a face Windows ships.
 
+### Surface colours
+
+The chrome and the settings page are built from one surface ramp in `Term/Theme.cs`: every
+layer is the layer under it with a translucent wash on top (`Wash`), never a surface picked
+from a different base. Dark themes lift with white and light themes sink with black, so a
+nested surface keeps moving away from the base in the same direction on both palettes, and a
+custom Ghostty theme derives the same stack from its own background.
+
+- Settings rail: the terminal surface (`TermSurfaceBg`).
+- Content column: the window surface (`ContentBg`).
+- Settings card: `ContentBg` plus 5% white (dark) / 3% black (light).
+- Field on a card: the card plus 6% white (dark) / 4% black (light), one more step on hover.
+- A field in the rail (the settings search box) derives from the rail instead: 8% white (dark)
+  / 5% black (light), one more step on hover.
+- `PanelStroke` is the 1px outline of every elevated panel and field: a translucent foreground
+  tint (10% white in dark, 9% black in light) that composites on the surface it encloses;
+  a custom theme tints it with the terminal foreground.
+
+Do not hard-code a surface hex, and do not alternate between the terminal surface and the
+window surface for nesting (a card on `ContentBg` with its fields back on `TermBg`): derive
+each step with `Wash`, keep hover one step further in the same direction, and point the
+settings layer's Fluent resource overrides (`TextControlBackground*`, `ComboBoxBackground*`,
+`CardStrokeColorDefaultBrush`) at those tokens so stock inputs follow them.
+
 ## Native dependency: libghostty-vt
 
 `Gui/Gui/native/<platform>/ghostty-vt.dll` is the official prebuilt Windows binary of
