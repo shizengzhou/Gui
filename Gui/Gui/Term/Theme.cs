@@ -10,12 +10,14 @@ namespace Gui.Term;
 public static class Theme
 {
     // --- scales ---------------------------------------------------------------
-    // Corner radii, from the thin accent bar up to the window's own surfaces.
+    // Corner radii. Windows 11 rounds a normal window at 8 DIP and WinUI's controls default
+    // to 4, so surfaces follow the window, cards step one rung in, and custom-drawn controls
+    // keep the toolkit's 4. WinUI controls are left at their own default instead of a token.
     public const double RadiusPill = 2;
     public const double RadiusChip = 4;
-    public const double RadiusControl = 6;
-    public const double RadiusField = 8;
-    public const double RadiusSurface = 12;
+    public const double RadiusControl = 4;
+    public const double RadiusCard = 6;
+    public const double RadiusSurface = 8;
 
     // Chrome type scale: captions, small labels, body text and titles.
     public const double FontCaption = 10;

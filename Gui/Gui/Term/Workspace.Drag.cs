@@ -208,7 +208,7 @@ public sealed partial class Workspace
         {
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
-            CornerRadius = new CornerRadius(Theme.RadiusField),
+            CornerRadius = new CornerRadius(Theme.RadiusSurface),
             Background = new SolidColorBrush(Theme.AccentSoft()),
             BorderBrush = new SolidColorBrush(Theme.Accent()),
             BorderThickness = new Thickness(1.5),
@@ -278,7 +278,7 @@ public sealed partial class Workspace
             Height = 32,
             MinWidth = 72,
             Padding = new Thickness(10, 0, 12, 0),
-            CornerRadius = new CornerRadius(Theme.RadiusField),
+            CornerRadius = new CornerRadius(Theme.RadiusSurface),
             Background = new SolidColorBrush(Theme.TermSurfaceBg()),
             BorderBrush = new SolidColorBrush(Theme.Accent()),
             BorderThickness = new Thickness(1),

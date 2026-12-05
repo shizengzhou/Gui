@@ -1281,7 +1281,7 @@ public sealed partial class Workspace
             _captionPlate.Background = onBarePane ? CaptionPlateBrush() : null;
             // The plate takes over the rounded corner; compact mode squares it like the pane.
             _captionPlate.CornerRadius = onBarePane && !CompactDensity
-                ? new CornerRadius(0, 12, 0, 0)
+                ? new CornerRadius(0, Theme.RadiusSurface, 0, 0)
                 : new CornerRadius(0);
         }
 
@@ -1298,7 +1298,7 @@ public sealed partial class Workspace
 
         if (_closeCaption is null) return;
         _closeCaption.CornerRadius = onPaneCorner && !onBarePane
-            ? new CornerRadius(0, 12, 0, 0)
+            ? new CornerRadius(0, Theme.RadiusSurface, 0, 0)
             : new CornerRadius(0);
     }
 
@@ -1320,7 +1320,7 @@ public sealed partial class Workspace
     private ChromeButton ToolButton(char code, Func<Color> icon, Func<Color> hoverFill)
     {
         var button = new ChromeButton(Glyph(code, 13, ThemedBrush(icon)), ToolButtonWidth, ToolButtonHeight,
-            new CornerRadius(Theme.RadiusField))
+            new CornerRadius(Theme.RadiusControl))
         {
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -1337,7 +1337,7 @@ public sealed partial class Workspace
 
     private ChromeButton ToolButton(Path icon, Func<Color> iconColor, Func<Color> hoverFill)
     {
-        var button = new ChromeButton(icon, ToolButtonWidth, ToolButtonHeight, new CornerRadius(Theme.RadiusField))
+        var button = new ChromeButton(icon, ToolButtonWidth, ToolButtonHeight, new CornerRadius(Theme.RadiusControl))
         {
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -2359,8 +2359,8 @@ public sealed partial class Workspace
         // mode squares the bottom edge of a top-strip chip, where it meets the edge-to-edge
         // surface; a rail row keeps its four corners, it sits beside the surface, not above it.
         tab.Chip.CornerRadius = CompactDensity && top
-            ? new CornerRadius(8, 8, 0, 0)
-            : new CornerRadius(Theme.RadiusField);
+            ? new CornerRadius(Theme.RadiusCard, Theme.RadiusCard, 0, 0)
+            : new CornerRadius(Theme.RadiusCard);
         // Symmetric insets: the shell icon (16 DIP) and the close button (16 DIP) sit the
         // same distance from their edge, so the chip reads as one balanced row.
         tab.Chip.Padding = top ? new Thickness(11, 0, 11, 0) : new Thickness(8, 0, 8, 0);

@@ -334,7 +334,7 @@ public sealed partial class Workspace
         // The page closes on release, not on press: collapsing it under the pointer would
         // leave the release to hit-test whatever the page covered. A button already works
         // that way, so Click carries the whole rule.
-        var back = new ChromeButton(backRow, double.NaN, 32, new CornerRadius(Theme.RadiusField))
+        var back = new ChromeButton(backRow, double.NaN, 32, new CornerRadius(Theme.RadiusControl))
         {
             Padding = new Thickness(10, 0, 10, 0),
             Margin = new Thickness(0, 0, 0, 6),
@@ -365,7 +365,6 @@ public sealed partial class Workspace
             Height = 32,
             // Leave room for the search glyph inside the field.
             Padding = new Thickness(32, 5, 6, 6),
-            CornerRadius = new CornerRadius(Theme.RadiusField),
         };
         AutomationProperties.SetName(_settingsSearchBox, Strings.SettingsSearch);
 
@@ -417,7 +416,7 @@ public sealed partial class Workspace
         footRow.Children.Add(Glyph('\uE8E5', 16, SurfaceIconFaintBrush()));
         footRow.Children.Add(StyledLabel(Strings.SettingsOpenConfig, BodyStyle, TextBodyBrush()));
 
-        var foot = new ChromeButton(footRow, double.NaN, 32, new CornerRadius(Theme.RadiusField))
+        var foot = new ChromeButton(footRow, double.NaN, 32, new CornerRadius(Theme.RadiusControl))
         {
             Padding = new Thickness(10, 0, 10, 0),
             Margin = new Thickness(0, 0, 0, 2),
@@ -482,7 +481,7 @@ public sealed partial class Workspace
         row.Children.Add(icon);
         row.Children.Add(text);
 
-        var button = new ChromeButton(row, double.NaN, 32, new CornerRadius(Theme.RadiusField))
+        var button = new ChromeButton(row, double.NaN, 32, new CornerRadius(Theme.RadiusControl))
         {
             Padding = new Thickness(7, 0, 10, 0),
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -1135,7 +1134,6 @@ public sealed partial class Workspace
         PlaceholderText = placeholder,
         BorderBrush = PanelStrokeBrush(),
         Background = ClearBrush(),
-        CornerRadius = new CornerRadius(Theme.RadiusField),
     };
 
     private void DeleteProfile(int index)
@@ -1257,7 +1255,6 @@ public sealed partial class Workspace
             MinWidth = 0,
             MinHeight = 0,
             Padding = new Thickness(0),
-            CornerRadius = new CornerRadius(Theme.RadiusControl),
             BorderThickness = new Thickness(0),
             Background = ClearBrush(),
             HorizontalContentAlignment = HorizontalAlignment.Center,
@@ -1464,7 +1461,6 @@ public sealed partial class Workspace
             Width = width,
             BorderBrush = PanelStrokeBrush(),
             Background = ClearBrush(),
-            CornerRadius = new CornerRadius(Theme.RadiusField),
             Text = selected,
             PlaceholderText = Strings.SettingsSearchThemes,
             VerticalAlignment = VerticalAlignment.Center,
@@ -2042,7 +2038,6 @@ public sealed partial class Workspace
             MinHeight = 32,
             BorderBrush = PanelStrokeBrush(),
             Background = ClearBrush(),
-            CornerRadius = new CornerRadius(Theme.RadiusField),
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         page.Children.Add(search);
@@ -2688,7 +2683,7 @@ public sealed partial class Workspace
         var header = new Border
         {
             Background = ClearBrush(),
-            CornerRadius = new CornerRadius(Theme.RadiusField),
+            CornerRadius = new CornerRadius(Theme.RadiusCard),
             Child = headerGrid,
         };
         header.PointerEntered += (_, _) => header.Background = CardHoverBrush();
@@ -2701,8 +2696,8 @@ public sealed partial class Workspace
             // The header is the whole card while closed; with the body open it is only the
             // top edge, so its hover fill must be square where the separator follows.
             header.CornerRadius = open
-                ? new CornerRadius(Theme.RadiusField, Theme.RadiusField, 0, 0)
-                : new CornerRadius(Theme.RadiusField);
+                ? new CornerRadius(Theme.RadiusCard, Theme.RadiusCard, 0, 0)
+                : new CornerRadius(Theme.RadiusCard);
             chevron.Glyph = open ? "\uE70D" : "\uE76C";
         };
 
@@ -2716,7 +2711,7 @@ public sealed partial class Workspace
 
         page.Children.Add(new Border
         {
-            CornerRadius = new CornerRadius(Theme.RadiusField),
+            CornerRadius = new CornerRadius(Theme.RadiusCard),
             BorderThickness = new Thickness(1),
             BorderBrush = PanelStrokeBrush(),
             Background = SettingsCardFillBrush(),
@@ -2736,7 +2731,7 @@ public sealed partial class Workspace
             Child = grid,
             Tag = SettingsInnerRowTag,
             CornerRadius = last
-                ? new CornerRadius(0, 0, Theme.RadiusField, Theme.RadiusField)
+                ? new CornerRadius(0, 0, Theme.RadiusCard, Theme.RadiusCard)
                 : new CornerRadius(0),
         };
         _settingsRows.Add((_settingsBuildingPage, title, null, host));
@@ -3203,7 +3198,6 @@ public sealed partial class Workspace
         {
             MinWidth = SettingsSelectMinWidth,
             BorderBrush = PanelStrokeBrush(),
-            CornerRadius = new CornerRadius(Theme.RadiusField),
             VerticalAlignment = VerticalAlignment.Center,
         };
         foreach (string item in items) box.Items.Add(item);
@@ -3227,7 +3221,6 @@ public sealed partial class Workspace
         {
             MinWidth = SettingsFontMinWidth,
             BorderBrush = PanelStrokeBrush(),
-            CornerRadius = new CornerRadius(Theme.RadiusField),
             IsEditable = true,
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -3340,7 +3333,6 @@ public sealed partial class Workspace
             SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline,
             Width = 150,
             BorderBrush = PanelStrokeBrush(),
-            CornerRadius = new CornerRadius(Theme.RadiusField),
             VerticalAlignment = VerticalAlignment.Center,
         };
         box.ValueChanged += (_, args) =>
@@ -3383,7 +3375,6 @@ public sealed partial class Workspace
             // Wide enough that the value stays readable while the clear button is showing.
             Width = 80,
             BorderBrush = PanelStrokeBrush(),
-            CornerRadius = new CornerRadius(Theme.RadiusField),
             VerticalAlignment = VerticalAlignment.Center,
         };
         var slider = new Slider
@@ -3486,7 +3477,6 @@ public sealed partial class Workspace
             Width = width,
             BorderBrush = PanelStrokeBrush(),
             Background = ClearBrush(),
-            CornerRadius = new CornerRadius(Theme.RadiusField),
             VerticalContentAlignment = VerticalAlignment.Center,
         };
 
@@ -3532,7 +3522,6 @@ public sealed partial class Workspace
         {
             Content = label,
             MinWidth = 0,
-            CornerRadius = new CornerRadius(Theme.RadiusControl),
             BorderBrush = stroke,
             Background = clear,
             Foreground = TextBodyBrush(),
@@ -3627,7 +3616,6 @@ public sealed partial class Workspace
             MinWidth = 0,
             MinHeight = 0,
             Padding = new Thickness(8, 4, 8, 4),
-            CornerRadius = new CornerRadius(Theme.RadiusControl),
             BorderThickness = new Thickness(1),
             BorderBrush = stroke,
             Background = fill,
@@ -3679,7 +3667,6 @@ public sealed partial class Workspace
             FontSize = NoteSize,
             TextAlignment = TextAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
-            CornerRadius = new CornerRadius(Theme.RadiusControl),
             BorderThickness = new Thickness(1),
             BorderBrush = PanelStrokeBrush(),
             Background = ClearBrush(),

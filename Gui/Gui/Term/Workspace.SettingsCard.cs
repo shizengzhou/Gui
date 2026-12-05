@@ -55,7 +55,7 @@ public sealed partial class Workspace
             MinHeight = SettingsCardHeight,
             // The container's own inset: 16 DIP before the header, with a per-page right inset.
             Padding = new Thickness(16, 0, rightInset, 0),
-            CornerRadius = new CornerRadius(Theme.RadiusField),
+            CornerRadius = new CornerRadius(Theme.RadiusCard),
             BorderThickness = new Thickness(1),
             BorderBrush = PanelStrokeBrush(),
             Background = SettingsCardFillBrush(),
