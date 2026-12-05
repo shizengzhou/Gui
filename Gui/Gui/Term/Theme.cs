@@ -179,8 +179,8 @@ public static class Theme
                     : lightTheme ? Rgba(0x94, 0, 0, 0) : Rgba(0x80, 255, 255, 255);
 
     public static Color ChipHoverFor(bool lightTheme) =>
-        CustomTheme ? Tint(lightTheme ? (byte)0x14 : (byte)0x12, Terminal.Foreground)
-                    : lightTheme ? Rgba(0x14, 0, 0, 0) : Rgba(0x12, 255, 255, 255);
+        CustomTheme ? Tint(lightTheme ? (byte)0x14 : (byte)0x1A, Terminal.Foreground)
+                    : lightTheme ? Rgba(0x14, 0, 0, 0) : Rgba(0x1A, 255, 255, 255);
 
     public static Color TextStrong() => TextStrongFor(Light);
     public static Color TextBody() => TextBodyFor(Light);
