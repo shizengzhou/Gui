@@ -1017,7 +1017,7 @@ public sealed partial class Workspace
             {
                 Height = RowHeight,
                 Padding = new Thickness(10, 0, 10, 0),
-                CornerRadius = new CornerRadius(Theme.RadiusField),
+                CornerRadius = new CornerRadius(Theme.RadiusControl),
                 Background = ClearBrush(),
                 Tag = index,
             };
