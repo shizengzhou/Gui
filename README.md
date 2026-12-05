@@ -48,6 +48,16 @@ dotnet run --project tests/Gui.PerfTests -c Release # parse / per-frame / scroll
 ./tests/osc7501.ps1                                 # program-status badge through a real pane
 ```
 
+## Known issues
+
+- A typed space in Windows PowerShell 5.1 leaves a black block at the end of the input line on
+  light themes. The inbox PSReadLine 2.0.0 redraws the line with an explicit `ESC[40m` black
+  background; old conhost builds corrected that with a PowerShell-only compatibility shim, which
+  Windows Terminal / OpenConsole removed in 2024 ("Remove VT color quirk for PowerShell",
+  microsoft/terminal#17666). Gui renders the stream faithfully, so the fix is on the shell side:
+  upgrade PSReadLine (`Install-Module PSReadLine -Scope CurrentUser -Force`, after enabling
+  TLS 1.2) or use PowerShell 7; a dark theme hides it. See microsoft/terminal#6807.
+
 ## Thanks
 
 **[Ghostty](https://github.com/ghostty-org/ghostty)**

@@ -46,6 +46,16 @@ dotnet run --project tests/Gui.PerfTests -c Release # 解析 / 每帧读路径 /
 ./tests/osc7501.ps1                                 # 用真实窗格验证程序状态徽标
 ```
 
+## 已知问题
+
+- Windows PowerShell 5.1 在输入行按空格，浅色主题下会在行尾留一个黑块。系统自带的 PSReadLine
+  2.0.0 重绘输入行时用 `ESC[40m` 显式写黑底；旧的 conhost 有一个只针对 PowerShell 的兼容 shim
+  把它修正回默认背景，而 Windows Terminal / OpenConsole 在 2024 年删掉了这个 shim
+  （"Remove VT color quirk for PowerShell"，microsoft/terminal#17666）。Gui 如实渲染字节流，
+  所以修复在 shell 一侧：升级 PSReadLine（先启用 TLS 1.2，再
+  `Install-Module PSReadLine -Scope CurrentUser -Force`）或改用 PowerShell 7；深色主题下也
+  看不出来。参见 microsoft/terminal#6807。
+
 ## 致谢
 
 **[Ghostty](https://github.com/ghostty-org/ghostty)**
