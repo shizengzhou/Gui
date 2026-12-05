@@ -3866,7 +3866,7 @@ public sealed class TerminalPane
             },
             PrimaryButtonText = Strings.PasteAnyway,
             CloseButtonText = Strings.Cancel,
-            DefaultButton = ContentDialogButton.Close,
+            DefaultButton = ContentDialogButton.Primary,
         };
         return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }
