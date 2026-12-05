@@ -61,6 +61,12 @@ public sealed class TerminalPane
     private static readonly TimeSpan RestoredExitHold = TimeSpan.FromSeconds(3);
 
     private readonly ContentControl _host;
+    /// <summary>
+    /// The element the workspace places in a split cell. It only ever wraps the pane's
+    /// content, so a close animation can shrink this host without re-parenting the canvas
+    /// (a mid-animation re-parent reloads the Win2D canvas and blanks its content).
+    /// </summary>
+    private readonly Grid _visual = new();
     private readonly Border _frame;
     private readonly Grid _frameRoot;
     private readonly CanvasControl _canvas;
@@ -1018,6 +1024,7 @@ public sealed class TerminalPane
             Background = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0)),
             Content = _frame,
         };
+        _visual.Children.Add(_host);
 
         // Subscribe before the config lands: a cached background image is handed over
         // synchronously, and the pane still has to repaint once it is ready.
@@ -1149,7 +1156,10 @@ public sealed class TerminalPane
         UpdateShellIcon();
     }
 
-    public FrameworkElement Visual => _host;
+    public FrameworkElement Visual => _visual;
+
+    /// <summary>The pane's own content, pinned inside <see cref="Visual"/> during a close.</summary>
+    internal FrameworkElement PaneContent => _host;
 
     /// <summary>Icon of the shell this pane spawned, shared with the tab chip.</summary>
     public ImageSource? ShellIconSource =>
