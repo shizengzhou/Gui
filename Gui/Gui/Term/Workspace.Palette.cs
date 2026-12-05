@@ -2145,13 +2145,20 @@ public sealed partial class Workspace
             body.Children.Add(header);
 
             // A TextBlock with a Hyperlink inline rather than a HyperlinkButton: the whole
-            // dialog's text is selectable, and the URL stays clickable.
+            // dialog's text is selectable, and the URL stays clickable. The link keeps the
+            // button's look (no underline) and only its glyphs are the hit area, because the
+            // block measures to the text instead of stretching across the dialog.
             var repository = new TextBlock
             {
                 FontSize = Theme.FontBody,
                 IsTextSelectionEnabled = true,
+                HorizontalAlignment = HorizontalAlignment.Left,
             };
-            var repositoryLink = new Hyperlink { NavigateUri = new Uri(RepositoryUrl) };
+            var repositoryLink = new Hyperlink
+            {
+                NavigateUri = new Uri(RepositoryUrl),
+                UnderlineStyle = UnderlineStyle.None,
+            };
             repositoryLink.Inlines.Add(new Run { Text = RepositoryUrl });
             repository.Inlines.Add(repositoryLink);
             body.Children.Add(repository);
