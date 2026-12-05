@@ -680,6 +680,9 @@ public sealed partial class Workspace
             _config.ShowTabBar = false;
             _config.Compact = true;
         }
+        // The file was read into the same instance, so a settings page that kept its
+        // controls has to be told that what it was built from has changed.
+        Config.BumpRevision();
         RefreshKeybinds();
 
         // Split panes keep their own copy of the config (their session command and working
@@ -1079,11 +1082,14 @@ public sealed partial class Workspace
         // underline); refresh them in the same pass.
         RefreshSettingsBrushes();
 
-        // A rebuilt page leaves its old buttons behind; drop them as they go.
+        // A rebuilt page or chrome leaves its old buttons behind; a button whose tree is no
+        // longer connected to a XAML root (or that lost its parent) belongs to a dropped
+        // subtree, so the reference is dropped as it goes instead of keeping that subtree
+        // alive through the button's parent chain.
         for (int i = _chromeButtons.Count - 1; i >= 0; i--)
         {
             ChromeButton button = _chromeButtons[i];
-            if (button.Parent is null && button.XamlRoot is null)
+            if (button.XamlRoot is null || button.Parent is null)
             {
                 _chromeButtons.RemoveAt(i);
                 continue;

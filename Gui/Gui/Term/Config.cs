@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
 using Microsoft.Win32;
 
 namespace Gui.Term;
@@ -2752,6 +2753,19 @@ public sealed class Config
 
     // ---------------- persistence ----------------
 
+    private static int _revision;
+
+    /// <summary>
+    /// Bumped whenever a persisted value changes (a save, or a reload that copied a fresh
+    /// file into this config). The settings page builds from the config once and compares
+    /// this number when it is reopened, so it keeps its live controls until something
+    /// actually changed — Windows Terminal's UpdateSettings model at page granularity.
+    /// </summary>
+    public static int Revision => Volatile.Read(ref _revision);
+
+    /// <summary>Marks the in-memory configuration as changed.</summary>
+    internal static void BumpRevision() => Interlocked.Increment(ref _revision);
+
     /// <summary>
     /// Rewrites one "key = value" line in place (appending it when missing) so a
     /// runtime setting change survives the next start.
@@ -2812,6 +2826,7 @@ public sealed class Config
         {
             // A failed save must not take the app down.
         }
+        BumpRevision();
     }
 
     /// <summary>
@@ -2887,14 +2902,18 @@ public sealed class Config
         {
             // A failed save must not take the app down.
         }
+        BumpRevision();
     }
 
     /// <summary>
     /// Replaces one repeatable option's parsed values after the settings page rewrote them,
     /// so a live rebuild sees the change without re-reading the file.
     /// </summary>
-    public void ReplaceValues(string key, IReadOnlyList<string> values) =>
+    public void ReplaceValues(string key, IReadOnlyList<string> values)
+    {
         _values[key] = new List<string>(values);
+        BumpRevision();
+    }
 
     /// <summary>
     /// Creates an empty config file when one does not exist yet. Every key falls back to its
