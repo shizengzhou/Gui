@@ -362,7 +362,8 @@ public sealed partial class Workspace
         {
             PlaceholderText = Strings.SettingsSearch,
             Height = 32,
-            Margin = new Thickness(4, 0, 4, 8),
+            // Leave room for the search glyph inside the field.
+            Padding = new Thickness(32, 5, 6, 6),
             CornerRadius = new CornerRadius(Theme.RadiusField),
         };
         AutomationProperties.SetName(_settingsSearchBox, Strings.SettingsSearch);
@@ -374,7 +375,15 @@ public sealed partial class Workspace
             args.Handled = true;
             RevealSettingsRow(hit.Page, hit.Title, hit.Occurrence);
         };
-        panel.Children.Add(_settingsSearchBox);
+
+        FontIcon searchIcon = Glyph('\uE721', 16, SurfaceIconFaintBrush());
+        searchIcon.HorizontalAlignment = HorizontalAlignment.Left;
+        searchIcon.Margin = new Thickness(10, 0, 0, 0);
+        searchIcon.IsHitTestVisible = false;
+        var searchHost = new Grid { Margin = new Thickness(4, 0, 4, 8) };
+        searchHost.Children.Add(_settingsSearchBox);
+        searchHost.Children.Add(searchIcon);
+        panel.Children.Add(searchHost);
 
         panel.Children.Add(SettingsNavItem("general", '\uE713', Strings.SettingsNavGeneral));
         panel.Children.Add(SettingsNavItem("appearance", '\uE790', Strings.SettingsNavAppearance));
