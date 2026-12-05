@@ -2780,7 +2780,7 @@ public sealed partial class Workspace
 
         OpenTab(ProfileDirectory(profile),
             string.IsNullOrWhiteSpace(profile.Command) ? null : profile.Command,
-            profile.Name);
+            null);
     }
 
     private void LaunchElevatedWindow(TerminalProfile profile)
