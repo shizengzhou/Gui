@@ -162,6 +162,25 @@ public sealed partial class Workspace
     /// <summary>Theme is process-wide, so a committed change has to reach the other windows.</summary>
     private void BroadcastTheme() => App.ApplyThemeToOtherWindows(this, _config);
 
+    /// <summary>
+    /// Follows a live OS appearance change when "window-theme = system": re-selects the half
+    /// of "theme" that applies and repaints. A window that forces light or dark stays put.
+    /// </summary>
+    internal void ApplySystemTheme()
+    {
+        if (_config.WindowThemeMode != "system") return;
+        bool light = Config.SystemUsesLightTheme();
+        if (light == _config.WindowLight && light == Theme.WindowLight) return;
+
+        Theme.WindowLight = light;
+        _config.WindowLight = light;
+        _config.SetTheme(_config.ThemeValue);
+        Theme.Light = _config.LightTheme;
+        Theme.Terminal = _config.TerminalTheme;
+        RefreshTheme();
+        Diag.Log("theme", $"system appearance: {(light ? "light" : "dark")}");
+    }
+
     private void RefreshTheme()
     {
         // Shared brushes update in place, which also refreshes the colors captured by

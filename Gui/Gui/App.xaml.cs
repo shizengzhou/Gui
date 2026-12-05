@@ -34,6 +34,14 @@ public partial class App : Application
     /// <summary>The CLI control channel, started with the first window.</summary>
     private Term.IpcServer? _ipc;
 
+    /// <summary>
+    /// Windows' own light/dark appearance, watched so "window-theme = system" follows the OS
+    /// without a restart. ColorValuesChanged arrives on a worker thread, so the repaint is
+    /// marshalled through <see cref="_uiQueue"/>.
+    /// </summary>
+    private Windows.UI.ViewManagement.UISettings? _uiSettings;
+    private Microsoft.UI.Dispatching.DispatcherQueue? _uiQueue;
+
     /// <summary>The config read at startup; "window-save-state" and language live here.</summary>
     private readonly Term.Config _config;
 
@@ -224,6 +232,7 @@ public partial class App : Application
             // when a window or the drop-down is first shown.
             Term.QuickTerminal.Install(_config);
             Term.GlobalKeys.Apply(_config);
+            ListenForSystemTheme();
 
             // Read the shell's icon while the first window is still being built: the chip of a
             // restored background tab is drawn long before its shell starts, and a cold icon
@@ -592,6 +601,39 @@ public partial class App : Application
         }
 
         Term.QuickTerminal.ApplyThemeFrom(config);
+    }
+
+    /// <summary>
+    /// Subscribes to Windows' light/dark appearance so "window-theme = system" follows it
+    /// live. UISettings raises the event on a worker thread; the repaint has to run on the
+    /// window's UI thread.
+    /// </summary>
+    private void ListenForSystemTheme()
+    {
+        _uiQueue ??= Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+        if (_uiSettings is not null || _uiQueue is null) return;
+
+        try
+        {
+            _uiSettings = new Windows.UI.ViewManagement.UISettings();
+            _uiSettings.ColorValuesChanged += (_, _) => _uiQueue.TryEnqueue(ApplySystemTheme);
+            Diag.Log("theme", "listening for system appearance changes");
+        }
+        catch (Exception error)
+        {
+            Diag.Warn("theme", $"system appearance listener unavailable: {error.Message}");
+        }
+    }
+
+    /// <summary>Repaints every window that follows the OS appearance after it changed.</summary>
+    private void ApplySystemTheme()
+    {
+        foreach (Window window in _windows)
+        {
+            if (window is MainWindow main) main.Workspace?.ApplySystemTheme();
+        }
+
+        Term.QuickTerminal.ApplySystemTheme();
     }
 
     /// <summary>
