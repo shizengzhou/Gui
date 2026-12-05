@@ -945,7 +945,7 @@ public sealed partial class Workspace
                 Strings.SettingsConfirmCloseRunning, Strings.SettingsConfirmCloseAlways,
                 Strings.SettingsConfirmCloseNever,
             },
-            confirmCloseIndex, 130, ApplyConfirmCloseSurfaceChoice);
+            confirmCloseIndex, ApplyConfirmCloseSurfaceChoice);
 
         page.Children.Add(SettingsGroup(Strings.SettingsWindow, SettingsCard(
             SettingsRow(Strings.SettingsWindowSaveState, null,
@@ -1277,7 +1277,7 @@ public sealed partial class Workspace
         bool languageConfigured = _config.Values.ContainsKey("language");
         int languageIndex = !languageConfigured ? 2 : _config.Language == Language.Chinese ? 1 : 0;
         ComboBox language = SettingsSelect(
-            new[] { "English", "简体中文", Strings.FollowSystem }, languageIndex, 130,
+            new[] { "English", "简体中文", Strings.FollowSystem }, languageIndex,
             index => ApplyLanguageChoice(languages[Math.Clamp(index, 0, 2)].Value));
 
         int windowThemeIndex = _config.WindowThemeMode switch
@@ -1287,7 +1287,7 @@ public sealed partial class Workspace
             _ => 0,
         };
         FrameworkElement windowTheme = SettingsSelect(
-            new[] { Strings.FollowSystem, Strings.Light, Strings.Dark }, windowThemeIndex, 110,
+            new[] { Strings.FollowSystem, Strings.Light, Strings.Dark }, windowThemeIndex,
             index => ApplyWindowThemeChoice(index switch
             {
                 1 => "light",
@@ -1303,7 +1303,7 @@ public sealed partial class Workspace
         };
         FrameworkElement placement = SettingsSelect(
             new[] { Strings.SettingsTabTop, Strings.SettingsTabLeft, Strings.SettingsTabRight },
-            placementIndex, 110, index => DeferSettingsChange(() => SetTabPlacement(index switch
+            placementIndex, index => DeferSettingsChange(() => SetTabPlacement(index switch
             {
                 1 => "left",
                 2 => "right",
@@ -1312,7 +1312,7 @@ public sealed partial class Workspace
 
         FrameworkElement paneHeader = SettingsSelect(
             new[] { Strings.SettingsPaneHeaderShow, Strings.SettingsPaneHeaderHidden },
-            _config.PaneHeader == "hidden" ? 1 : 0, 110,
+            _config.PaneHeader == "hidden" ? 1 : 0,
             index => ApplyPaneHeaderChoice(index == 1 ? "hidden" : "show"));
 
         page.Children.Add(SettingsGroup(null, SettingsCard(
@@ -1363,7 +1363,7 @@ public sealed partial class Workspace
         int positionIndex = Array.IndexOf(positionValues, _config.BackgroundImagePosition);
         if (positionIndex < 0) positionIndex = 4;
         ComboBox imagePosition = SettingsSelect(
-            positionLabels, positionIndex, 130,
+            positionLabels, positionIndex,
             index => ApplyBackgroundImagePositionChoice(positionValues[index]));
 
         string[] fitValues = { "contain", "cover", "stretch", "none" };
@@ -1375,7 +1375,7 @@ public sealed partial class Workspace
         int fitIndex = Array.IndexOf(fitValues, _config.BackgroundImageFit);
         if (fitIndex < 0) fitIndex = 0;
         ComboBox imageFit = SettingsSelect(
-            fitLabels, fitIndex, 130,
+            fitLabels, fitIndex,
             index => ApplyBackgroundImageFitChoice(fitValues[index]));
 
         FrameworkElement imageOpacityRow = SettingsPercentSlider(
@@ -1537,7 +1537,7 @@ public sealed partial class Workspace
         startupRows.Add(SettingsRow(Strings.SettingsNewTabPosition, null,
             SettingsSelect(
                 new[] { Strings.SettingsNewTabPositionCurrent, Strings.SettingsNewTabPositionEnd },
-                _config.NewTabPosition == "end" ? 1 : 0, 110,
+                _config.NewTabPosition == "end" ? 1 : 0,
                 index => ApplyNewTabPositionChoice(index == 1 ? "end" : "current"))));
         startupRows.Add(SettingsRow(Strings.SettingsTabInheritWorkingDirectory, null,
             SettingsSwitch(_config.TabInheritWorkingDirectory, ApplyTabInheritWorkingDirectoryChoice)));
@@ -1549,7 +1549,6 @@ public sealed partial class Workspace
         ComboBox fontFamilies = SettingsFontSelect(
             families,
             _config.FontFamily.Length > 0 ? _config.FontFamily : DefaultFontFamily,
-            240,
             ApplyFontFamilyChoice);
 
         page.Children.Add(SettingsGroup(Strings.SettingsFont, SettingsCard(
@@ -1574,7 +1573,7 @@ public sealed partial class Workspace
                 Strings.SettingsCursorBlock, Strings.SettingsCursorBlockHollow,
                 Strings.SettingsCursorBar, Strings.SettingsCursorUnderline,
             },
-            cursorIndex, 130, index => ApplyCursorStyle(index switch
+            cursorIndex, index => ApplyCursorStyle(index switch
             {
                 1 => "block_hollow",
                 2 => "bar",
@@ -1606,13 +1605,13 @@ public sealed partial class Workspace
             SettingsRow(Strings.SettingsCopyOnSelect, null,
                 SettingsSwitch(_config.CopyOnSelect, ApplyCopyOnSelectChoice)),
             SettingsRow(Strings.SettingsRightClickAction, null,
-                SettingsSelect(rightClickActions, rightClickIndex, 150, ApplyRightClickActionChoice)))));
+                SettingsSelect(rightClickActions, rightClickIndex, ApplyRightClickActionChoice)))));
 
         page.Children.Add(SettingsGroup(Strings.SettingsScrolling, SettingsCard(
             SettingsRow(Strings.SettingsScrollbar, null,
                 SettingsSelect(
                     new[] { Strings.SettingsScrollbarSystem, Strings.SettingsScrollbarNever },
-                    _config.Scrollbar == "never" ? 1 : 0, 110,
+                    _config.Scrollbar == "never" ? 1 : 0,
                     index => ApplyScrollbarChoice(index == 1 ? "never" : "system"))))));
 
         // "custom-shader" is repeatable, so the chain is one row per shader plus an add row;
@@ -1656,7 +1655,7 @@ public sealed partial class Workspace
         };
         FrameworkElement when = SettingsSelect(
             new[] { Strings.SettingsNotifyNever, Strings.SettingsNotifyUnfocused, Strings.SettingsNotifyAlways },
-            mode, 130, index => ApplyNotifyMode(index switch
+            mode, index => ApplyNotifyMode(index switch
             {
                 2 => "always",
                 0 => "never",
@@ -3042,7 +3041,7 @@ public sealed partial class Workspace
         }
 
         return SettingsRow(Strings.SettingsNewTabProfile, null,
-            SettingsSelect(names, index, 180, choice => ApplyNewTabProfileChoice(profiles[choice])));
+            SettingsSelect(names, index, choice => ApplyNewTabProfileChoice(profiles[choice])));
     }
 
     private void ApplyNewTabProfileChoice(TerminalProfile profile)
@@ -3168,12 +3167,17 @@ public sealed partial class Workspace
         return null;
     }
 
+    // Settings combo boxes size to their text; these minimums only keep very short items
+    // from collapsing, the font picker's being wider because it carries a family name.
+    private const double SettingsSelectMinWidth = 80;
+    private const double SettingsFontMinWidth = 120;
+
     private ComboBox SettingsSelect(
-        IReadOnlyList<string> items, int selectedIndex, double width, Action<int> changed)
+        IReadOnlyList<string> items, int selectedIndex, Action<int> changed)
     {
         var box = new ComboBox
         {
-            Width = width,
+            MinWidth = SettingsSelectMinWidth,
             BorderBrush = PanelStrokeBrush(),
             CornerRadius = new CornerRadius(Theme.RadiusField),
             VerticalAlignment = VerticalAlignment.Center,
@@ -3193,12 +3197,11 @@ public sealed partial class Workspace
     /// name the renderer resolves; a name typed by hand is taken literally.
     /// </summary>
     private ComboBox SettingsFontSelect(
-        IReadOnlyList<FontCache.FontFamilyChoice> items, string current, double width,
-        Action<string> changed)
+        IReadOnlyList<FontCache.FontFamilyChoice> items, string current, Action<string> changed)
     {
         var box = new ComboBox
         {
-            Width = width,
+            MinWidth = SettingsFontMinWidth,
             BorderBrush = PanelStrokeBrush(),
             CornerRadius = new CornerRadius(Theme.RadiusField),
             IsEditable = true,
