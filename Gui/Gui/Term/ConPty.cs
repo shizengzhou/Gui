@@ -295,6 +295,12 @@ internal sealed partial class ConPty : IDisposable
                 variables[name] = entry.Value as string ?? string.Empty;
         }
 
+        // Refresh PATH for every new pane instead of handing down the snapshot Gui inherited
+        // at launch. An installer that writes PATH after Gui started (starship, winget, ...) is
+        // otherwise invisible to every shell until the app restarts.
+        variables["PATH"] = RegistryPath.Rebuild(
+            variables.TryGetValue("PATH", out string? inheritedPath) ? inheritedPath : null);
+
         if (hasTerm) variables["TERM"] = term;
         // Programs inside a pane detect what the terminal can do through TERM_PROGRAM: the
         // kitty graphics protocol here, which "gui +list-fonts" uses for its font previews.
