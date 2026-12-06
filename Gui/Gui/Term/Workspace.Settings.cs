@@ -796,6 +796,10 @@ public sealed partial class Workspace
             {
                 try
                 {
+                    // The page may have been built by the click that led here, so its extent is
+                    // still unmeasured and ChangeView would be dropped, leaving the page at the
+                    // top. Measure it first so the offset below is applied.
+                    scroller.UpdateLayout();
                     double y = row.TransformToVisual(content)
                         .TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
                     scroller.ChangeView(null, Math.Max(0, y - 24), null, disableAnimation: true);
