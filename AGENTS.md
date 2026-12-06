@@ -58,7 +58,10 @@ dotnet test tests/Gui.LogicTests -c Release
 dotnet run --project tests/Gui.PerfTests -c Release
 
 # Performance regression, GUI side (start-up, shell hand-off, idle CPU, private bytes);
-# builds Release x64 unless -NoBuild, records the baseline with -Save
+# builds Release x64 unless -NoBuild, records the baseline with -Save. The churn phases ask
+# the app for a "gc" on its control pipe before each reading; splitRetainedMb is the growth
+# between two equal open/close rounds, so a pane that stays alive after closing shows up
+# while GC lag and the allocator's high-water mark do not.
 ./tests/perf-gui.ps1
 
 # Compare Gui with the Windows Terminal and otty installed on this machine: start-up to
@@ -76,6 +79,11 @@ dotnet run --project tests/Gui.PerfTests -c Release
 # OSC 7501 program-status badge: feeds reports through a real pane and reads the header
 # back with UI Automation (blocked + message, working + progress, cleared)
 ./tests/osc7501.ps1
+
+# Split layout: repeated splits in one direction, then closing the pane at the opposite
+# end, must leave every survivor laid out across the window. A stale animation clip used to
+# blank the far half; the check pins all four chords and verifies each survivor's header.
+./tests/split-layout.ps1
 
 # Installers: tests, publish and Inno Setup in one step; the version is stamped into the
 # exe, the setups and their file names. One version yields two payloads per architecture:
@@ -161,6 +169,17 @@ solution and runs both test suites on Windows.
 
 The `Gui` folder names contain spaces and parentheses — quote paths in shell commands
 (`cd "Gui/Gui (Package)"`).
+
+## Bug fixes and regression tests
+
+Every bug that a test can cover gets a regression test together with the fix: the test has to
+fail without the change and pass with it, so the same bug cannot come back unnoticed. Pure
+logic (config parsing, keybinds, selection and cell rules, state machines, geometry, protocol
+parsing) belongs in `tests/Gui.LogicTests`, the native surface in `tests/Gui.AbiTests`, and
+behavior that only a window shows in the PowerShell harnesses (`tests/perf-gui.ps1`,
+`tests/osc7501.ps1`, ...). Name the test after the symptom it pins down. When a failure truly
+cannot be tested in this repo, say so in the change description and record the manual check
+that was used instead.
 
 ## Diagnostics
 

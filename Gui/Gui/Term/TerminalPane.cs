@@ -61,6 +61,12 @@ public sealed partial class TerminalPane
     private static readonly TimeSpan RestoredExitHold = TimeSpan.FromSeconds(3);
 
     private readonly ContentControl _host;
+    /// <summary>
+    /// The element the workspace places in a split cell. It only ever wraps the pane's
+    /// content, so a close animation can shrink this host without re-parenting the canvas
+    /// (a mid-animation re-parent reloads the Win2D canvas and blanks its content).
+    /// </summary>
+    private readonly Grid _visual = new();
     private readonly Border _frame;
     private readonly Grid _frameRoot;
     private readonly CanvasControl _canvas;
@@ -258,6 +264,7 @@ public sealed partial class TerminalPane
     private double _selectPointerY;
     private ushort _cols = 80;
     private ushort _rows = 24;
+    private bool _sized;
 
     // "progress-style": OSC 9;4 progress drawn across the top of the terminal surface.
     private readonly ProgressBar _progressBar;
@@ -1018,6 +1025,7 @@ public sealed partial class TerminalPane
             Background = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0)),
             Content = _frame,
         };
+        _visual.Children.Add(_host);
 
         // Subscribe before the config lands: a cached background image is handed over
         // synchronously, and the pane still has to repaint once it is ready.
@@ -1149,7 +1157,10 @@ public sealed partial class TerminalPane
         UpdateShellIcon();
     }
 
-    public FrameworkElement Visual => _host;
+    public FrameworkElement Visual => _visual;
+
+    /// <summary>The pane's own content, pinned inside <see cref="Visual"/> during a close.</summary>
+    internal FrameworkElement PaneContent => _host;
 
     /// <summary>Icon of the shell this pane spawned, shared with the tab chip.</summary>
     public ImageSource? ShellIconSource =>
@@ -2508,7 +2519,10 @@ public sealed partial class TerminalPane
     private void ScheduleResize(ushort cols, ushort rows)
     {
         // The first size is the one the shell has to start at; nothing to coalesce yet.
-        if (_cols == 0 || _dispatcher is null)
+        // A restored pane writes its snapshot and starts ConPTY at whatever _cols/_rows
+        // hold, so deferring this size leaves both at the 80x24 seed and the resize that
+        // later reflows them moves the shell's prompt out from under the restored text.
+        if (!_sized || _dispatcher is null)
         {
             ApplyResize(cols, rows);
             return;
@@ -2542,6 +2556,7 @@ public sealed partial class TerminalPane
     private void ApplyResize(ushort cols, ushort rows)
     {
         if (cols < 2 || rows < 2) return;
+        _sized = true;
         _cols = cols;
         _rows = rows;
         _session.Resize(cols, rows, PhysicalCellMetrics());
@@ -3856,7 +3871,7 @@ public sealed partial class TerminalPane
             },
             PrimaryButtonText = Strings.PasteAnyway,
             CloseButtonText = Strings.Cancel,
-            DefaultButton = ContentDialogButton.Close,
+            DefaultButton = ContentDialogButton.Primary,
         };
         return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }

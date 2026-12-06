@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Windows.Foundation;
 using Windows.UI.Text;
 
@@ -243,7 +244,14 @@ public sealed partial class Workspace
 
     /// <summary>
     /// The surviving side of the split grows to the full parent extent while the closing
-    /// pane keeps its size and is pushed out past the boundary; the parent clip hides it.
+    /// pane keeps its size and slides out past the boundary; the parent clip hides it.
+    ///
+    /// The timing lives in a Storyboard, the way Windows Terminal animates a split close:
+    /// the closing track becomes Auto and the pane's wrapper is what the animation shrinks,
+    /// so the surviving star track grows as it does. The content inside keeps its original
+    /// size (and moves out at the same rate), which keeps its shell from reflowing. There is
+    /// no per-frame timer here; a ticking closure over the pane's visual is what used to pin
+    /// the whole XAML tree, and its shared GPU surface, after the pane was closed.
     /// </summary>
     private void AnimatePaneExit(TerminalPane pane, bool vertical, bool closingIsFirst)
     {
@@ -280,17 +288,27 @@ public sealed partial class Workspace
             Rect = new Rect(0, 0, parent.ActualWidth, parent.ActualHeight),
         };
 
-        // Keep the closing pane at its current size so its terminal does not reflow, and
-        // pin it to the outer edge. Its grid column (or row) is then collapsed frame by
-        // frame, which grows the surviving star-sized side.
-        RowDefinition? rowDefinition = null;
-        ColumnDefinition? column = null;
+        // Collapse the 6 DIP gutter once instead of interpolating it on every frame: each
+        // spacing change re-measures the whole split grid.
+        parent.ColumnSpacing = 0;
+        parent.RowSpacing = 0;
+
+        int row = Grid.GetRow(element);
+        int column = Grid.GetColumn(element);
+
+        // The pane's wrapper is already the grid child, so it can be resized in place: its
+        // track becomes Auto and the survivor's star track eats the freed space as the
+        // wrapper shrinks. The content keeps the size it had, pinned to the outer edge, and
+        // slides out with the collapsing boundary — nothing is re-parented mid-animation,
+        // which would reload the Win2D canvas and blank the pane.
+        FrameworkElement content = pane.PaneContent;
         if (vertical)
         {
             element.Height = closingExtent;
             element.VerticalAlignment = closingIsFirst ? VerticalAlignment.Top : VerticalAlignment.Bottom;
-            rowDefinition = parent.RowDefinitions[closingIsFirst ? 0 : 2];
-            rowDefinition.Height = new GridLength(closingExtent);
+            content.Height = closingExtent;
+            content.VerticalAlignment = element.VerticalAlignment;
+            parent.RowDefinitions[row].Height = GridLength.Auto;
             // The gap track would otherwise stay as a 6 DIP strip at the edge while the
             // survivor grows; the grid is thrown away once the animation settles.
             if (parent.RowDefinitions.Count > 2)
@@ -300,58 +318,73 @@ public sealed partial class Workspace
         {
             element.Width = closingExtent;
             element.HorizontalAlignment = closingIsFirst ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-            column = parent.ColumnDefinitions[closingIsFirst ? 0 : 2];
-            column.Width = new GridLength(closingExtent);
+            content.Width = closingExtent;
+            content.HorizontalAlignment = element.HorizontalAlignment;
+            parent.ColumnDefinitions[column].Width = GridLength.Auto;
             if (parent.ColumnDefinitions.Count > 2)
                 parent.ColumnDefinitions[1].Width = new GridLength(0);
         }
 
-        var timer = _dispatcher.CreateTimer();
-        timer.Interval = TimeSpan.FromMilliseconds(16);
+        var shift = new CompositeTransform();
+        content.RenderTransform = shift;
+        double sign = closingIsFirst ? -1.0 : 1.0;
 
-        DateTime start = DateTime.UtcNow;
-        float sign = closingIsFirst ? -1.0f : 1.0f;
-        const double duration = 110.0;
-        // Collapse the 6 DIP gutter once instead of interpolating it on every frame: each
-        // spacing change re-measures the whole split grid.
-        parent.ColumnSpacing = 0;
-        parent.RowSpacing = 0;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var duration = new Duration(TimeSpan.FromMilliseconds(110));
 
-        timer.Tick += (_, _) =>
+        var shrink = new DoubleAnimation
         {
-            double elapsed = (DateTime.UtcNow - start).TotalMilliseconds;
-            double progress = Math.Clamp(elapsed / duration, 0.0, 1.0);
-            // Ease-out cubic: fast start, gentle settle.
-            double eased = 1.0 - Math.Pow(1.0 - progress, 3.0);
-            double remaining = closingExtent * (1.0 - eased);
-            float pushed = sign * (float)(closingExtent * eased);
-
-            if (vertical)
-            {
-                if (rowDefinition is not null) rowDefinition.Height = new GridLength(remaining);
-                element.Translation = new System.Numerics.Vector3(0, pushed, 0);
-            }
-            else
-            {
-                if (column is not null) column.Width = new GridLength(remaining);
-                element.Translation = new System.Numerics.Vector3(pushed, 0, 0);
-            }
-
-            if (progress >= 1.0)
-            {
-                timer.Stop();
-                // The tree surgery is posted instead of run here: it releases this timer
-                // and the pane's split grid while the tick is still on the stack.
-                _dispatcher.TryEnqueue(() =>
-                {
-                    owner?.ResumePaneLayout();
-                    if (PaneIsClosing(pane)) FinishPaneRemoval(pane);
-                });
-            }
+            From = closingExtent,
+            To = 0.0,
+            Duration = duration,
+            EasingFunction = ease,
+            // Width and Height are layout properties, so XAML only animates them when the
+            // dependent animation is asked for explicitly.
+            EnableDependentAnimation = true,
         };
+        Storyboard.SetTarget(shrink, element);
+        Storyboard.SetTargetProperty(shrink, vertical ? "Height" : "Width");
 
-        _exitAnimations.Add(new ExitAnimation { Pane = pane, Timer = timer });
-        timer.Start();
+        var slide = new DoubleAnimation
+        {
+            From = 0.0,
+            To = sign * closingExtent,
+            Duration = duration,
+            EasingFunction = ease,
+            EnableDependentAnimation = true,
+        };
+        Storyboard.SetTarget(slide, shift);
+        Storyboard.SetTargetProperty(slide, vertical ? "TranslateY" : "TranslateX");
+
+        var board = new Storyboard { Duration = duration };
+        board.Children.Add(shrink);
+        board.Children.Add(slide);
+
+        EventHandler<object> completed = (_, _) =>
+        {
+            // The tree surgery is posted instead of run here: it releases this storyboard
+            // and the pane's split grid while the Completed handler is still on the stack.
+            _dispatcher.TryEnqueue(() =>
+            {
+                if (!PaneIsClosing(pane)) return;
+                FinishPaneRemoval(pane);
+                // The rebuild has just placed the survivors in new cells. Run the XAML
+                // layout pass before the terminals reflow once: resuming first measured
+                // the old tree (and left survivors laid out against their previous cell).
+                _surfaceHost.UpdateLayout();
+                owner?.ResumePaneLayout();
+            });
+        };
+        board.Completed += completed;
+
+        _exitAnimations.Add(new ExitAnimation
+        {
+            Pane = pane,
+            Board = board,
+            Completed = completed,
+            ClipOwner = parent,
+        });
+        board.Begin();
     }
 
     private void RetireExit(TerminalPane pane)
@@ -359,9 +392,24 @@ public sealed partial class Workspace
         for (int i = _exitAnimations.Count - 1; i >= 0; i--)
         {
             if (!ReferenceEquals(_exitAnimations[i].Pane, pane)) continue;
-            _exitAnimations[i].Timer?.Stop();
+            StopExitAnimation(_exitAnimations[i]);
             _exitAnimations.RemoveAt(i);
         }
+    }
+
+    /// <summary>
+    /// Stops the close animation and detaches its completion handler. The handler captures
+    /// the closing pane, so a storyboard the animation system still holds would keep that
+    /// pane (and its whole XAML tree) alive after the animation was abandoned.
+    /// </summary>
+    private static void StopExitAnimation(ExitAnimation entry)
+    {
+        if (entry.ClipOwner is { } clipOwner) clipOwner.Clip = null;
+        entry.ClipOwner = null;
+        if (entry.Board is not { } board) return;
+        entry.Board = null;
+        if (entry.Completed is { } completed) board.Completed -= completed;
+        board.Stop();
     }
 
     private void FinishPaneRemoval(TerminalPane pane)
@@ -429,12 +477,115 @@ public sealed partial class Workspace
     /// The layout reflows instantly; the new pane fades and slides in from the split
     /// direction so the resize reads as motion.
     /// </summary>
+    /// <summary>
+    /// The split opens like Windows Terminal's: the surviving side starts at full size and
+    /// the new pane's track grows from zero over 200 ms, while the pane inside keeps its
+    /// final size, pinned to the boundary, so its shell never reflows during the slide.
+    /// The pane used to snap to its slot with a 100 ms fade, which read as instant.
+    /// </summary>
     private void AnimatePaneEntrance(TerminalPane pane, bool vertical)
     {
-        // Reference recording: the new pane cross-fades in at its final slot (the layout
-        // snaps within ~2 frames) — no slide.
-        FrameworkElement element = pane.Visual;
+        SettleEntrance();
 
+        FrameworkElement element = pane.Visual;
+        Tab? owner = null;
+        foreach (Tab candidate in _tabs)
+        {
+            if (!TabContainsPane(candidate, pane)) continue;
+            owner = candidate;
+            break;
+        }
+        bool isFirst = false;
+        SplitNode? node = null;
+        if (owner?.Root is null || !PaneIsFirstLeaf(owner.Root, pane, ref vertical, ref isFirst, out node) ||
+            VisualTreeHelper.GetParent(element) is not Grid parent || _dispatcher is null)
+        {
+            FadePaneIn(element);
+            return;
+        }
+
+        // The rebuild has been placed but not laid out, so the final extent is only known
+        // after a synchronous pass.
+        _surfaceHost.UpdateLayout();
+        double extent = vertical ? element.ActualHeight : element.ActualWidth;
+        if (extent <= 1.0)
+        {
+            FadePaneIn(element);
+            return;
+        }
+
+        owner.SuspendPaneLayout();
+
+        // Clip the split at its own bounds: the pane's content overflows its shrinking host
+        // on the outer side until the boundary reaches the final position.
+        parent.Clip = new RectangleGeometry
+        {
+            Rect = new Rect(0, 0, parent.ActualWidth, parent.ActualHeight),
+        };
+
+        FrameworkElement content = pane.PaneContent;
+        int track = vertical ? Grid.GetRow(element) : Grid.GetColumn(element);
+        if (vertical)
+        {
+            element.Height = 0.0;
+            element.VerticalAlignment = isFirst ? VerticalAlignment.Top : VerticalAlignment.Bottom;
+            content.Height = extent;
+            // Inner edge: the pane's edge on the boundary side follows the growing track.
+            content.VerticalAlignment = isFirst ? VerticalAlignment.Bottom : VerticalAlignment.Top;
+            parent.RowDefinitions[track].Height = GridLength.Auto;
+        }
+        else
+        {
+            element.Width = 0.0;
+            element.HorizontalAlignment = isFirst ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+            content.Width = extent;
+            content.HorizontalAlignment = isFirst ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            parent.ColumnDefinitions[track].Width = GridLength.Auto;
+        }
+
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var duration = new Duration(TimeSpan.FromMilliseconds(200));
+        var grow = new DoubleAnimation
+        {
+            From = 0.0,
+            To = extent,
+            Duration = duration,
+            EasingFunction = ease,
+            // Width and Height are layout properties, so XAML only animates them when the
+            // dependent animation is asked for explicitly.
+            EnableDependentAnimation = true,
+        };
+        Storyboard.SetTarget(grow, element);
+        Storyboard.SetTargetProperty(grow, vertical ? "Height" : "Width");
+
+        var board = new Storyboard { Duration = duration };
+        board.Children.Add(grow);
+
+        EventHandler<object> completed = (_, _) =>
+            _dispatcher.TryEnqueue(SettleEntrance);
+        board.Completed += completed;
+
+        _entrance = new EntranceAnimation
+        {
+            Tab = owner,
+            Node = node!,
+            Element = element,
+            Content = content,
+            Board = board,
+            Completed = completed,
+            Vertical = vertical,
+            IsFirst = isFirst,
+            Track = track,
+            ClipOwner = parent,
+        };
+        board.Begin();
+
+        FadePaneIn(element);
+    }
+
+    /// <summary>The new pane's content fades in under the window while the track grows.</summary>
+    private static void FadePaneIn(FrameworkElement element)
+    {
         try
         {
             var compositor = CompositionTarget.GetCompositorForCurrentThread();
@@ -446,17 +597,103 @@ public sealed partial class Workspace
             var fade = compositor.CreateScalarKeyFrameAnimation();
             fade.InsertKeyFrame(0.0f, 0.0f);
             fade.InsertKeyFrame(1.0f, 1.0f, ease);
-            fade.Duration = TimeSpan.FromMilliseconds(100);
+            fade.Duration = TimeSpan.FromMilliseconds(180);
             visual.StartAnimation("Opacity", fade);
-
-            // Fade only. Animating the visual's Offset competes with layout (it drags the
-            // pane onto its sibling) and "Translation" is not an animatable property of a
-            // XAML element visual in this WinUI build.
         }
         catch (Exception error)
         {
             Diag.LogException("Workspace.AnimatePaneEntrance", error);
         }
+    }
+
+    /// <summary>
+    /// Finds the split that directly owns <paramref name="pane"/> and which side it is on,
+    /// so the entrance animation knows the axis and the edge to grow from.
+    /// </summary>
+    private static bool PaneIsFirstLeaf(SplitNode node, TerminalPane pane, ref bool vertical,
+        ref bool isFirst, out SplitNode? owner)
+    {
+        owner = null;
+        if (node.Pane is not null) return false;
+        if (node.First is { Pane: not null } first && ReferenceEquals(first.Pane, pane))
+        {
+            vertical = node.Vertical;
+            isFirst = true;
+            owner = node;
+            return true;
+        }
+        if (node.Second is { Pane: not null } second && ReferenceEquals(second.Pane, pane))
+        {
+            vertical = node.Vertical;
+            isFirst = false;
+            owner = node;
+            return true;
+        }
+        return PaneIsFirstLeaf(node.First!, pane, ref vertical, ref isFirst, out owner) ||
+               PaneIsFirstLeaf(node.Second!, pane, ref vertical, ref isFirst, out owner);
+    }
+
+    /// <summary>
+    /// Ends the entrance animation early: stops it, releases the pinning and puts the
+    /// split's track back to its star weight, so a rebuild that follows starts from the
+    /// normal three-track layout again.
+    /// </summary>
+    private void SettleEntrance()
+    {
+        EntranceAnimation? entrance = _entrance;
+        if (entrance is null) return;
+        _entrance = null;
+        StopEntrance(entrance);
+
+        FrameworkElement element = entrance.Element;
+        element.ClearValue(FrameworkElement.WidthProperty);
+        element.ClearValue(FrameworkElement.HeightProperty);
+        entrance.Content.ClearValue(FrameworkElement.WidthProperty);
+        entrance.Content.ClearValue(FrameworkElement.HeightProperty);
+
+        if (entrance.ClipOwner is { } clipOwner) clipOwner.Clip = null;
+        double weight = entrance.IsFirst ? entrance.Node.Ratio : 1.0 - entrance.Node.Ratio;
+        if (VisualTreeHelper.GetParent(element) is not Grid parent) return;
+        if (entrance.Vertical)
+        {
+            element.VerticalAlignment = VerticalAlignment.Stretch;
+            entrance.Content.VerticalAlignment = VerticalAlignment.Stretch;
+            parent.RowDefinitions[entrance.Track].Height = new GridLength(weight, GridUnitType.Star);
+        }
+        else
+        {
+            element.HorizontalAlignment = HorizontalAlignment.Stretch;
+            entrance.Content.HorizontalAlignment = HorizontalAlignment.Stretch;
+            parent.ColumnDefinitions[entrance.Track].Width = new GridLength(weight, GridUnitType.Star);
+        }
+
+        entrance.Tab.ResumePaneLayout();
+    }
+
+    private static void StopEntrance(EntranceAnimation entrance)
+    {
+        if (entrance.Board is not { } board) return;
+        entrance.Board = null;
+        if (entrance.Completed is { } completed) board.Completed -= completed;
+        board.Stop();
+    }
+
+    /// <summary>One split opening: the track grows from zero while the pane is held at its
+    /// final size, then the track goes back to its ratio.</summary>
+    private sealed class EntranceAnimation
+    {
+        public Tab Tab = null!;
+        public SplitNode Node = null!;
+        public FrameworkElement Element = null!;
+        public FrameworkElement Content = null!;
+        public Storyboard? Board;
+        public EventHandler<object>? Completed;
+        public bool Vertical;
+        public bool IsFirst;
+        public int Track;
+        // Cleared when the entrance settles: the nested grid survives and later grows, and a
+        // stale clip would keep the survivors hidden past its old bounds.
+        public Grid? ClipOwner;
     }
 
 /// <summary>
@@ -469,7 +706,11 @@ public sealed partial class Workspace
     {
         public Tab Tab = null!;
         public FrameworkElement Element = null!;
-        public DispatcherQueueTimer? Timer;
+        // Stopped and detached when the transition settles: a storyboard the animation
+        // system still holds keeps its Completed handler, and that handler captures the
+        // pane's visual and its siblings.
+        public Storyboard? Board;
+        public EventHandler<object>? Completed;
         public readonly List<FrameworkElement> Siblings = new();
     }
 
@@ -516,41 +757,47 @@ public sealed partial class Workspace
             });
         }
 
-        var timer = _dispatcher.CreateTimer();
-        timer.Interval = TimeSpan.FromMilliseconds(16);
-        transition.Timer = timer;
+        // Scale and translation are both linear in the eased progress the old frame loop
+        // computed, so one start/end pair per property reproduces it exactly — and these are
+        // independent animations, run by the compositor rather than on the UI thread.
+        double scaleX = before.Width / after.Width;
+        double scaleY = before.Height / after.Height;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var duration = new Duration(TimeSpan.FromMilliseconds(180));
+        var board = new Storyboard { Duration = duration };
+        AddZoomAnimation(board, transform, "ScaleX", scaleX, 1.0, duration, ease);
+        AddZoomAnimation(board, transform, "ScaleY", scaleY, 1.0, duration, ease);
+        AddZoomAnimation(board, transform, "TranslateX", before.X - after.X * scaleX, 0.0, duration, ease);
+        AddZoomAnimation(board, transform, "TranslateY", before.Y - after.Y * scaleY, 0.0, duration, ease);
+        foreach (FrameworkElement sibling in transition.Siblings)
+            AddZoomAnimation(board, sibling, "Opacity", 0.0, 1.0, duration, ease);
 
-        DateTime start = DateTime.UtcNow;
-        const double duration = 180.0;
-
-        timer.Tick += (_, _) =>
-        {
-            double progress = Math.Clamp((DateTime.UtcNow - start).TotalMilliseconds / duration, 0.0, 1.0);
-            // Ease-out cubic, the same curve the pane close animation uses.
-            double eased = 1.0 - Math.Pow(1.0 - progress, 3.0);
-
-            double scaleX = (before.Width + (after.Width - before.Width) * eased) / after.Width;
-            double scaleY = (before.Height + (after.Height - before.Height) * eased) / after.Height;
-            double left = before.X + (after.X - before.X) * eased;
-            double top = before.Y + (after.Y - before.Y) * eased;
-
-            transform.ScaleX = scaleX;
-            transform.ScaleY = scaleY;
-            transform.TranslateX = left - after.X * scaleX;
-            transform.TranslateY = top - after.Y * scaleY;
-
-            foreach (FrameworkElement sibling in transition.Siblings) sibling.Opacity = eased;
-
-            if (progress < 1.0) return;
-
-            timer.Stop();
-            // Posted like the close animation's teardown: it releases the timer while the
-            // tick is still on the stack.
+        EventHandler<object> completed = (_, _) =>
+            // Posted like the close animation's teardown: it releases the storyboard while
+            // its Completed handler is still on the stack.
             _dispatcher.TryEnqueue(() => SettleZoomTransition());
-        };
-
+        board.Completed += completed;
+        transition.Board = board;
+        transition.Completed = completed;
         _zoomTransition = transition;
-        timer.Start();
+        board.Begin();
+    }
+
+    /// <summary>Adds one key value pair to a zoom storyboard.</summary>
+    private static void AddZoomAnimation(Storyboard board, DependencyObject target, string property,
+        double from, double to, Duration duration, EasingFunctionBase ease)
+    {
+        var animation = new DoubleAnimation
+        {
+            From = from,
+            To = to,
+            Duration = duration,
+            EasingFunction = ease,
+            EnableDependentAnimation = true,
+        };
+        Storyboard.SetTarget(animation, target);
+        Storyboard.SetTargetProperty(animation, property);
+        board.Children.Add(animation);
     }
 
     /// <summary>Puts the pane back into its final geometry and releases the frozen grids.</summary>
@@ -560,12 +807,25 @@ public sealed partial class Workspace
         if (transition is null) return;
         _zoomTransition = null;
 
-        transition.Timer?.Stop();
+        StopZoomAnimation(transition);
         transition.Element.RenderTransform = null;
         transition.Element.RenderTransformOrigin = new Point(0.5, 0.5);
         Canvas.SetZIndex(transition.Element, 0);
         foreach (FrameworkElement sibling in transition.Siblings) sibling.Opacity = 1.0;
         transition.Tab.ResumePaneLayout();
+    }
+
+    /// <summary>
+    /// Stops the zoom storyboard and detaches its completion handler. The handler captures
+    /// the pane's visual and its siblings, so a storyboard the animation system still holds
+    /// would keep that whole XAML tree alive after the transition was abandoned.
+    /// </summary>
+    private static void StopZoomAnimation(ZoomTransition transition)
+    {
+        if (transition.Board is not { } board) return;
+        transition.Board = null;
+        if (transition.Completed is { } completed) board.Completed -= completed;
+        board.Stop();
     }
 
     private void CloseTab(int index, bool confirm = true)

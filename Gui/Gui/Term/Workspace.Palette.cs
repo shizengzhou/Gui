@@ -163,6 +163,25 @@ public sealed partial class Workspace
     /// <summary>Theme is process-wide, so a committed change has to reach the other windows.</summary>
     private void BroadcastTheme() => App.ApplyThemeToOtherWindows(this, _config);
 
+    /// <summary>
+    /// Follows a live OS appearance change when "window-theme = system": re-selects the half
+    /// of "theme" that applies and repaints. A window that forces light or dark stays put.
+    /// </summary>
+    internal void ApplySystemTheme()
+    {
+        if (_config.WindowThemeMode != "system") return;
+        bool light = Config.SystemUsesLightTheme();
+        if (light == _config.WindowLight && light == Theme.WindowLight) return;
+
+        Theme.WindowLight = light;
+        _config.WindowLight = light;
+        _config.SetTheme(_config.ThemeValue);
+        Theme.Light = _config.LightTheme;
+        Theme.Terminal = _config.TerminalTheme;
+        RefreshTheme();
+        Diag.Log("theme", $"system appearance: {(light ? "light" : "dark")}");
+    }
+
     private void RefreshTheme()
     {
         // Shared brushes update in place, which also refreshes the colors captured by
@@ -2166,13 +2185,20 @@ public sealed partial class Workspace
             body.Children.Add(header);
 
             // A TextBlock with a Hyperlink inline rather than a HyperlinkButton: the whole
-            // dialog's text is selectable, and the URL stays clickable.
+            // dialog's text is selectable, and the URL stays clickable. The link keeps the
+            // button's look (no underline) and only its glyphs are the hit area, because the
+            // block measures to the text instead of stretching across the dialog.
             var repository = new TextBlock
             {
                 FontSize = Theme.FontBody,
                 IsTextSelectionEnabled = true,
+                HorizontalAlignment = HorizontalAlignment.Left,
             };
-            var repositoryLink = new Hyperlink { NavigateUri = new Uri(RepositoryUrl) };
+            var repositoryLink = new Hyperlink
+            {
+                NavigateUri = new Uri(RepositoryUrl),
+                UnderlineStyle = UnderlineStyle.None,
+            };
             repositoryLink.Inlines.Add(new Run { Text = RepositoryUrl });
             repository.Inlines.Add(repositoryLink);
             body.Children.Add(repository);

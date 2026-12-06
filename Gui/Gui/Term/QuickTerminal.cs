@@ -82,6 +82,9 @@ internal sealed class QuickTerminal
     /// <summary>The theme is process-wide; the drop-down repaints with the other windows.</summary>
     public static void ApplyThemeFrom(Config config) => _instance?._workspace?.ApplyThemeFrom(config);
 
+    /// <summary>The OS appearance changed; follow it when this window uses "system".</summary>
+    public static void ApplySystemTheme() => _instance?._workspace?.ApplySystemTheme();
+
     /// <summary>A peer window changed a process-wide setting; re-read the file here too.</summary>
     public static void ReloadFromPeer() => _instance?._workspace?.ReloadFromPeer();
 

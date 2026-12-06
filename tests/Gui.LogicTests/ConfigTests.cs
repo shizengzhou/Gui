@@ -2,6 +2,7 @@
 using System.IO;
 using System.Text;
 using Gui.Term;
+using Microsoft.Win32;
 using Xunit;
 
 namespace Gui.LogicTests;
@@ -493,6 +494,63 @@ public class ConfigTests : IDisposable
         Assert.Equal(Config.LightThemeName, config.ThemeLightName);
         Assert.Equal(Config.DarkThemeName, config.ThemeDarkName);
         Assert.Equal(Config.DarkThemeName, config.ThemeMode);
+    }
+
+    [Fact]
+    public void SystemWindowThemeFollowsTheRegistry()
+    {
+        // "window-theme = system" reads Windows' own app appearance. The live listener hands
+        // every such flip to the same resolution, so this registry key is the contract. The
+        // write is restored and never broadcast, so the running desktop does not change.
+        const string keyPath = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+        using RegistryKey key = Registry.CurrentUser.CreateSubKey(keyPath);
+        object? original = key.GetValue("AppsUseLightTheme");
+        try
+        {
+            key.SetValue("AppsUseLightTheme", 0, RegistryValueKind.DWord);
+            Assert.False(Config.SystemUsesLightTheme());
+            Config dark = Config.Load(Write("theme = light:Gui Light,dark:Gui Dark\nwindow-theme = system\n"));
+            Assert.Equal("system", dark.WindowThemeMode);
+            Assert.False(dark.WindowLight);
+            Assert.Equal(Config.DarkThemeName, dark.ThemeMode);
+
+            key.SetValue("AppsUseLightTheme", 1, RegistryValueKind.DWord);
+            Assert.True(Config.SystemUsesLightTheme());
+            Config light = Config.Load(Write("theme = light:Gui Light,dark:Gui Dark\nwindow-theme = system\n"));
+            Assert.True(light.WindowLight);
+            Assert.Equal(Config.LightThemeName, light.ThemeMode);
+
+            // A missing value falls back to light instead of failing the load.
+            key.DeleteValue("AppsUseLightTheme", throwOnMissingValue: false);
+            Assert.True(Config.SystemUsesLightTheme());
+        }
+        finally
+        {
+            if (original is int value) key.SetValue("AppsUseLightTheme", value, RegistryValueKind.DWord);
+            else key.DeleteValue("AppsUseLightTheme", throwOnMissingValue: false);
+        }
+    }
+
+    [Fact]
+    public void FlippingTheWindowLightSelectsTheOtherThemeHalf()
+    {
+        // What the live appearance listener does per window: after WindowLight changes it
+        // re-resolves which half of "theme" the window paints. Forced modes keep their mode,
+        // which is how the listener knows to leave those windows alone.
+        Assert.Equal("light", Config.Load(Write("window-theme = light\n")).WindowThemeMode);
+        Assert.Equal("dark", Config.Load(Write("window-theme = dark\n")).WindowThemeMode);
+
+        Config config = Config.Load(Write("theme = light:Gui Light,dark:Gui Dark\nwindow-theme = system\n"));
+
+        config.WindowLight = false;
+        config.SetTheme(config.ThemeValue);
+        Assert.Equal(Config.DarkThemeName, config.ThemeMode);
+        Assert.False(config.LightTheme);
+
+        config.WindowLight = true;
+        config.SetTheme(config.ThemeValue);
+        Assert.Equal(Config.LightThemeName, config.ThemeMode);
+        Assert.True(config.LightTheme);
     }
 
     [Fact]

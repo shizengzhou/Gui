@@ -1828,7 +1828,7 @@ public sealed partial class Workspace
         _imeTimer = null;
 
         // Drop pending close animations before their panes go away.
-        foreach (ExitAnimation entry in _exitAnimations) entry.Timer?.Stop();
+        foreach (ExitAnimation entry in _exitAnimations) StopExitAnimation(entry);
         _exitAnimations.Clear();
         _closingPanes.Clear();
         _chipSprings.Clear();
@@ -1845,8 +1845,13 @@ public sealed partial class Workspace
         _sidebarTimer?.Stop();
         _updatePillTimer?.Stop();
         _updateDelayTimer?.Stop();
-        _zoomTransition?.Timer?.Stop();
+        if (_zoomTransition is { } zoom) StopZoomAnimation(zoom);
         _zoomTransition = null;
+        if (_entrance is { } entrance)
+        {
+            StopEntrance(entrance);
+            _entrance = null;
+        }
         _sidebarAnimating = false;
         _dragTab = null;
         _dragArmed = false;

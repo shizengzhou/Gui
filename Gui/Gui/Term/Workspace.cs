@@ -23,6 +23,7 @@ using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Shapes;
 using Windows.Foundation;
@@ -204,7 +205,15 @@ public sealed partial class Workspace
     private sealed class ExitAnimation
     {
         public TerminalPane? Pane;
-        public DispatcherQueueTimer? Timer;
+        // Stopped and detached when the animation retires: a storyboard the animation
+        // system still holds keeps its Completed handler, and that handler captures the
+        // closing pane (and through it the whole XAML tree).
+        public Storyboard? Board;
+        public EventHandler<object>? Completed;
+        // The grid whose overflow the animation clips. It must be cleared when the
+        // animation ends: a nested grid survives the close and later grows (it can become
+        // the root), and a stale clip would hide everything past its old bounds.
+        public Grid? ClipOwner;
     }
 
     private readonly Config _config;
@@ -366,6 +375,7 @@ public sealed partial class Workspace
 
     private readonly List<ExitAnimation> _exitAnimations = new();
     private ZoomTransition? _zoomTransition;
+    private EntranceAnimation? _entrance;
     private readonly List<TerminalPane> _closingPanes = new();
     private Tab? _relayouting;
 
@@ -4151,11 +4161,15 @@ public sealed partial class Workspace
         var pending = new List<TerminalPane>();
         foreach (ExitAnimation entry in _exitAnimations)
         {
-            entry.Timer?.Stop();
+            StopExitAnimation(entry);
             if (entry.Pane is not null) pending.Add(entry.Pane);
         }
         _exitAnimations.Clear();
 
+        foreach (TerminalPane pane in pending) FinishPaneRemoval(pane);
+
+        // The tree has been rebuilt; settle the new geometry before the terminals reflow.
+        _surfaceHost.UpdateLayout();
         foreach (TerminalPane pane in pending)
         {
             // A settled close skips the animation's completion callback, so the panes it
@@ -4166,7 +4180,6 @@ public sealed partial class Workspace
                 tab.ResumePaneLayout();
                 break;
             }
-            FinishPaneRemoval(pane);
         }
     }
 
@@ -4197,6 +4210,7 @@ public sealed partial class Workspace
     private void RebuildLayout(Tab tab)
     {
         SettleExitAnimations();
+        SettleEntrance();
 
         // The last pane cannot be zoomed or closed; the buttons stay visible but disabled.
         bool singlePane = tab.Root is not null && tab.Root.Pane is not null;
