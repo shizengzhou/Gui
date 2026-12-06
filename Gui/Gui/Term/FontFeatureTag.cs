@@ -3,10 +3,11 @@
 namespace Gui.Term;
 
 /// <summary>
-/// An OpenType feature tag in the form DirectWrite's DWRITE_FONT_FEATURE expects: the four
-/// characters big-endian ("calt" is 0x63616C74, the same value DWRITE_MAKE_OPENTYPE_TAG
-/// produces). The packing lives here so a test can pin the byte order: with the bytes the
-/// other way round DirectWrite receives a byte-swapped tag and silently ignores the feature.
+/// An OpenType feature tag in the form DirectWrite's DWRITE_FONT_FEATURE expects: the first
+/// character in the lowest byte ("calt" is 0x746C6163), which is exactly what the SDK's
+/// DWRITE_MAKE_OPENTYPE_TAG produces. The packing lives here so a test can pin the byte order:
+/// with the bytes the other way round DirectWrite receives a byte-swapped tag and silently
+/// ignores the feature.
 /// </summary>
 internal static class FontFeatureTag
 {
@@ -21,7 +22,7 @@ internal static class FontFeatureTag
         return true;
     }
 
-    /// <summary>The tag as DirectWrite stores it: "calt" is 0x63616C74.</summary>
+    /// <summary>The tag as DirectWrite stores it: "calt" is 0x746C6163.</summary>
     public static uint OpenTypeTag(string tag) =>
-        ((uint)tag[0] << 24) | ((uint)tag[1] << 16) | ((uint)tag[2] << 8) | tag[3];
+        ((uint)tag[3] << 24) | ((uint)tag[2] << 16) | ((uint)tag[1] << 8) | tag[0];
 }

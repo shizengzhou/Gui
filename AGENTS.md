@@ -111,7 +111,9 @@ the key map and its bindings, the theme helpers, the cell-width rules, shell int
 profile discovery, the OSC 7501 tracker, window state, the IPC protocol and the CLI's commands
 — so a test breaks when the code it covers breaks. It covers the config surface, keybindings,
 theme resolution, cell widths, the log level parsing and the UTF-8 BOM + CRLF rule for every
-source file in the repo.
+source file in the repo. A DirectWrite shaping test also proves the OpenType tag packed for
+`font-feature` is one the renderer accepts: Arial's `smcp` changes the glyph, while a
+byte-swapped tag is silently dropped.
 
 `tests/Gui.PerfTests` is the release performance harness: it compiles the same
 `GhosttyNative.cs` / `CellText.cs` the app uses and measures parse throughput for plain, SGR and
@@ -180,6 +182,18 @@ behavior that only a window shows in the PowerShell harnesses (`tests/perf-gui.p
 `tests/osc7501.ps1`, ...). Name the test after the symptom it pins down. When a failure truly
 cannot be tested in this repo, say so in the change description and record the manual check
 that was used instead.
+
+Expectations must come from an external oracle — the protocol or format specification, the
+vendor header (`dwrite.h` pins `DWRITE_MAKE_OPENTYPE_TAG('c','c','m','p')` to `0x706D6363`), or
+the real consumer's behavior — never from whatever the implementation under test happens to
+produce. A test that asserts a constant the implementation itself defines is tautological: it
+stays green when the implementation and its "expected" value are changed wrong together, which
+is exactly how `font-feature` was silently broken when terminal text moved to DirectWrite.
+Byte order, ABI layout and wire formats also need a behavioral assertion against the real API
+(Arial's `smcp` reshapes a glyph through DirectWrite only when the tag is packed correctly). A
+migration commit that edits both the implementation and the existing expectations is a red
+flag: verify the new expectations against the source of truth instead of making the old test
+compile.
 
 ## Diagnostics
 

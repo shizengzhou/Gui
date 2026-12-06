@@ -17,6 +17,9 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
+    <!-- FontFeatureDirectWriteTests shapes glyphs through DirectWrite to prove the feature tag
+         "font-feature" packs is one the renderer actually accepts. -->
+    <PackageReference Include="Vortice.Direct2D1" Version="3.8.3" />
   </ItemGroup>
 
   <!-- Compile the shipped sources themselves, not copies: the tests must break when the
