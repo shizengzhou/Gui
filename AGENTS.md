@@ -86,11 +86,11 @@ dotnet run --project tests/Gui.PerfTests -c Release
 ./tests/split-layout.ps1
 
 # Installers: tests, publish and Inno Setup in one step; the version is stamped into the
-# exe, the setups and their file names. One version yields two payloads per architecture:
-# self-contained (dist/Gui-<version>-<arch>-setup.exe) and framework-dependent (`-lite`,
-# which installs .NET 10 itself when the machine has none,
-# dist/Gui-<version>-<arch>-lite-setup.exe); -Variant full|lite builds just
-# one, -Platform x64,ARM64 builds both (four setups, which is what a release publishes).
+# exe, the setups and their file names. Native AOT links the .NET 10 runtime into
+# Gui.exe, so a version yields one self-contained setup per architecture
+# (dist/Gui-<version>-<arch>-setup.exe); -Platform x64,ARM64 builds both (two setups,
+# which is what a release publishes). The framework-dependent `-lite` payload is still
+# buildable with -Variant lite (or both), but it is no longer a release artifact.
 ./build-installer.ps1 1.2.3
 
 # The native core: the official prebuilt libghostty-vt Windows zips, checksummed and copied
@@ -729,7 +729,8 @@ libraries and the headers.
 
 ## Packaging and diagnostics
 
-- The `-lite` setup resolves the .NET 10 dependency itself: `InitializeSetup` in `gui.iss`
+- The optional `-lite` setup (`-Variant lite`, no longer a release artifact) resolves the
+  .NET 10 dependency itself: `InitializeSetup` in `gui.iss`
   (under `#ifdef Lite`) looks for a `10.*` folder in `%ProgramFiles%\dotnet` (and in
   `DOTNET_ROOT_<arch>` / `DOTNET_ROOT` when set), which is what the app's default Minor
   roll-forward accepts — an installed 8.x or 11.x does not. A per-user `dotnet-install` folder

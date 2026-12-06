@@ -13,12 +13,7 @@ The config is Ghostty's own format, at `%APPDATA%\gui\config`.
 ## Requirements
 
 - Windows 10 1809 (build 17763) or later, x64 or ARM64
-- The installer comes in two sizes: the plain one carries the .NET 10 runtime, the `-lite` one
-  leaves it out; when the machine has no .NET 10 the lite setup downloads Microsoft's runtime
-  installer and runs it first (Windows asks for permission)
-- Each size is built per architecture, so a release publishes four setups; `x64` is the one
-  tested on this machine, and the ARM64 core comes from the same official libghostty-vt
-  release that upstream only runs on x86_64
+- The installer is self-contained: Native AOT links the .NET 10 runtime into Gui.exe
 
 ## Build
 
@@ -32,8 +27,8 @@ Gui/Gui/bin/x64/Debug/net10.0-windows10.0.19041.0/win-x64/Gui.exe
 ./native/get-ghostty-vt.ps1
 
 # Installers: tests, publish, Inno Setup -> dist/Gui-<version>-<arch>-setup.exe
-# (self-contained) and dist/Gui-<version>-<arch>-lite-setup.exe (needs .NET 10);
-# -Variant full|lite builds one, -Platform x64,ARM64 packages both
+# (self-contained AOT); -Platform x64,ARM64 packages both. -Variant lite still
+# builds the old framework-dependent payload on request
 ./build-installer.ps1 0.1.0
 ```
 

@@ -109,9 +109,12 @@
     <PublishTrimmed>False</PublishTrimmed>
 
     <!-- EXPERIMENT (native-aot): Native AOT removes the .NET runtime dependency. AOT is
-         built on trimming, and is mutually exclusive with ReadyToRun, so override both. -->
-    <PublishAot>true</PublishAot>
-    <PublishTrimmed>true</PublishTrimmed>
+         built on trimming, and is mutually exclusive with ReadyToRun, so override both.
+         The "lite" package publishes framework-dependent (-p:SelfContained=false), where
+         AOT and trimming are rejected (NETSDK1102), so both follow that switch: only the
+         self-contained payload is compiled ahead of time. -->
+    <PublishAot Condition="'$(SelfContained)' != 'false'">true</PublishAot>
+    <PublishTrimmed Condition="'$(SelfContained)' != 'false'">true</PublishTrimmed>
     <PublishReadyToRun>false</PublishReadyToRun>
     <IlcOptimizationPreference>Size</IlcOptimizationPreference>
     <CsWinRTAotWarningLevel>2</CsWinRTAotWarningLevel>

@@ -44,9 +44,10 @@ jobs:
 
       - name: Build installers
         # Runs the unit and ABI tests first, so a release cannot be cut on a broken build.
-        # Both architectures: the native core is checked in for x64 and ARM64, and the
+        # Both architectures and only the self-contained payload: Native AOT links the
+        # runtime into the exe, so there is no framework-dependent variant to ship. The
         # runner is an x64 host, which cross-publishes the arm64 payload without running it.
-        run: ./build-installer.ps1 -Version $env:VERSION -Platform x64,ARM64
+        run: ./build-installer.ps1 -Version $env:VERSION -Platform x64,ARM64 -Variant full
 
       - name: Write the changelog
         shell: pwsh
@@ -58,16 +59,14 @@ jobs:
           $commits = @(git log $range --no-merges --pretty=format:'- %s (%h)')
 
           $notes = [System.Collections.Generic.List[string]]::new()
-          # Two sizes per architecture, one product: the full package carries the .NET 10
-          # runtime, the lite one does not. Worth saying out loud in the notes, because the
-          # smaller file is the one that can refuse to install, and because the arm64 pairs
-          # are cross-published from this x64 runner and never started on Arm hardware here.
+          # One self-contained setup per architecture: the Native AOT payload carries the
+          # runtime inside Gui.exe, so there is no smaller framework-dependent download.
+          # Worth saying out loud in the notes, because the arm64 payload is cross-published
+          # from this x64 runner and never started on Arm hardware here.
           $notes.Add('## Downloads')
           $notes.Add('')
-          $notes.Add("- `Gui-$env:VERSION-x64-setup.exe` - self-contained: the .NET 10 runtime, the Windows App SDK and everything else travel with it. Pick this one if you are not sure.")
-          $notes.Add("- `Gui-$env:VERSION-x64-lite-setup.exe` - smaller download for a machine that already has the .NET 10 runtime; without one, the setup installs the runtime for you first.")
+          $notes.Add("- `Gui-$env:VERSION-x64-setup.exe` - self-contained: the .NET 10 runtime, the Windows App SDK and everything else travel with it.")
           $notes.Add("- `Gui-$env:VERSION-arm64-setup.exe` - the same self-contained package for Windows on Arm.")
-          $notes.Add("- `Gui-$env:VERSION-arm64-lite-setup.exe` - the smaller arm64 download; needs the .NET 10 runtime for Arm64.")
           $notes.Add('')
           $notes.Add('## What''s changed')
           $notes.Add('')
@@ -96,15 +95,13 @@ jobs:
             '--title', "Gui $env:VERSION",
             '--notes-file', $env:NOTES,
             "dist/Gui-$env:VERSION-x64-setup.exe",
-            "dist/Gui-$env:VERSION-x64-lite-setup.exe",
-            "dist/Gui-$env:VERSION-arm64-setup.exe",
-            "dist/Gui-$env:VERSION-arm64-lite-setup.exe"
+            "dist/Gui-$env:VERSION-arm64-setup.exe"
           )
           if ($env:PRERELEASE -eq 'true') { $arguments += '--prerelease' }
           gh @arguments
 
   # The docs site ships with the app: it is deployed from the tagged commit only after
-  # the GitHub release with all four installers has been created successfully.
+  # the GitHub release with both installers has been created successfully.
   site:
     needs: release
     permissions:

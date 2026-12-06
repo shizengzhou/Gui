@@ -13,10 +13,7 @@ https://github.com/user-attachments/assets/b5013ff2-d1bd-45a0-a6ec-2fb226c59656
 ## 运行要求
 
 - Windows 10 1809（17763）及以上，x64 或 ARM64
-- 安装包分两种：普通的那种把 .NET 10 运行时一起带上，机器上什么都不用装；`-lite` 那种不带，
-  如果机器上没有 .NET 10，安装程序会先下载微软官方安装器并装上（会请求管理员权限）
-- 两种体积都按架构各出一个，所以一次发布会产出四个安装包；本机验证的是 x64，ARM64 的原生
-  内核来自同一个官方 libghostty-vt 预编译发布，而上游只在 x86_64 上运行过它
+- 安装包是自包含的：Native AOT 已把 .NET 10 运行时链接进 Gui.exe
 
 ## 构建
 
@@ -29,9 +26,8 @@ Gui/Gui/bin/x64/Debug/net10.0-windows10.0.19041.0/win-x64/Gui.exe
 # 换版本时重新安装
 ./native/get-ghostty-vt.ps1
 
-# 安装包：测试 + 发布 + Inno Setup -> dist/Gui-<version>-<arch>-setup.exe（自包含）
-# 与 dist/Gui-<version>-<arch>-lite-setup.exe（需要 .NET 10）；-Variant full|lite 只做一种，
-# -Platform x64,ARM64 两个架构一起打包
+# 安装包：测试 + 发布 + Inno Setup -> dist/Gui-<version>-<arch>-setup.exe（自包含 AOT）；
+# -Platform x64,ARM64 两个架构一起打包；-Variant lite 仍可按需产出旧的框架依赖包
 ./build-installer.ps1 0.1.0
 ```
 

@@ -1,26 +1,23 @@
 ﻿<#
 .SYNOPSIS
     Builds the Gui installers: publish the payloads, then compile installer/gui.iss
-    into dist\Gui-<version>-<platform>-setup.exe and dist\Gui-<version>-<platform>-lite-setup.exe.
+    into dist\Gui-<version>-<platform>-setup.exe (and, with -Variant lite,
+    dist\Gui-<version>-<platform>-lite-setup.exe).
 
 .DESCRIPTION
     Runs the unit and ABI test suites first (skip with -SkipTests), publishes each
     payload, checks it for the files a broken publish drops, and finally hands it to
     Inno Setup.
 
-    Two packages come out of one version because the .NET 10 runtime is the larger half
-    of the payload:
-      full   self-contained, runs on a machine with nothing installed
-      lite   framework-dependent, so its download is smaller and its setup installs the
-             .NET 10 runtime first when the machine does not have it
-    Both are the same product (one AppId, one install directory), so installing one
-    over the other keeps the installation and the user picks the download that suits
-    the machine.
+    By default one self-contained package is built per architecture: Native AOT links
+    the runtime into Gui.exe, so there is no .NET runtime to separate out and no reason
+    to offer a second download. The framework-dependent (lite) payload is still buildable
+    on request with -Variant lite; it is kept as an option, not a release artifact.
 
     The architecture is a second axis: Gui.csproj copies the matching native core from
     native\x64 or native\ARM64, and gui.iss turns -Platform into the payload folder, the
     setup file name and the CPUs the setup accepts. A release packages both, which yields
-    four setups from one version.
+    two setups from one version.
 
 .PARAMETER Version
     Version stamped into the assembly, the installers and their file names.
@@ -35,7 +32,8 @@
     Release (default) or Debug. Debug publishes without ReadyToRun.
 
 .PARAMETER Variant
-    Which packages to build: both (default), full or lite.
+    Which packages to build: full (default), both or lite. The AOT payload is
+    self-contained, so "full" is what a release ships.
 
 .PARAMETER SkipTests
     Package without running tests, for a quick local installer.
@@ -63,7 +61,7 @@ param(
     [string]$Configuration = "Release",
 
     [ValidateSet("both", "full", "lite")]
-    [string]$Variant = "both",
+    [string]$Variant = "full",
 
     [switch]$SkipTests
 )
@@ -195,10 +193,10 @@ if ($SkipTests) {
 
 # ---------------- publish and installer ----------------
 
-# One version, two packages: "full" carries the .NET 10 runtime in the payload, "lite" is
-# framework-dependent and so smaller to download, but it needs that runtime installed.
-# Both are the same product - one AppId, one install directory - so installing either
-# over the other keeps the installation. Each architecture adds its own pair.
+# "full" is the release artifact: the Native AOT payload carries the .NET 10 runtime, so
+# there is no runtime to install separately. "lite" (framework-dependent) remains
+# buildable on request for comparison; both are the same product - one AppId, one install
+# directory - so installing either over the other keeps the installation.
 $variants = @(if ($Variant -eq "both") { "full", "lite" } else { $Variant })
 $packages = @(
     foreach ($plat in $Platform) {
