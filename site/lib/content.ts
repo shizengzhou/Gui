@@ -67,8 +67,8 @@ const downloads: Download[] = [
     icon: 'download',
     title: { zh: '完整安装包', en: 'Full installer' },
     desc: {
-      zh: '自包含，随包携带 .NET 10 运行时，机器上什么都不用装。',
-      en: 'Self-contained. Ships the .NET 10 runtime, so nothing else needs to be installed.',
+      zh: '自包含，Native AOT 已把 .NET 10 运行时链接进 Gui.exe，机器上什么都不用装。',
+      en: 'Self-contained. Native AOT links the .NET 10 runtime into Gui.exe, so nothing else needs to be installed.',
     },
     suffix: '-x64-setup.exe',
     file: 'Gui-0.1.1-x64-setup.exe',
@@ -77,42 +77,16 @@ const downloads: Download[] = [
   },
   {
     primary: false,
-    icon: 'bolt',
-    title: { zh: 'Lite', en: 'Lite' },
-    desc: {
-      zh: '框架依赖，不带 .NET 10 运行时；机器上没有时，安装程序会先自动装上。',
-      en: 'Framework-dependent. Leaves out the .NET 10 runtime; a machine without one gets it installed first.',
-    },
-    suffix: '-x64-lite-setup.exe',
-    file: 'Gui-0.1.1-x64-lite-setup.exe',
-    size: '≈ 31 MB · x64 · .NET 10',
-    url: `${LATEST}/Gui-0.1.1-x64-lite-setup.exe`,
-  },
-  {
-    primary: false,
     icon: 'chip',
     title: { zh: '完整安装包 · ARM64', en: 'Full installer · ARM64' },
     desc: {
-      zh: '给 Windows on Arm 设备的自包含安装包，同样携带 .NET 10 运行时。',
-      en: 'Self-contained package for Windows on Arm devices, with the .NET 10 runtime included.',
+      zh: '给 Windows on Arm 设备的自包含安装包，.NET 10 运行时同样已链接进 exe。',
+      en: 'Self-contained package for Windows on Arm devices, with the .NET 10 runtime linked into the exe.',
     },
     suffix: '-arm64-setup.exe',
     file: 'Gui-0.1.1-arm64-setup.exe',
     size: '≈ 60 MB · ARM64',
     url: `${LATEST}/Gui-0.1.1-arm64-setup.exe`,
-  },
-  {
-    primary: false,
-    icon: 'chip',
-    title: { zh: 'Lite · ARM64', en: 'Lite · ARM64' },
-    desc: {
-      zh: 'ARM64 的框架依赖包，体积更小，需要机器已装 .NET 10 运行时。',
-      en: 'Framework-dependent ARM64 package: a smaller download for a machine that already has the .NET 10 runtime.',
-    },
-    suffix: '-arm64-lite-setup.exe',
-    file: 'Gui-0.1.1-arm64-lite-setup.exe',
-    size: '≈ 29 MB · ARM64 · .NET 10',
-    url: `${LATEST}/Gui-0.1.1-arm64-lite-setup.exe`,
   },
 ];
 
@@ -141,8 +115,8 @@ export async function getDownloads(): Promise<Download[]> {
     // a download that 404s: an architecture only shows up once the workflow publishes it.
     const resolved: Download[] = [];
     for (const d of downloads) {
-      // Match on the card's whole asset tail: '-lite-setup.exe' on its own also answers for
-      // the other architecture, which would put an arm64 file behind an x64 card.
+      // Match on the card's whole asset tail: short tails like '-setup.exe' would answer
+      // for both architectures and put an arm64 file behind an x64 card.
       const asset = assets.find((a) => a.name.toLowerCase().endsWith(d.suffix));
       if (!asset) continue;
       const mib = Math.round(asset.size / 1048576);
