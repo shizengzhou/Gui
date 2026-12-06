@@ -264,6 +264,7 @@ public sealed class TerminalPane
     private double _selectPointerY;
     private ushort _cols = 80;
     private ushort _rows = 24;
+    private bool _sized;
 
     // "progress-style": OSC 9;4 progress drawn across the top of the terminal surface.
     private readonly ProgressBar _progressBar;
@@ -2518,7 +2519,10 @@ public sealed class TerminalPane
     private void ScheduleResize(ushort cols, ushort rows)
     {
         // The first size is the one the shell has to start at; nothing to coalesce yet.
-        if (_cols == 0 || _dispatcher is null)
+        // A restored pane writes its snapshot and starts ConPTY at whatever _cols/_rows
+        // hold, so deferring this size leaves both at the 80x24 seed and the resize that
+        // later reflows them moves the shell's prompt out from under the restored text.
+        if (!_sized || _dispatcher is null)
         {
             ApplyResize(cols, rows);
             return;
@@ -2552,6 +2556,7 @@ public sealed class TerminalPane
     private void ApplyResize(ushort cols, ushort rows)
     {
         if (cols < 2 || rows < 2) return;
+        _sized = true;
         _cols = cols;
         _rows = rows;
         _session.Resize(cols, rows, PhysicalCellMetrics());
