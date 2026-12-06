@@ -3363,6 +3363,10 @@ public sealed partial class Workspace
         tab.ChipText.Margin = new Thickness(0, 0, 8, 0);
         Grid.SetColumn(tab.ChipText, 2);
         chipGrid.Children.Add(tab.ChipText);
+        // Reserve the semibold width from the start. ApplyHeaders only pins when the title
+        // changes, so a restored tab used to keep the narrower regular width until the first
+        // reload re-measured every chip, which visibly widened all of them.
+        PinChipTitleWidth(tab);
 
         // Inline rename: the label swaps for a TextBox in the same column, so the title is
         // edited on the tab itself. Enter commits, Esc restores, leaving the editor commits.
