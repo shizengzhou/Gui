@@ -269,7 +269,14 @@ public static class NewTab
     /// window with the requested command as its first tab: "gui +new-tab -e foo" therefore
     /// works whether or not the terminal was already running, like "wt new-tab".
     /// </summary>
-    private static bool Launch(Options options)
+    private static bool Launch(Options options) => AppChannel.Start(LaunchArguments(options));
+
+    /// <summary>
+    /// The arguments a fallback start hands to Gui.exe: the command (with its quotes escaped
+    /// for the argument parser) and the directory, so the window's first tab matches what the
+    /// request would have asked for.
+    /// </summary>
+    internal static string LaunchArguments(Options options)
     {
         var arguments = new StringBuilder();
         if (!string.IsNullOrEmpty(options.Command))
@@ -282,6 +289,6 @@ public static class NewTab
             arguments.Append("--working-directory=\"").Append(options.WorkingDirectory).Append('"');
         }
 
-        return AppChannel.Start(arguments.ToString());
+        return arguments.ToString();
     }
 }
