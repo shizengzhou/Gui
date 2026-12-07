@@ -160,4 +160,149 @@ public class WindowStateTests : IDisposable
         File.WriteAllText(path, content, new UTF8Encoding(false));
         Assert.Equal(expected, Config.Load(path).WindowSaveState);
     }
+
+    private string SessionDir()
+    {
+        Directory.CreateDirectory(_dir);
+        return Path.Combine(_dir, "session");
+    }
+
+    [Fact]
+    public void SnapshotsRoundTripThroughTheSessionDirectory()
+    {
+        string directory = SessionDir();
+        byte[] payload = { 1, 2, 3, 250 };
+
+        string? name = WindowStateStore.WriteSnapshot(temp =>
+        {
+            // The writer receives the temporary path, never the final file name.
+            Assert.EndsWith(".tmp", temp);
+            File.WriteAllBytes(temp, payload);
+            return true;
+        }, directory);
+
+        Assert.NotNull(name);
+        Assert.EndsWith(".snap", name);
+        Assert.True(WindowStateStore.SnapshotExists(name, directory));
+        Assert.Equal(payload, WindowStateStore.ReadSnapshot(name, directory));
+        Assert.Empty(Directory.GetFiles(directory, "*.tmp"));
+    }
+
+    [Fact]
+    public void AFailedSnapshotWriterLeavesNothingBehind()
+    {
+        string directory = SessionDir();
+
+        string? name = WindowStateStore.WriteSnapshot(temp =>
+        {
+            File.WriteAllBytes(temp, new byte[] { 9 });
+            return false;
+        }, directory);
+
+        Assert.Null(name);
+        Assert.False(Directory.Exists(directory) &&
+            Directory.GetFileSystemEntries(directory).Length > 0);
+    }
+
+    [Fact]
+    public void SnapshotNamesMustBeBareFileNames()
+    {
+        string directory = SessionDir();
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "real.snap"), "x");
+
+        Assert.False(WindowStateStore.SnapshotExists(null, directory));
+        Assert.False(WindowStateStore.SnapshotExists(string.Empty, directory));
+        Assert.False(WindowStateStore.SnapshotExists("missing.snap", directory));
+
+        // A hand-edited session file must not reach outside the session directory.
+        Assert.False(WindowStateStore.SnapshotExists("../real.snap", directory));
+        Assert.False(WindowStateStore.SnapshotExists(Path.Combine(directory, "real.snap"), directory));
+        Assert.Null(WindowStateStore.ReadSnapshot("../real.snap", directory));
+        Assert.Null(WindowStateStore.ReadSnapshot(null, directory));
+    }
+
+    [Fact]
+    public void CleanupKeepsOnlyTheSnapshotsTheSessionReferences()
+    {
+        string directory = SessionDir();
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "keep.snap"), "k");
+        File.WriteAllText(Path.Combine(directory, "drop.snap"), "d");
+        File.WriteAllText(Path.Combine(directory, "leftover.tmp"), "t");
+
+        var windows = new List<WindowState>
+        {
+            new()
+            {
+                Tabs =
+                {
+                    new TabState
+                    {
+                        Root = new SplitState
+                        {
+                            First = new SplitState
+                            {
+                                Pane = new PaneState { Snapshot = "keep.snap" },
+                            },
+                            Second = new SplitState
+                            {
+                                Pane = new PaneState { Snapshot = string.Empty },
+                            },
+                        },
+                    },
+                },
+            },
+        };
+
+        WindowStateStore.CleanupSnapshots(directory, windows);
+
+        Assert.True(File.Exists(Path.Combine(directory, "keep.snap")));
+        Assert.False(File.Exists(Path.Combine(directory, "drop.snap")));
+        Assert.Empty(Directory.GetFiles(directory, "*.tmp"));
+
+        // A missing directory (nothing saved yet) is not an error.
+        WindowStateStore.CleanupSnapshots(null, windows);
+        WindowStateStore.CleanupSnapshots(Path.Combine(_dir, "absent"), windows);
+    }
+
+    [Fact]
+    public void ASnapshotDirectoryThatCannotBeCreatedReturnsNull()
+    {
+        Directory.CreateDirectory(_dir);
+        string notADirectory = Path.Combine(_dir, "occupied");
+        File.WriteAllText(notADirectory, "x");
+
+        Assert.Null(WindowStateStore.WriteSnapshot(temp => true, notADirectory));
+    }
+
+    [Fact]
+    public void ALockedSnapshotReadsAsNothingInsteadOfThrowing()
+    {
+        string directory = SessionDir();
+        Directory.CreateDirectory(directory);
+        string path = Path.Combine(directory, "locked.snap");
+        File.WriteAllText(path, "x");
+
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.True(WindowStateStore.SnapshotExists("locked.snap", directory));
+            Assert.Null(WindowStateStore.ReadSnapshot("locked.snap", directory));
+        }
+    }
+
+    [Fact]
+    public void ACleanupMeetsALockedFileWithoutThrowing()
+    {
+        string directory = SessionDir();
+        Directory.CreateDirectory(directory);
+        string path = Path.Combine(directory, "locked.snap");
+        File.WriteAllText(path, "x");
+
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            // The delete fails and is logged; the save it belongs to must still succeed.
+            WindowStateStore.CleanupSnapshots(directory, new List<WindowState>());
+        }
+    }
 }

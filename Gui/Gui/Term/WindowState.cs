@@ -122,10 +122,12 @@ internal static class WindowStateStore
     /// Writes one pane snapshot through <paramref name="write"/> and returns the file name
     /// stored in the session file. The writer receives the temporary path so the snapshot can
     /// go straight from the library to disk instead of through a large managed array.
+    /// <paramref name="directory"/> overrides the session directory so tests do not touch the
+    /// user's session, the same way <see cref="Load(string)"/> takes an explicit file.
     /// </summary>
-    public static string? WriteSnapshot(Func<string, bool> write)
+    public static string? WriteSnapshot(Func<string, bool> write, string? directory = null)
     {
-        string directory = SessionDirectory();
+        directory ??= SessionDirectory();
         if (string.IsNullOrEmpty(directory)) return null;
 
         try
@@ -150,9 +152,9 @@ internal static class WindowStateStore
     }
 
     /// <summary>True when the named snapshot file still exists in the session directory.</summary>
-    public static bool SnapshotExists(string? name)
+    public static bool SnapshotExists(string? name, string? directory = null)
     {
-        string directory = SessionDirectory();
+        directory ??= SessionDirectory();
         if (string.IsNullOrEmpty(directory) || string.IsNullOrEmpty(name)) return false;
 
         // Only a bare file name is accepted: the session file is user-editable.
@@ -173,9 +175,9 @@ internal static class WindowStateStore
     }
 
     /// <summary>Reads a pane snapshot; null when the file is missing or unreadable.</summary>
-    public static byte[]? ReadSnapshot(string? name)
+    public static byte[]? ReadSnapshot(string? name, string? directory = null)
     {
-        string directory = SessionDirectory();
+        directory ??= SessionDirectory();
         if (string.IsNullOrEmpty(directory) || string.IsNullOrEmpty(name)) return null;
 
         // Only a bare file name is accepted: the session file is user-editable.
@@ -257,9 +259,11 @@ internal static class WindowStateStore
     /// Deletes pane snapshots the saved session no longer references. Each save writes new
     /// snapshot files, so without this the directory would grow with every window close.
     /// </summary>
-    private static void CleanupSnapshots(IReadOnlyList<WindowState> windows)
+    private static void CleanupSnapshots(IReadOnlyList<WindowState> windows) =>
+        CleanupSnapshots(SessionDirectory(), windows);
+
+    internal static void CleanupSnapshots(string? directory, IReadOnlyList<WindowState> windows)
     {
-        string directory = SessionDirectory();
         if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory)) return;
 
         var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
