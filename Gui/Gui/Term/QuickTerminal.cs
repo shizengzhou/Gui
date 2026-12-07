@@ -117,7 +117,7 @@ internal sealed class QuickTerminal
             _config = config;
             Place(config);
 
-            _previousForeground = GetForegroundWindow();
+            _previousForeground = Win32.GetForegroundWindow();
             _visible = true;
 
             bool animate = config.QuickTerminalAnimationDuration > 0.0 && !SameRect(_offscreen, _target);
@@ -191,9 +191,9 @@ internal sealed class QuickTerminal
     {
         IntPtr previous = _previousForeground;
         _previousForeground = IntPtr.Zero;
-        if (previous == IntPtr.Zero || !IsWindow(previous)) return;
-        if (GetForegroundWindow() == previous) return;
-        SetForegroundWindow(previous);
+        if (previous == IntPtr.Zero || !Win32.IsWindow(previous)) return;
+        if (Win32.GetForegroundWindow() == previous) return;
+        Win32.SetForegroundWindow(previous);
     }
 
     private void FocusTerminal()
@@ -369,7 +369,7 @@ internal sealed class QuickTerminal
     {
         IntPtr hwnd = _window is null ? IntPtr.Zero : WinRT.Interop.WindowNative.GetWindowHandle(_window);
         if (hwnd == IntPtr.Zero) return 1.0;
-        uint dpi = GetDpiForWindow(hwnd);
+        uint dpi = Win32.GetDpiForWindow(hwnd);
         return dpi == 0 ? 1.0 : dpi / 96.0;
     }
 
@@ -378,28 +378,7 @@ internal sealed class QuickTerminal
 
     private static PointInt32 CursorPosition()
     {
-        return GetCursorPos(out POINT point) ? new PointInt32(point.X, point.Y) : new PointInt32(0, 0);
+        return Win32.GetCursorPos(out Win32.POINT point) ? new PointInt32(point.X, point.Y) : new PointInt32(0, 0);
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct POINT
-    {
-        public int X;
-        public int Y;
-    }
-
-    [DllImport("user32.dll")]
-    private static extern bool GetCursorPos(out POINT point);
-
-    [DllImport("user32.dll")]
-    private static extern uint GetDpiForWindow(IntPtr hwnd);
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetForegroundWindow();
-
-    [DllImport("user32.dll")]
-    private static extern bool SetForegroundWindow(IntPtr hwnd);
-
-    [DllImport("user32.dll")]
-    private static extern bool IsWindow(IntPtr hwnd);
 }

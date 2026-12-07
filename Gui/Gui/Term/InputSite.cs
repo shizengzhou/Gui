@@ -34,7 +34,7 @@ internal static class InputSite
     private static bool _armed;
 
     // The delegate must outlive the subclass registration.
-    private static readonly SubclassProc Proc = OnMessage;
+    private static readonly Win32.SubclassProc Proc = OnMessage;
     private static readonly EnumWindowsProc EnumProc = OnChildWindow;
 
     /// <summary>Subclasses every existing input-site window. Safe to call repeatedly.</summary>
@@ -49,7 +49,7 @@ internal static class InputSite
     {
         foreach (IntPtr hwnd in Sites)
         {
-            if (IsWindow(hwnd)) RemoveWindowSubclass(hwnd, Proc, SubclassId);
+            if (Win32.IsWindow(hwnd)) Win32.RemoveWindowSubclass(hwnd, Proc, SubclassId);
         }
         Sites.Clear();
         _armed = false;
@@ -58,9 +58,9 @@ internal static class InputSite
     private static bool OnChildWindow(IntPtr hwnd, IntPtr lParam)
     {
         var name = new StringBuilder(128);
-        if (GetClassName(hwnd, name, name.Capacity) > 0 &&
+        if (Win32.GetClassName(hwnd, name, name.Capacity) > 0 &&
             name.ToString() == "InputSiteWindowClass" &&
-            SetWindowSubclass(hwnd, Proc, SubclassId, IntPtr.Zero))
+            Win32.SetWindowSubclass(hwnd, Proc, SubclassId, IntPtr.Zero))
         {
             Sites.Add(hwnd);
         }
@@ -89,33 +89,12 @@ internal static class InputSite
                 _armed = false;
                 break;
         }
-        return DefSubclassProc(hwnd, message, wParam, lParam);
+        return Win32.DefSubclassProc(hwnd, message, wParam, lParam);
     }
 
     private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
 
-    private delegate IntPtr SubclassProc(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam,
-        IntPtr id, IntPtr data);
-
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc callback, IntPtr lParam);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern int GetClassName(IntPtr hwnd, StringBuilder name, int maxCount);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool IsWindow(IntPtr hwnd);
-
-    [DllImport("comctl32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetWindowSubclass(IntPtr hwnd, SubclassProc proc, uint id, IntPtr data);
-
-    [DllImport("comctl32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool RemoveWindowSubclass(IntPtr hwnd, SubclassProc proc, uint id);
-
-    [DllImport("comctl32.dll")]
-    private static extern IntPtr DefSubclassProc(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
 }

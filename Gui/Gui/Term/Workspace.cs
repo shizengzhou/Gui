@@ -1287,7 +1287,7 @@ public sealed partial class Workspace
     /// </summary>
     private bool Maximized =>
         _window is not null &&
-        IsZoomed(Win32Interop.GetWindowFromWindowId(_window.AppWindow.Id));
+        Win32.IsZoomed(Win32Interop.GetWindowFromWindowId(_window.AppWindow.Id));
 
     private void UpdateCaptionTips()
     {
@@ -2148,7 +2148,7 @@ public sealed partial class Workspace
             // The cursor is tracked in screen pixels, like the window drag: the border moves
             // under the pointer, so a relative position would feed the resize back into its
             // own delta.
-            GetCursorPos(out POINT cursor);
+            Win32.GetCursorPos(out Win32.POINT cursor);
             _resizeCursorX = cursor.X;
             _sidebarSplitter.CapturePointer(args.Pointer);
         };
@@ -2179,7 +2179,7 @@ public sealed partial class Workspace
     {
         if (_sidebar is null) return;
 
-        GetCursorPos(out POINT cursor);
+        Win32.GetCursorPos(out Win32.POINT cursor);
         double scale = _root.XamlRoot?.RasterizationScale ?? 1.0;
         if (scale <= 0.0) scale = 1.0;
 

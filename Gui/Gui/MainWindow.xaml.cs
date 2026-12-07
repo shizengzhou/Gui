@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using Gui.Term;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -151,7 +152,7 @@ public sealed partial class MainWindow : Window
                     // Win32 rather than the presenter: in the Native AOT publish WinRT
                     // reports the presenter as its AppWindowPresenter base class, so the
                     // OverlappedPresenter cast never matches and Maximize() never runs.
-                    ShowWindow(WinRT.Interop.WindowNative.GetWindowHandle(this), SW_MAXIMIZE);
+                    Win32.ShowWindow(WinRT.Interop.WindowNative.GetWindowHandle(this), SW_MAXIMIZE);
                 }
                 else
                 {
@@ -188,7 +189,7 @@ public sealed partial class MainWindow : Window
         }
 
         IntPtr hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-        double scale = hwnd == IntPtr.Zero ? 1.0 : GetDpiForWindow(hwnd) / 96.0;
+        double scale = hwnd == IntPtr.Zero ? 1.0 : Win32.GetDpiForWindow(hwnd) / 96.0;
 
         SizeInt32 current = AppWindow.Size;
         int width = current.Width +
@@ -238,15 +239,15 @@ public sealed partial class MainWindow : Window
         try
         {
             IntPtr hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-            double scale = hwnd == IntPtr.Zero ? 1.0 : GetDpiForWindow(hwnd) / 96.0;
+            double scale = hwnd == IntPtr.Zero ? 1.0 : Win32.GetDpiForWindow(hwnd) / 96.0;
 
             DisplayArea area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary);
             RectInt32 work = area.WorkArea;
 
             // The reported work area can extend past the physical screen, which would push
             // the window off the bottom edge, so clip it to the screen bounds.
-            int right = Math.Min(work.X + work.Width, GetSystemMetrics(SM_CXSCREEN));
-            int bottom = Math.Min(work.Y + work.Height, GetSystemMetrics(SM_CYSCREEN));
+            int right = Math.Min(work.X + work.Width, Win32.GetSystemMetrics(SM_CXSCREEN));
+            int bottom = Math.Min(work.Y + work.Height, Win32.GetSystemMetrics(SM_CYSCREEN));
             int usableWidth = Math.Max(1, right - work.X);
             int usableHeight = Math.Max(1, bottom - work.Y);
 
@@ -278,7 +279,7 @@ public sealed partial class MainWindow : Window
             if (AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen)
                 _workspace?.ApplyBorderlessPresenter();
             IntPtr stateHwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-            if (IsZoomed(stateHwnd)) ShowWindow(stateHwnd, SW_RESTORE);
+            if (Win32.IsZoomed(stateHwnd)) Win32.ShowWindow(stateHwnd, SW_RESTORE);
             SizeAndCenter();
         }
         catch (Exception error)
@@ -300,10 +301,10 @@ public sealed partial class MainWindow : Window
             if (tabs.Count == 0) return null;
 
             IntPtr hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-            double scale = hwnd == IntPtr.Zero ? 1.0 : GetDpiForWindow(hwnd) / 96.0;
+            double scale = hwnd == IntPtr.Zero ? 1.0 : Win32.GetDpiForWindow(hwnd) / 96.0;
             SizeInt32 size = AppWindow.Size;
             PointInt32 position = AppWindow.Position;
-            bool maximized = IsZoomed(hwnd);
+            bool maximized = Win32.IsZoomed(hwnd);
             bool fullScreen = AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen;
 
             return new Term.WindowState
@@ -338,7 +339,7 @@ public sealed partial class MainWindow : Window
         try
         {
             IntPtr hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-            double currentScale = hwnd == IntPtr.Zero ? 1.0 : GetDpiForWindow(hwnd) / 96.0;
+            double currentScale = hwnd == IntPtr.Zero ? 1.0 : Win32.GetDpiForWindow(hwnd) / 96.0;
             double savedScale = state.Scale > 0.01 ? state.Scale : 1.0;
 
             int width = (int)Math.Round(state.Width * currentScale / savedScale);
@@ -363,7 +364,7 @@ public sealed partial class MainWindow : Window
 
             if (state.FullScreen) AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
             else if (state.Maximized)
-                ShowWindow(WinRT.Interop.WindowNative.GetWindowHandle(this), SW_MAXIMIZE);
+                Win32.ShowWindow(WinRT.Interop.WindowNative.GetWindowHandle(this), SW_MAXIMIZE);
 
             Diag.Log("MainWindow.RestoreGeometry", $"{width}x{height} at {x},{y}");
         }
@@ -383,7 +384,7 @@ public sealed partial class MainWindow : Window
     internal void BringToFront()
     {
         IntPtr hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-        if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+        if (IsIconic(hwnd)) Win32.ShowWindow(hwnd, SW_RESTORE);
 
         DismissActionCenter();
         if (TryTakeForeground()) Activate();
@@ -399,11 +400,11 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private static void DismissActionCenter()
     {
-        IntPtr foreground = GetForegroundWindow();
+        IntPtr foreground = Win32.GetForegroundWindow();
         if (foreground == IntPtr.Zero) return;
 
         var className = new System.Text.StringBuilder(64);
-        GetClassName(foreground, className, className.Capacity);
+        Win32.GetClassName(foreground, className, className.Capacity);
         if (className.ToString() != "Windows.UI.Core.CoreWindow") return;
 
         keybd_event(VK_ESCAPE, 0, 0, UIntPtr.Zero);
@@ -414,14 +415,14 @@ public sealed partial class MainWindow : Window
     private bool TryTakeForeground()
     {
         IntPtr hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-        IntPtr foreground = GetForegroundWindow();
+        IntPtr foreground = Win32.GetForegroundWindow();
         uint foregroundThread = foreground == IntPtr.Zero ? 0 : GetWindowThreadProcessId(foreground, out _);
         uint thread = GetCurrentThreadId();
         bool attached = foregroundThread != 0 && foregroundThread != thread &&
             AttachThreadInput(thread, foregroundThread, true);
         try
         {
-            SetForegroundWindow(hwnd);
+            Win32.SetForegroundWindow(hwnd);
             BringWindowToTop(hwnd);
         }
         finally
@@ -429,7 +430,7 @@ public sealed partial class MainWindow : Window
             if (attached) AttachThreadInput(thread, foregroundThread, false);
         }
 
-        bool taken = GetForegroundWindow() == hwnd;
+        bool taken = Win32.GetForegroundWindow() == hwnd;
         Diag.Debug("focus", $"hwnd={hwnd} foreground={foreground} attached={attached} taken={taken}");
         return taken;
     }
@@ -450,7 +451,7 @@ public sealed partial class MainWindow : Window
         int value = cloak ? 1 : 0;
         try
         {
-            DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, ref value, sizeof(int));
+            Win32.DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, ref value, sizeof(int));
         }
         catch (Exception error)
         {
@@ -458,29 +459,11 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern uint GetDpiForWindow(IntPtr hwnd);
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern int GetSystemMetrics(int index);
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern bool IsZoomed(IntPtr hwnd);
-
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool IsIconic(IntPtr hwnd);
 
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern bool ShowWindow(IntPtr hwnd, int command);
-
     private const int SW_MAXIMIZE = 3;
     private const int SW_RESTORE = 9;
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern IntPtr GetForegroundWindow();
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
@@ -489,13 +472,7 @@ public sealed partial class MainWindow : Window
     private static extern bool AttachThreadInput(uint attach, uint to, bool attachInput);
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern bool SetForegroundWindow(IntPtr hwnd);
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool BringWindowToTop(IntPtr hwnd);
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder className, int maxCount);
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extraInfo);

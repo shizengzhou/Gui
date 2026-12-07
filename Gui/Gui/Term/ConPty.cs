@@ -168,7 +168,7 @@ internal sealed partial class ConPty : IDisposable
         }
         finally
         {
-            CloseHandle(snapshot);
+            Win32.CloseHandle(snapshot);
         }
     }
 
@@ -208,8 +208,8 @@ internal sealed partial class ConPty : IDisposable
             throw new Win32Exception(Marshal.GetLastWin32Error(), "CreatePipe (stdin) failed");
         if (!CreatePipe(out IntPtr outRead, out IntPtr outWrite, ref sa, 0))
         {
-            CloseHandle(inRead);
-            CloseHandle(inWrite);
+            Win32.CloseHandle(inRead);
+            Win32.CloseHandle(inWrite);
             throw new Win32Exception(Marshal.GetLastWin32Error(), "CreatePipe (stdout) failed");
         }
 
@@ -218,16 +218,16 @@ internal sealed partial class ConPty : IDisposable
         int hr = CreatePseudoConsole(size, inRead, outWrite, flags, out IntPtr hpc);
         if (hr != 0)
         {
-            CloseHandle(inRead);
-            CloseHandle(inWrite);
-            CloseHandle(outRead);
-            CloseHandle(outWrite);
+            Win32.CloseHandle(inRead);
+            Win32.CloseHandle(inWrite);
+            Win32.CloseHandle(outRead);
+            Win32.CloseHandle(outWrite);
             throw new Win32Exception(hr, "CreatePseudoConsole failed");
         }
 
         // The console owns its ends of the pipes; the host keeps the other ends.
-        CloseHandle(inRead);
-        CloseHandle(outWrite);
+        Win32.CloseHandle(inRead);
+        Win32.CloseHandle(outWrite);
 
         IntPtr attrList = IntPtr.Zero;
         IntPtr environmentBlock = IntPtr.Zero;
@@ -260,9 +260,9 @@ internal sealed partial class ConPty : IDisposable
         }
         catch
         {
-            CloseHandle(inWrite);
-            CloseHandle(outRead);
-            CloseHandle(hpc);
+            Win32.CloseHandle(inWrite);
+            Win32.CloseHandle(outRead);
+            Win32.CloseHandle(hpc);
             throw;
         }
         finally
@@ -276,7 +276,7 @@ internal sealed partial class ConPty : IDisposable
                 Marshal.FreeHGlobal(environmentBlock);
         }
 
-        CloseHandle(pi.hThread);
+        Win32.CloseHandle(pi.hThread);
         return new ConPty(hpc, inWrite, outRead, pi.hProcess, pi.dwProcessId);
     }
 
@@ -495,9 +495,9 @@ internal sealed partial class ConPty : IDisposable
 
         try { ClosePseudoConsole(_pseudoConsole); } catch { }
         try { TerminateProcess(_process, 0); } catch { }
-        if (_process != IntPtr.Zero) CloseHandle(_process);
-        if (_inputWrite != IntPtr.Zero) CloseHandle(_inputWrite);
-        if (_outputRead != IntPtr.Zero) CloseHandle(_outputRead);
+        if (_process != IntPtr.Zero) Win32.CloseHandle(_process);
+        if (_inputWrite != IntPtr.Zero) Win32.CloseHandle(_inputWrite);
+        if (_outputRead != IntPtr.Zero) Win32.CloseHandle(_outputRead);
     }
 
     // ---------------- Win32 ----------------
@@ -622,10 +622,6 @@ internal sealed partial class ConPty : IDisposable
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern unsafe bool WriteFile(IntPtr file, byte* buffer, int numberOfBytesToWrite, out int numberOfBytesWritten, IntPtr overlapped);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool CloseHandle(IntPtr handle);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

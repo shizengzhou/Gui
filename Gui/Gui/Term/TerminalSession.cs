@@ -2163,7 +2163,7 @@ public sealed unsafe partial class TerminalSession : IDisposable
         }
         finally
         {
-            CloseHandle(handle);
+            Win32.CloseHandle(handle);
         }
     }
 
@@ -2417,7 +2417,4 @@ public sealed unsafe partial class TerminalSession : IDisposable
     private static extern bool DeviceIoControl(IntPtr device, uint code, IntPtr input, uint inputSize,
         byte[] output, int outputSize, out int returned, IntPtr overlapped);
 
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool CloseHandle(IntPtr handle);
 }

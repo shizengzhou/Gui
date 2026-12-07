@@ -51,7 +51,7 @@ public sealed partial class Workspace
     private InputNonClientPointerSource? _nonClient;
 
     /// <summary>Kept in a field: the subclass chain holds this delegate for the window's lifetime.</summary>
-    private SubclassProc? _nonClientProc;
+    private Win32.SubclassProc? _nonClientProc;
 
     private IntPtr[] _dragBars = Array.Empty<IntPtr>();
 
@@ -130,7 +130,7 @@ public sealed partial class Workspace
         // Non-client messages are sent to the top-level window, which WinUI has already
         // subclassed; this rides along that chain instead of replacing it.
         _nonClientProc ??= OnNonClientMessage;
-        SetWindowSubclass(_hwnd, _nonClientProc, NonClientSubclass, IntPtr.Zero);
+        Win32.SetWindowSubclass(_hwnd, _nonClientProc, NonClientSubclass, IntPtr.Zero);
         EnsureDragBars(2);
         UpdateNonClientRegions();
     }
@@ -138,8 +138,8 @@ public sealed partial class Workspace
     /// <summary>Drops the non-client chrome together with the window.</summary>
     private void ReleaseNonClientChrome()
     {
-        if (_nonClientProc is not null && IsWindow(_hwnd))
-            RemoveWindowSubclass(_hwnd, _nonClientProc, NonClientSubclass);
+        if (_nonClientProc is not null && Win32.IsWindow(_hwnd))
+            Win32.RemoveWindowSubclass(_hwnd, _nonClientProc, NonClientSubclass);
         foreach (IntPtr bar in _dragBars) DragBar.Destroy(bar);
         _dragBars = Array.Empty<IntPtr>();
         _nonClient = null;
@@ -340,7 +340,7 @@ public sealed partial class Workspace
     private void HideIdleDragBars()
     {
         int keep = -1;
-        if (_hwnd != IntPtr.Zero && GetCursorPos(out POINT point) && ScreenToClient(_hwnd, ref point))
+        if (_hwnd != IntPtr.Zero && Win32.GetCursorPos(out Win32.POINT point) && ScreenToClient(_hwnd, ref point))
         {
             for (int i = 0; i < _dragBars.Length && i < _captionRects.Count; i++)
             {
@@ -353,7 +353,7 @@ public sealed partial class Workspace
         }
     }
 
-    private static bool Covers(RectInt32 rect, POINT point) =>
+    private static bool Covers(RectInt32 rect, Win32.POINT point) =>
         point.X >= rect.X && point.X < rect.X + rect.Width &&
         point.Y >= rect.Y && point.Y < rect.Y + rect.Height;
 
@@ -379,10 +379,10 @@ public sealed partial class Workspace
     /// 13 px at the sides -- so each side uses the metrics Windows uses for it.
     /// </summary>
     private static int ResizeFrameX =>
-        GetSystemMetrics(SM_CXSIZEFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER);
+        Win32.GetSystemMetrics(SM_CXSIZEFRAME) + Win32.GetSystemMetrics(SM_CXPADDEDBORDER);
 
     private static int ResizeFrameY =>
-        GetSystemMetrics(SM_CYSIZEFRAME) + GetSystemMetrics(SM_CYBORDER);
+        Win32.GetSystemMetrics(SM_CYSIZEFRAME) + Win32.GetSystemMetrics(SM_CYBORDER);
 
     /// <summary>
     /// Pulls a drag strip off the frame, on the sides it actually touches. The remainder stays
@@ -572,7 +572,7 @@ public sealed partial class Workspace
         }
 
         long procStart = _dragLogActive && _inMoveLoop ? Stopwatch.GetTimestamp() : 0;
-        IntPtr result = skipChain ? IntPtr.Zero : DefSubclassProc(hwnd, message, wParam, lParam);
+        IntPtr result = skipChain ? IntPtr.Zero : Win32.DefSubclassProc(hwnd, message, wParam, lParam);
         if (procStart != 0)
         {
             long procTicks = Stopwatch.GetTimestamp() - procStart;
@@ -635,7 +635,7 @@ public sealed partial class Workspace
         try
         {
             Marshal.StructureToPtr(position, buffer, false);
-            DefSubclassProc(hwnd, WM_WINDOWPOSCHANGED, IntPtr.Zero, buffer);
+            Win32.DefSubclassProc(hwnd, WM_WINDOWPOSCHANGED, IntPtr.Zero, buffer);
         }
         finally
         {
@@ -677,7 +677,7 @@ public sealed partial class Workspace
         _dragMoves++;
 
         GetWindowRect(hwnd, out RECT rect);
-        GetCursorPos(out POINT cursor);
+        Win32.GetCursorPos(out Win32.POINT cursor);
         Diag.Log("drag", $"move gap={TicksToMs(gap):F1} rect={rect.Left},{rect.Top} cursor={cursor.X},{cursor.Y}");
     }
 
@@ -723,7 +723,7 @@ public sealed partial class Workspace
         if (_hwnd == IntPtr.Zero) return;
         double scale = _root.XamlRoot?.RasterizationScale ?? 0;
         if (scale <= 0) return;
-        if (!GetCursorPos(out POINT point) || !ScreenToClient(_hwnd, ref point)) return;
+        if (!Win32.GetCursorPos(out Win32.POINT point) || !ScreenToClient(_hwnd, ref point)) return;
         ClearHoverOutside(new Point(point.X / scale, point.Y / scale));
     }
 
@@ -774,7 +774,7 @@ public sealed partial class Workspace
         // The presenter's runtime type is reported as its AppWindowPresenter base class in
         // the Native AOT publish, so reading its state through OverlappedPresenter never
         // matches there; the window state comes from Win32 instead.
-        ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
+        Win32.ShowWindow(hwnd, Win32.IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
         UpdateMaximizeIcon();
     }
 
@@ -785,7 +785,7 @@ public sealed partial class Workspace
     private void UpdateMaximizeIcon()
     {
         if (_window is null) return;
-        bool maximized = IsZoomed(Win32Interop.GetWindowFromWindowId(_window.AppWindow.Id));
+        bool maximized = Win32.IsZoomed(Win32Interop.GetWindowFromWindowId(_window.AppWindow.Id));
         string glyph = ((char)(maximized ? 0xE923 : 0xE922)).ToString();
         if (_maximizeIcon is not null) _maximizeIcon.Glyph = glyph;
         // The settings page draws its own copy of the buttons over the covered header.
@@ -803,14 +803,14 @@ public sealed partial class Workspace
         IntPtr hwnd = Win32Interop.GetWindowFromWindowId(_appWindow.Id);
         if (hwnd == IntPtr.Zero) return;
         int dark = Theme.WindowLight ? 0 : 1;
-        DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, ref dark, sizeof(int));
+        Win32.DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, ref dark, sizeof(int));
     }
 
     private void MinimizeWindow()
     {
         if (_window is null) return;
         IntPtr hwnd = Win32Interop.GetWindowFromWindowId(_window.AppWindow.Id);
-        if (hwnd != IntPtr.Zero) ShowWindow(hwnd, SW_MINIMIZE);
+        if (hwnd != IntPtr.Zero) Win32.ShowWindow(hwnd, SW_MINIMIZE);
     }
 
     /// <summary>
@@ -908,7 +908,7 @@ public sealed partial class Workspace
     /// </summary>
     private void FlashWindow()
     {
-        if (_hwnd == IntPtr.Zero || GetForegroundWindow() == _hwnd) return;
+        if (_hwnd == IntPtr.Zero || Win32.GetForegroundWindow() == _hwnd) return;
         var info = new FLASHWINFO
         {
             cbSize = (uint)Marshal.SizeOf<FLASHWINFO>(),
@@ -931,9 +931,6 @@ public sealed partial class Workspace
         public uint uCount;
         public uint dwTimeout;
     }
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll")]
     private static extern bool FlashWindowEx(ref FLASHWINFO info);
@@ -959,7 +956,7 @@ public sealed partial class Workspace
     /// <summary>True when this pane is focused and its window is in the foreground.</summary>
     private bool IsActivePane(TerminalPane pane)
     {
-        if (_hwnd == IntPtr.Zero || GetForegroundWindow() != _hwnd) return false;
+        if (_hwnd == IntPtr.Zero || Win32.GetForegroundWindow() != _hwnd) return false;
         if (_active < 0 || _active >= _tabs.Count) return false;
         return ReferenceEquals(_tabs[_active].Focused, pane);
     }
@@ -1906,13 +1903,6 @@ public sealed partial class Workspace
     // ---------------- Win32 ----------------
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct POINT
-    {
-        public int X;
-        public int Y;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
     private struct RECT
     {
         public int Left;
@@ -1920,9 +1910,6 @@ public sealed partial class Workspace
         public int Right;
         public int Bottom;
     }
-
-    private delegate IntPtr SubclassProc(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam,
-        IntPtr id, IntPtr data);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -1932,12 +1919,6 @@ public sealed partial class Workspace
     private const int SM_CYSIZEFRAME = 33;
     private const int SM_CYBORDER = 6;
     private const int SM_CXPADDEDBORDER = 92;
-
-    [DllImport("user32.dll")]
-    private static extern int GetSystemMetrics(int index);
-
-    [DllImport("user32.dll")]
-    private static extern bool GetCursorPos(out POINT point);
 
     private const uint TokenQuery = 0x0008;
     private const int TokenElevationInformation = 20;
@@ -1951,9 +1932,6 @@ public sealed partial class Workspace
 
     [DllImport("kernel32.dll")]
     private static extern IntPtr GetCurrentProcess();
-
-    [DllImport("kernel32.dll")]
-    private static extern bool CloseHandle(IntPtr handle);
 
     /// <summary>
     /// True when this process runs elevated. Windows Terminal badges the tabs of an
@@ -1973,40 +1951,14 @@ public sealed partial class Workspace
         }
         finally
         {
-            CloseHandle(token);
+            Win32.CloseHandle(token);
         }
     }
 
     [DllImport("user32.dll")]
-    private static extern bool ScreenToClient(IntPtr hwnd, ref POINT point);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool IsWindow(IntPtr hwnd);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool IsZoomed(IntPtr hwnd);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool ShowWindow(IntPtr hwnd, int command);
+    private static extern bool ScreenToClient(IntPtr hwnd, ref Win32.POINT point);
 
     private const int SW_MAXIMIZE = 3;
     private const int SW_MINIMIZE = 6;
     private const int SW_RESTORE = 9;
-
-    [DllImport("comctl32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetWindowSubclass(IntPtr hwnd, SubclassProc proc, uint id, IntPtr data);
-
-    [DllImport("comctl32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool RemoveWindowSubclass(IntPtr hwnd, SubclassProc proc, uint id);
-
-    [DllImport("comctl32.dll")]
-    private static extern IntPtr DefSubclassProc(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
-
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 }
