@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
+using Windows.Foundation;
 using Windows.UI;
 
 namespace Gui.Term;
@@ -13,16 +14,15 @@ namespace Gui.Term;
 /// An icon button for the window chrome: a real <see cref="Button"/>, so Tab reaches it, Enter
 /// and Space press it, and accessibility tools see a button rather than a painted rectangle.
 ///
-/// The design's chrome colours are handed to it as colour producers and pinned into the theme
-/// resources its template reads for hover and pressed. The brushes are created once and only
-/// their colour changes, because a ThemeResource lookup keeps the instance it resolved: mutating
-/// the brush repaints the states, replacing it would not.
+/// Every visual state paints the same brush instance, which the pointer handlers recolour.
+/// The face is owned by this class, so a template state the input system strands (a slow
+/// pointer exit, or a click whose exit is processed first) can only show the face that was
+/// last written: no state carries a colour of its own.
 /// </summary>
 internal sealed partial class ChromeButton : Button
 {
     private readonly SolidColorBrush _fill = new();
     private readonly SolidColorBrush _hoverFill = new();
-    private readonly SolidColorBrush _pressedFill = new();
     private readonly SolidColorBrush _iconBrush = new();
     private readonly SolidColorBrush _hoverIconBrush = new();
 
@@ -33,7 +33,6 @@ internal sealed partial class ChromeButton : Button
     private Func<Color>? _hoverIcon;
     private Func<Color>? _fillColor;
     private Func<Color>? _hoverFillColor;
-    private Func<Color>? _pressedFillColor;
     private bool _hovered;
     private bool _active;
 
@@ -57,21 +56,16 @@ internal sealed partial class ChromeButton : Button
         _glyph = icon as FontIcon;
         _path = icon as Path;
 
-        // The template paints the normal state from Background and the others from these
-        // resources. Handing it the same brush instances keeps hover on the chrome palette
-        // instead of the app theme's, and keeps a colour change visible without a reload.
-        // PointerOver deliberately points at the SAME brush as the resting state. The button
-        // paints its hover by recolouring _fill from the pointer handlers below, so the
-        // template's visual state no longer has to leave PointerOver correctly for the hover
-        // to clear. A stuck PointerOver (slow pointer exits can leave one behind) then paints
-        // the resting colour instead of a lingering hover chip.
+        // Every state paints the same brush instance. The pressed colour is the hover colour
+        // anyway (no caller asks for a distinct one), so nothing is lost: the handlers below
+        // paint the face, and whichever state the template is left in shows it.
         Resources["ButtonBackground"] = _fill;
         Resources["ButtonBackgroundPointerOver"] = _fill;
-        Resources["ButtonBackgroundPressed"] = _pressedFill;
+        Resources["ButtonBackgroundPressed"] = _fill;
         Resources["ButtonBackgroundDisabled"] = _fill;
         Resources["ButtonBorderBrush"] = _fill;
         Resources["ButtonBorderBrushPointerOver"] = _fill;
-        Resources["ButtonBorderBrushPressed"] = _pressedFill;
+        Resources["ButtonBorderBrushPressed"] = _fill;
         Resources["ButtonBorderBrushDisabled"] = _fill;
         Resources["ButtonForeground"] = _iconBrush;
         Resources["ButtonForegroundPointerOver"] = _hoverIconBrush;
@@ -87,11 +81,7 @@ internal sealed partial class ChromeButton : Button
         PointerExited += (_, _) =>
         {
             _hovered = false;
-            // Recolour the fill here instead of trusting the template to leave PointerOver:
-            // a slow exit can leave the visual state behind, and this is the only signal the
-            // button reliably gets.
             ApplyFill();
-            VisualStateManager.GoToState(this, "Normal", false);
             PaintIcon(_iconBrush);
         };
 
@@ -99,18 +89,17 @@ internal sealed partial class ChromeButton : Button
     }
 
     /// <summary>
-    /// The colours this button draws its four states with. <paramref name="hoverIcon"/> null
+    /// The colours this button draws its three faces with. <paramref name="hoverIcon"/> null
     /// keeps the icon colour on hover, which is what a rail tool button does; the fills default
-    /// to no fill and to the hover fill for the pressed state.
+    /// to no fill and to the fill for the hover state.
     /// </summary>
     public void SetColors(Func<Color> icon, Func<Color>? hoverIcon = null,
-        Func<Color>? fill = null, Func<Color>? hoverFill = null, Func<Color>? pressedFill = null)
+        Func<Color>? fill = null, Func<Color>? hoverFill = null)
     {
         _icon = icon;
         _hoverIcon = hoverIcon;
         _fillColor = fill;
         _hoverFillColor = hoverFill;
-        _pressedFillColor = pressedFill;
         ApplyTheme();
     }
 
@@ -130,24 +119,45 @@ internal sealed partial class ChromeButton : Button
 
     /// <summary>
     /// Returns the button to its resting face for a hide, and reports whether it was hovered.
-    /// Collapsing an element under the pointer raises no PointerExited, so the template stays
-    /// in PointerOver - and the click's own state update re-asserts it even after a reset, on
-    /// its own schedule. The frame the button was last rendered with therefore carries the
-    /// hover chip, and a hidden host presents that retained frame for the first moments of its
-    /// next show. Recolouring the very brush instances the PointerOver storyboard paints makes
-    /// that frame restful whatever the state machine does; <see cref="ApplyTheme"/> brings the
-    /// hover colours back for the next show.
+    /// Collapsing an element under the pointer raises no PointerExited, so the hover would
+    /// otherwise be the face a hidden host re-presents for the first moments of its next show.
     /// </summary>
     public bool ResetHover()
     {
         bool hovered = _hovered;
         _hovered = false;
         ApplyTheme();
-        VisualStateManager.GoToState(this, "Normal", false);
-        _hoverFill.Color = _fill.Color;
-        _pressedFill.Color = _fill.Color;
-        PaintIcon(_iconBrush);
         return hovered;
+    }
+
+    /// <summary>
+    /// Drops a hover the pointer never left. Deactivating the window raises no PointerExited,
+    /// so a chip under the pointer would stay lit until the pointer moves again; only the
+    /// pointer state is cleared, and the hover colour is kept for the next hover.
+    /// </summary>
+    public void ClearHover()
+    {
+        _hovered = false;
+        ApplyFill();
+        PaintIcon(_iconBrush);
+    }
+
+    /// <summary>
+    /// Drops the hover when the pointer is not over the button. A pointer that hops onto a
+    /// native child window (a caption drag bar) can leave without a PointerExited, so the
+    /// chrome sweeps its hovered buttons against the real cursor as a backstop.
+    /// </summary>
+    public void ClearHoverOutside(Point pointInRoot, UIElement root)
+    {
+        if (!_hovered) return;
+        if (XamlRoot is null || !ReferenceEquals(XamlRoot, root.XamlRoot))
+        {
+            ClearHover();
+            return;
+        }
+        Rect bounds = TransformToVisual(root)
+            .TransformBounds(new Rect(0, 0, ActualWidth, ActualHeight));
+        if (!bounds.Contains(pointInRoot)) ClearHover();
     }
 
     /// <summary>Re-reads every colour. Called from the chrome's theme pass.</summary>
@@ -155,7 +165,6 @@ internal sealed partial class ChromeButton : Button
     {
         _fill.Color = _fillColor?.Invoke() ?? Colors.Transparent;
         _hoverFill.Color = _hoverFillColor?.Invoke() ?? _fill.Color;
-        _pressedFill.Color = _pressedFillColor?.Invoke() ?? _hoverFill.Color;
         // An active button owns the open menu: its resting state is the hover state.
         if (_active) _fill.Color = _hoverFill.Color;
         _iconBrush.Color = _icon();
@@ -166,9 +175,8 @@ internal sealed partial class ChromeButton : Button
     }
 
     /// <summary>
-    /// Writes the resting fill. The template's Normal state paints the button with the very
-    /// brush handed to it as the ButtonBackground resource, so its Color — not the Button's
-    /// Background property — is what a hover has to change.
+    /// Writes the face every template state paints. Its Color - not the Button's Background
+    /// property - is what the states read, because resources hand them this brush instance.
     /// </summary>
     private void ApplyFill() =>
         _fill.Color = _hovered || _active ? _hoverFill.Color : _fillColor?.Invoke() ?? Colors.Transparent;

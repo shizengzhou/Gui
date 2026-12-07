@@ -1285,6 +1285,24 @@ public sealed partial class TerminalPane
     }
 
     /// <summary>
+    /// Returns the pane's icon buttons to rest when the window is deactivated: the pointer
+    /// never leaves them, so no PointerExited is raised and the chip under it would stay lit.
+    /// </summary>
+    public void ClearHover()
+    {
+        foreach (ActionVisual action in _actionVisuals) action.Button.ClearHover();
+        foreach (ChromeButton button in _searchButtons) button.ClearHover();
+    }
+
+    /// <summary>Clears the pane buttons whose hover the pointer has already left.</summary>
+    public void ClearHoverOutside(Point pointInRoot, UIElement root)
+    {
+        foreach (ActionVisual action in _actionVisuals) action.Button.ClearHoverOutside(pointInRoot, root);
+        foreach (ChromeButton button in _searchButtons) button.ClearHoverOutside(pointInRoot, root);
+    }
+
+
+    /// <summary>
     /// The grab area is the icon and the cwd text, not the whole header band: the text
     /// block measures to its visible glyphs, so a longer path widens it and a shorter one
     /// shrinks it. A little padding makes the thin glyph line easier to hit.

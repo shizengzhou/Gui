@@ -85,6 +85,12 @@ dotnet run --project tests/Gui.PerfTests -c Release
 # are layered child windows, so the flyout's light dismiss never sees that press.
 ./tests/flyout-dismiss.ps1
 
+# Chrome hover vs. lost pointer exits: deactivating raises no PointerExited, and a click whose
+# exit is processed first strands the template in its pressed face (the hover colour). Either
+# way a chip used to stay lit. The check hovers New Tab, switches the foreground away, then
+# clicks it and jumps onto the native drag band, reading the chip pixel back each time.
+./tests/hover-clear.ps1
+
 # Split layout: repeated splits in one direction, then closing the pane at the opposite
 # end, must leave every survivor laid out across the window. A stale animation clip used to
 # blank the far half; the check pins all four chords and verifies each survivor's header.

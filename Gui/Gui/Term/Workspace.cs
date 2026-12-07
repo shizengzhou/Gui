@@ -1722,6 +1722,7 @@ public sealed partial class Workspace
         {
             Diag.Guard("ws.ime", UpdateInputAnchor);
             InputSite.Install(_hwnd);
+            Diag.Guard("ws.hover", ClearStaleHover);
         };
         _imeTimer.Start();
 

@@ -549,6 +549,14 @@ public sealed partial class Workspace
                     ClearAppliedRegions();
                     Diag.Guard("ws.nc.activate", RefreshNonClientRegions);
                 }
+                else
+                {
+                    // The pointer has not left anything when another window takes the
+                    // foreground, so no PointerExited is raised and a hovered chip would stay
+                    // lit. Posted: resetting XAML state inside the window procedure would nest
+                    // dispatch.
+                    _dispatcher?.TryEnqueue(() => Diag.Guard("ws.hover.clear", ClearHoverFaces));
+                }
                 break;
 
             case WM_NCLBUTTONDOWN:
@@ -682,6 +690,61 @@ public sealed partial class Workspace
     }
 
     private static double TicksToMs(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
+
+    /// <summary>
+    /// Returns every hovered control to rest when the window is deactivated. The pointer never
+    /// leaves anything, so no PointerExited is raised and a chip under it would stay lit until
+    /// the pointer moves again.
+    /// </summary>
+    private void ClearHoverFaces()
+    {
+        foreach (ChromeButton button in _chromeButtons) button.ClearHover();
+        foreach (ChromeButton button in _settingsChromeButtons) button.ClearHover();
+        bool anyHovered = false;
+        foreach (Tab tab in _tabs)
+        {
+            tab.ChipClose?.ClearHover();
+            if (!tab.Hovered) continue;
+            tab.Hovered = false;
+            anyHovered = true;
+        }
+        if (anyHovered) UpdateHeaders();
+        foreach (Tab tab in _tabs) ForEachPane(tab, pane => pane.ClearHover());
+    }
+
+    /// <summary>
+    /// Backstop for lost pointer exits. A pointer that hops onto a native child window (a
+    /// caption drag bar), or that moves while the strip rebuilds under it, can leave a hovered
+    /// chip lit with no PointerExited to clear it. The real cursor cannot be hidden that way,
+    /// so the IME timer sweeps the hovered faces against it.
+    /// </summary>
+    private void ClearStaleHover()
+    {
+        if (_hwnd == IntPtr.Zero) return;
+        double scale = _root.XamlRoot?.RasterizationScale ?? 0;
+        if (scale <= 0) return;
+        if (!GetCursorPos(out POINT point) || !ScreenToClient(_hwnd, ref point)) return;
+        ClearHoverOutside(new Point(point.X / scale, point.Y / scale));
+    }
+
+    private void ClearHoverOutside(Point at)
+    {
+        foreach (ChromeButton button in _chromeButtons) button.ClearHoverOutside(at, _root);
+        foreach (ChromeButton button in _settingsChromeButtons) button.ClearHoverOutside(at, _root);
+        bool anyHovered = false;
+        foreach (Tab tab in _tabs)
+        {
+            tab.ChipClose?.ClearHoverOutside(at, _root);
+            if (!tab.Hovered) continue;
+            Rect bounds = tab.Chip.TransformToVisual(_root)
+                .TransformBounds(new Rect(0, 0, tab.Chip.ActualWidth, tab.Chip.ActualHeight));
+            if (bounds.Contains(at)) continue;
+            tab.Hovered = false;
+            anyHovered = true;
+        }
+        if (anyHovered) UpdateHeaders();
+        foreach (Tab tab in _tabs) ForEachPane(tab, pane => pane.ClearHoverOutside(at, _root));
+    }
 
     private void OnNonClientPress()
     {
