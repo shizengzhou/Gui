@@ -2433,7 +2433,7 @@ public sealed partial class Workspace
         tab.Chip.CornerRadius = CompactDensity && top
             ? new CornerRadius(Theme.RadiusCard, Theme.RadiusCard, 0, 0)
             : new CornerRadius(Theme.RadiusCard);
-        // Symmetric insets: the shell icon (16 DIP) and the close button (16 DIP) sit the
+        // Symmetric insets: the shell icon (16 DIP) and the close button (22 DIP) sit the
         // same distance from their edge, so the chip reads as one balanced row.
         tab.Chip.Padding = top ? new Thickness(11, 0, 11, 0) : new Thickness(8, 0, 8, 0);
         tab.Chip.Margin = top ? new Thickness(0, 0, 2, 0) : new Thickness(0);
@@ -3303,6 +3303,10 @@ public sealed partial class Workspace
         tab.Chip.PointerExited += (_, _) => Diag.Guard("ws.chipHover", () =>
         {
             self.Hovered = false;
+            // The active tab keeps its close button visible, so a PointerOver the template
+            // never got a PointerExited for would stay lit. Clear it whenever the pointer
+            // leaves the chip, the same reset the find bar uses when it hides.
+            self.ChipClose?.ResetHover();
             UpdateHeaders();
         });
 
@@ -3410,7 +3414,7 @@ public sealed partial class Workspace
         Grid.SetColumn(tab.ChipEditor, 2);
         chipGrid.Children.Add(tab.ChipEditor);
 
-        tab.ChipClose = new ChromeButton(Glyph('\uE711', 10, ChromeIconFaintBrush()), 16, 16,
+        tab.ChipClose = new ChromeButton(Glyph('\uE711', 12, ChromeIconFaintBrush()), 22, 22,
             new CornerRadius(Theme.RadiusChip))
         {
             VerticalAlignment = VerticalAlignment.Center,

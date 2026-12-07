@@ -1127,6 +1127,10 @@ public sealed partial class Workspace
             tab.ChipClose.Visibility = Visibility.Visible;
             tab.ChipClose.Opacity = showClose ? 1.0 : 0.0;
             tab.ChipClose.IsHitTestVisible = showClose;
+            // Hiding the button under the pointer raises no PointerExited, so it would keep
+            // its hover chip and paint it again the next time a hover reveals it. Return it
+            // to rest while it is out of reach (the find bar does the same when it hides).
+            if (!showClose) tab.ChipClose.ResetHover();
 
             bool previousHovered = index > 0 && _tabs[index - 1].Hovered;
             bool showDivider = TabSeparators.Show(index, _active, tab.Hovered, previousHovered,

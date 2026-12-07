@@ -60,12 +60,17 @@ internal sealed partial class ChromeButton : Button
         // The template paints the normal state from Background and the others from these
         // resources. Handing it the same brush instances keeps hover on the chrome palette
         // instead of the app theme's, and keeps a colour change visible without a reload.
+        // PointerOver deliberately points at the SAME brush as the resting state. The button
+        // paints its hover by recolouring _fill from the pointer handlers below, so the
+        // template's visual state no longer has to leave PointerOver correctly for the hover
+        // to clear. A stuck PointerOver (slow pointer exits can leave one behind) then paints
+        // the resting colour instead of a lingering hover chip.
         Resources["ButtonBackground"] = _fill;
-        Resources["ButtonBackgroundPointerOver"] = _hoverFill;
+        Resources["ButtonBackgroundPointerOver"] = _fill;
         Resources["ButtonBackgroundPressed"] = _pressedFill;
         Resources["ButtonBackgroundDisabled"] = _fill;
         Resources["ButtonBorderBrush"] = _fill;
-        Resources["ButtonBorderBrushPointerOver"] = _hoverFill;
+        Resources["ButtonBorderBrushPointerOver"] = _fill;
         Resources["ButtonBorderBrushPressed"] = _pressedFill;
         Resources["ButtonBorderBrushDisabled"] = _fill;
         Resources["ButtonForeground"] = _iconBrush;
@@ -76,11 +81,17 @@ internal sealed partial class ChromeButton : Button
         PointerEntered += (_, _) =>
         {
             _hovered = true;
+            ApplyFill();
             PaintIcon(_hoverIcon is null ? _iconBrush : _hoverIconBrush);
         };
         PointerExited += (_, _) =>
         {
             _hovered = false;
+            // Recolour the fill here instead of trusting the template to leave PointerOver:
+            // a slow exit can leave the visual state behind, and this is the only signal the
+            // button reliably gets.
+            ApplyFill();
+            VisualStateManager.GoToState(this, "Normal", false);
             PaintIcon(_iconBrush);
         };
 
