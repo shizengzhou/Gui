@@ -364,6 +364,12 @@ public sealed partial class TerminalPane
     public Action<TerminalPane>? OnTitle;
     public Action<TerminalPane>? OnExit;
     public Action<TerminalPane>? OnFocus;
+
+    /// <summary>
+    /// Raised on a header/grip press so the workspace can close menus whose light dismiss never
+    /// sees a press the drag consumes (Handled + pointer capture).
+    /// </summary>
+    public Action? OnDismissFlyouts;
     public Action<TerminalPane>? OnSplitRight;
     public Action<TerminalPane>? OnSplitDown;
     public Action<TerminalPane>? OnSplitLeft;
@@ -1306,11 +1312,28 @@ public sealed partial class TerminalPane
     private void ShowDragCursor(Point position) =>
         _headerBar?.ShowMoveCursor(_dragEnabled && IsOverDragContent(position));
 
-    private void OnHeaderDragPressed(object sender, PointerRoutedEventArgs args) =>
+    private void OnHeaderDragPressed(object sender, PointerRoutedEventArgs args)
+    {
+        DismissMenusForDragPress();
         BeginPaneDrag(_headerBar, args, overContentOnly: true);
+    }
 
-    private void OnGripDragPressed(object sender, PointerRoutedEventArgs args) =>
+    private void OnGripDragPressed(object sender, PointerRoutedEventArgs args)
+    {
+        DismissMenusForDragPress();
         BeginPaneDrag(_grip, args, overContentOnly: false);
+    }
+
+    /// <summary>
+    /// A press that starts a pane drag is consumed and takes the pointer, so a flyout that was
+    /// open never gets its light dismiss. Close the pane's own menu and let the workspace close
+    /// its tab and chrome menus.
+    /// </summary>
+    private void DismissMenusForDragPress()
+    {
+        _contextMenu?.Hide();
+        OnDismissFlyouts?.Invoke();
+    }
 
     /// <summary>Starts a pane drag from the header band or from the hidden header's grip.</summary>
     private void BeginPaneDrag(FrameworkElement? bar, PointerRoutedEventArgs args, bool overContentOnly)

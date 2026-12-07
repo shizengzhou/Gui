@@ -257,6 +257,9 @@ public sealed partial class Workspace
 
     /// <summary>The right-click profile menu on the new-tab button, while it is open.</summary>
     private MenuFlyout? _newTabMenu;
+
+    /// <summary>The tab's right-click menu, while it is open.</summary>
+    private MenuFlyout? _tabMenu;
     private ChromeButton? _closeCaption;
 
 
@@ -2523,7 +2526,24 @@ public sealed partial class Workspace
         rename.Click += (_, _) => _dispatcher?.TryEnqueue(() => BeginRename(tab));
         menu.Items.Add(rename);
 
+        _tabMenu = menu;
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_tabMenu, menu)) _tabMenu = null;
+        };
         menu.ShowAt(tab.Chip, new FlyoutShowOptions { Position = position });
+    }
+
+    /// <summary>
+    /// Closes the tab's right-click menu from a press the flyout's light dismiss never sees: a
+    /// pane-header press is consumed by the drag (Handled + pointer capture), and the caption
+    /// drag bars are native child windows, so neither reaches the flyout's outside-press test.
+    /// </summary>
+    private void CloseTabMenu()
+    {
+        MenuFlyout? menu = _tabMenu;
+        _tabMenu = null;
+        menu?.Hide();
     }
 
     private void CloseOtherTabs(Tab tab)
@@ -4613,6 +4633,14 @@ public sealed partial class Workspace
                 FocusPane(tab, p);
                 return;
             }
+        };
+        // A pane-header press is consumed by the drag, so the workspace has to close the menus
+        // it owns; their light dismiss never sees that press.
+        pane.OnDismissFlyouts = () =>
+        {
+            CloseTabMenu();
+            CloseMainMenu();
+            CloseNewTabMenu();
         };
         pane.OnTitle = p =>
         {

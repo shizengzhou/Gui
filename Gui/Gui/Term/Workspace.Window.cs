@@ -703,6 +703,7 @@ public sealed partial class Workspace
             if (_paletteLayer is { Visibility: Visibility.Visible }) HideCommandPalette();
             CloseMainMenu();
             CloseNewTabMenu();
+            CloseTabMenu();
             if (!_composing) return;
             _imeDiscard = true;
             ShowImeComposition();
