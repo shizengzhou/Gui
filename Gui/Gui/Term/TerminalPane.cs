@@ -178,7 +178,8 @@ public sealed partial class TerminalPane
     private ushort _hoverY;
     private bool _hoverHadCtrl;
     private bool _pointerInside;
-    private bool _pressDragged;
+    /// <summary>Click repeats and the press-drag flag, kept out of the event handlers.</summary>
+    private readonly PointerGesture _gestures = new();
 
     /// <summary>
     /// True while a finished surface is waiting for a key or a click: the shell exited and
@@ -191,10 +192,6 @@ public sealed partial class TerminalPane
     private readonly List<Border> _linkUnderlines = new();
     private Grid? _underlineLayer;
     private CursorGrid? _canvasHost;
-    private ulong _lastClickTime;
-    private ushort _lastClickX;
-    private ushort _lastClickY;
-    private int _clickCount;
     private string _baseTitle = string.Empty;
     private bool _bellTitle;
     private bool _bellBorder;

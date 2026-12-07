@@ -127,10 +127,10 @@ build of the DLL. Exit code 0 = pass, 1 = ABI mismatch.
 the key map and its bindings, the theme helpers, the cell-width rules, shell integration and
 profile discovery, the OSC 7501 tracker, window state, the IPC protocol and the CLI's commands
 — so a test breaks when the code it covers breaks. It covers the config surface, keybindings,
-theme resolution, cell widths, the log level parsing and the UTF-8 BOM + CRLF rule for every
-source file in the repo. A DirectWrite shaping test also proves the OpenType tag packed for
-`font-feature` is one the renderer accepts: Arial's `smcp` changes the glyph, while a
-byte-swapped tag is silently dropped.
+theme resolution, cell widths, the pointer's click-repeat and drag rules, the log level
+parsing and the UTF-8 BOM + CRLF rule for every source file in the repo. A DirectWrite
+shaping test also proves the OpenType tag packed for `font-feature` is one the renderer
+accepts: Arial's `smcp` changes the glyph, while a byte-swapped tag is silently dropped.
 
 `tests/Gui.PerfTests` is the release performance harness: it compiles the same
 `GhosttyNative.cs` / `CellText.cs` the app uses and measures parse throughput for plain, SGR and

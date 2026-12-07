@@ -73,5 +73,6 @@
     <Compile Include="../../Gui/Gui/Term/RestoredCommand.cs" Link="RestoredCommand.cs" />
     <Compile Include="../../Gui/Gui/Term/KeybindEdit.cs" Link="KeybindEdit.cs" />
     <Compile Include="../../Gui/Gui/Term/WordSelection.cs" Link="WordSelection.cs" />
+    <Compile Include="../../Gui/Gui/Term/PointerGesture.cs" Link="PointerGesture.cs" />
   </ItemGroup>
 </Project>

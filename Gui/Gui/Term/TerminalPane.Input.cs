@@ -837,20 +837,13 @@ public sealed partial class TerminalPane
 
         // "click-repeat-interval": clicks on the same cell inside the interval count as a
         // repeat; 0 means Ghostty's 500 ms default on non-macOS platforms.
-        int interval = _config.ClickRepeatInterval > 0 ? _config.ClickRepeatInterval : 500;
-        long now = Environment.TickCount64;
-        bool repeat = now - (long)_lastClickTime <= interval &&
-                      x == _lastClickX && y == _lastClickY;
-        _clickCount = repeat ? Math.Min(3, _clickCount + 1) : 1;
-        _lastClickTime = (ulong)now;
-        _lastClickX = x;
-        _lastClickY = y;
+        int clickCount = _gestures.Press(Environment.TickCount64, x, y, _config.ClickRepeatInterval);
 
-        if (_clickCount >= 2)
+        if (clickCount >= 2)
         {
             StopSelectionScroll();
             _selecting = false;
-            if (_clickCount >= 3) SelectLineAt(y);
+            if (clickCount >= 3) SelectLineAt(y);
             else SelectWordAt(x, y);
             args.Handled = true;
             return;
@@ -858,7 +851,7 @@ public sealed partial class TerminalPane
 
         StopSelectionScroll();
         _selecting = true;
-        _pressDragged = false;
+        _gestures.BeginDrag(x, y);
         _anchorX = x;
         _anchorY = y;
         _anchorScreenY = ScreenRow(y);
@@ -890,11 +883,10 @@ public sealed partial class TerminalPane
 
             bool outside = _selectPointerY < 0 || _selectPointerY >= _canvas.ActualHeight;
             if (!CellAt(point.Position, out ushort x, out ushort y)) return;
-            if (!outside && x == _anchorX && y == _anchorY) return;
 
             // A click that turns into a drag never opens a link, and the preview must not
             // linger over the anchor while the text under the pointer changes.
-            _pressDragged = true;
+            if (!_gestures.DragTo(x, y, outside)) return;
             SetHoverUrl(null);
             ExtendSelection(x, y);
             args.Handled = true;
@@ -950,7 +942,7 @@ public sealed partial class TerminalPane
         // Ghostty opens a link on release, after confirming the press was a click and not a
         // drag, and before copy-on-select. Recompute the link here so a scroll or a redraw
         // between press and release cannot open stale text.
-        if (!_pressDragged && TryOpenLinkAt(point.Position)) return;
+        if (!_gestures.Dragged && TryOpenLinkAt(point.Position)) return;
 
         if (_config.CopyOnSelect && _session.HasSelection()) CopySelection();
     }
