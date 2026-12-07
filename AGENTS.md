@@ -259,7 +259,7 @@ resulting cell grid is drawn with Win2D.
 | `Term/TerminalRenderer.cs` | Win2D renderer for a render state |
 | `Term/TerminalPane.cs` (+ `.Search`, `.Input`, `.Mouse` partials) | One terminal surface: frame, header, session, selection, focus |
 | `Term/Win32.cs` | The user32/comctl32/dwmapi entry points more than one file needs |
-| `Term/Workspace.cs` (+ `.Split`, `.Palette`, `.Window` partials) | Window chrome, tabs, split tree, command palette, IME host |
+| `Term/Workspace.cs` (+ `.Split`, `.Palette`, `.Settings*`, `.Keybinds`, `.Actions`, `.Drag`, `.Window` partials) | Window chrome, tabs, split tree, command palette, settings page, IME host |
 
 Key invariants (they are easy to break and produce crashes or blank screens):
 
