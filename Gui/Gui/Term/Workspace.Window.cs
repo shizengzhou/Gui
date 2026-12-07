@@ -704,6 +704,10 @@ public sealed partial class Workspace
             CloseMainMenu();
             CloseNewTabMenu();
             CloseTabMenu();
+            // The pane's right-click menu is a flyout too, so its light dismiss never sees a
+            // caption press either. Every pane is asked: with focus-follows-mouse, the menu
+            // can belong to a pane that is no longer the focused one.
+            foreach (Tab tab in _tabs) ForEachPane(tab, pane => pane.HideContextMenu());
             if (!_composing) return;
             _imeDiscard = true;
             ShowImeComposition();

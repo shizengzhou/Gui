@@ -1331,7 +1331,7 @@ public sealed partial class TerminalPane
     /// </summary>
     private void DismissMenusForDragPress()
     {
-        _contextMenu?.Hide();
+        HideContextMenu();
         OnDismissFlyouts?.Invoke();
     }
 
@@ -2238,8 +2238,7 @@ public sealed partial class TerminalPane
 
         // A menu still up would otherwise keep the pane reachable through its item handlers,
         // and those would fire into a session that is about to be disposed.
-        _contextMenu?.Hide();
-        _contextMenu = null;
+        HideContextMenu();
 
         // The canvas pointer handlers come off with the rest of _unsubscribes in Close().
         UnhookDraw();
@@ -4393,6 +4392,16 @@ public sealed partial class TerminalPane
         };
 
         menu.ShowAt(_canvas, new FlyoutShowOptions { Position = position });
+    }
+
+    /// <summary>
+    /// Hides the pane's right-click menu. A caption press has to call this: the drag bars are
+    /// native child windows, so the flyout's light dismiss never sees the press.
+    /// </summary>
+    public void HideContextMenu()
+    {
+        _contextMenu?.Hide();
+        _contextMenu = null;
     }
 
     // ---------------- mouse reporting and links ----------------

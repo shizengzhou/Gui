@@ -80,6 +80,11 @@ dotnet run --project tests/Gui.PerfTests -c Release
 # back with UI Automation (blocked + message, working + progress, cleared)
 ./tests/osc7501.ps1
 
+# Pane context menu vs. a caption press: opens Copy/Paste with a real right-click, presses
+# the native drag band, and reads the menu items back through UI Automation. The drag bars
+# are layered child windows, so the flyout's light dismiss never sees that press.
+./tests/flyout-dismiss.ps1
+
 # Split layout: repeated splits in one direction, then closing the pane at the opposite
 # end, must leave every survivor laid out across the window. A stale animation clip used to
 # blank the far half; the check pins all four chords and verifies each survivor's header.
