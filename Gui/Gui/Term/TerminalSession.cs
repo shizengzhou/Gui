@@ -2204,20 +2204,6 @@ public sealed unsafe partial class TerminalSession : IDisposable
         return command[start..stop];
     }
 
-    public static string SafeStem(string command)
-    {
-        string token = ExecutableToken(command);
-        if (token.Length == 0) return string.Empty;
-        try
-        {
-            return Path.GetFileNameWithoutExtension(token);
-        }
-        catch
-        {
-            return token;
-        }
-    }
-
     /// <summary>
     /// The executable part of a shell command. An auto-detected shell is an unquoted full
     /// path that can contain spaces, so the whole string wins when it names a real file;

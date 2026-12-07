@@ -3557,7 +3557,7 @@ public sealed partial class TerminalPane
         string value = System.Text.Encoding.UTF8.GetString(text);
         if (_config.ClipboardCodepointMap.Count > 0) value = _config.ApplyClipboardCodepointMap(value);
         if (_config.ClipboardTrimTrailingSpaces) value = TrimTrailingSpaces(value);
-        CopyTextToClipboard(value);
+        ClipboardAccess.CopyText(value);
         ClearSelectionAfterCopy();
     }
 
@@ -3575,7 +3575,7 @@ public sealed partial class TerminalPane
         StopSelectionScroll();
         byte[] text = _session.Format(false, GhosttyNative.FORMAT_PLAIN);
         if (text.Length == 0) return;
-        CopyTextToClipboard(System.Text.Encoding.UTF8.GetString(text));
+        ClipboardAccess.CopyText(System.Text.Encoding.UTF8.GetString(text));
     }
 
     /// <summary>Copies the selection with colors as ANSI sequences.</summary>
@@ -3584,7 +3584,7 @@ public sealed partial class TerminalPane
         StopSelectionScroll();
         byte[] text = _session.Format(true, GhosttyNative.FORMAT_VT);
         if (text.Length == 0) return;
-        CopyTextToClipboard(System.Text.Encoding.UTF8.GetString(text));
+        ClipboardAccess.CopyText(System.Text.Encoding.UTF8.GetString(text));
         ClearSelectionAfterCopy();
     }
 
@@ -3625,20 +3625,6 @@ public sealed partial class TerminalPane
         return "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head>" +
                "<body><pre style=\"font-family:Consolas,monospace;white-space:pre-wrap\">" +
                body + "</pre></body></html>";
-    }
-
-    private static void CopyTextToClipboard(string value)
-    {
-        try
-        {
-            var package = new DataPackage();
-            package.SetText(value);
-            Clipboard.SetContent(package);
-        }
-        catch
-        {
-            // Clipboard unavailable.
-        }
     }
 
     /// <summary>Scrolls the viewport to the oldest row ("scroll_to_top").</summary>
@@ -3739,7 +3725,7 @@ public sealed partial class TerminalPane
     public void CopyUrlAtPointer()
     {
         if (string.IsNullOrEmpty(_hoverUrl)) return;
-        CopyTextToClipboard(_hoverUrl);
+        ClipboardAccess.CopyText(_hoverUrl);
     }
 
     /// <summary>Pins the pane title; null returns it to the shell's own reports.</summary>

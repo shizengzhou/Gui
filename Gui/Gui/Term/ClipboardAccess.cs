@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Runtime.InteropServices;
+using Windows.ApplicationModel.DataTransfer;
 
 namespace Gui.Term;
 
@@ -39,6 +40,25 @@ internal static class ClipboardAccess
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern IntPtr GlobalFree(IntPtr handle);
+
+    /// <summary>
+    /// Copies plain text for the UI's own copy commands (the selection, a tab title, a
+    /// hyperlink). The WinRT package is the right producer for those; only the callbacks the
+    /// VT stream waits on need the synchronous path below.
+    /// </summary>
+    public static void CopyText(string text)
+    {
+        try
+        {
+            var package = new DataPackage();
+            package.SetText(text);
+            Clipboard.SetContent(package);
+        }
+        catch (Exception error)
+        {
+            Diag.LogException("clipboard.copy", error);
+        }
+    }
 
     public static bool TryReadText(out string text)
     {

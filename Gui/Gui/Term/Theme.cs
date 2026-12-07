@@ -117,10 +117,6 @@ public static class Theme
         CustomTheme ? Over(Scrim(), WindowMica())
                     : Light ? Rgba(255, 245, 247, 252) : Rgba(255, 37, 42, 56);
 
-    public static Color TermBg() => Light ? Rgba(255, 255, 255, 255) : Rgba(255, 7, 9, 14);
-
-    public static Color TermFg() => Rgba(255, 36, 41, 47);
-
     /// <summary>
     /// Terminal surface behind the renderer: a bundled Ghostty theme replaces the
     /// design's terminal background independently of the UI palette.
@@ -189,7 +185,6 @@ public static class Theme
     // --- window chrome --------------------------------------------------------
     public static Color ChromeTextStrong() => TextStrongFor(WindowLight);
     public static Color ChromeTextBody() => TextBodyFor(WindowLight);
-    public static Color ChromeTextFaint() => TextFaintFor(WindowLight);
     public static Color ChromeChipHover() => ChipHoverFor(WindowLight);
 
     public static Color ChromeCloseButtonHover() =>
@@ -298,15 +293,6 @@ public static class Theme
 
     /// <summary>The hover fill of a settings card: the chip tint composited on the card surface.</summary>
     public static Color CardHover() => Over(ChipHover(), SettingsCardFill());
-
-    /// <summary>
-    /// Track of a switch that is off: a real fill, not a stroke, and heavy enough that the
-    /// white knob keeps 3:1 against it in both palettes. The strong stroke this used to take
-    /// left the knob at 1.4:1 on the light palette, which read as white on white.
-    /// </summary>
-    public static Color ControlFillOff() =>
-        CustomTheme ? Tint(Light ? (byte)0x73 : (byte)0x66, Terminal.Foreground)
-                    : Light ? Rgba(0x73, 0, 0, 0) : Rgba(0x66, 255, 255, 255);
 
     public static Color CloseButtonHover() =>
         CustomTheme ? Tint(Light ? (byte)0x1A : (byte)0x24, Terminal.Foreground)

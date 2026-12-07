@@ -367,7 +367,6 @@ internal static unsafe class GhosttyNative
         public byte V2;
 
         public bool HasValue => Tag != 0;
-        public byte PaletteIndex => V0;
     }
 
     /// <summary>
@@ -848,9 +847,6 @@ internal static unsafe class GhosttyNative
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.U1)]
     internal static extern bool ghostty_render_state_row_cells_next(IntPtr cells);
-
-    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    internal static extern int ghostty_render_state_row_cells_select(IntPtr cells, ushort x);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int ghostty_render_state_row_cells_get(IntPtr cells, int data, void* output);

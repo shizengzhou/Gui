@@ -12,7 +12,6 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
-using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.System;
 using Windows.UI.Text;
@@ -2854,7 +2853,7 @@ public sealed partial class Workspace
         switch (action)
         {
             case "copy":
-                CopyTextToClipboard(path);
+                ClipboardAccess.CopyText(path);
                 break;
             case "paste":
                 pane.PasteString(path);
@@ -2892,7 +2891,7 @@ public sealed partial class Workspace
     {
         string text = Diag.ReadAll();
         if (text.Length == 0) return;
-        CopyTextToClipboard(text);
+        ClipboardAccess.CopyText(text);
     }
 
     /// <summary>Copies the focused tab's title ("copy_title_to_clipboard").</summary>
@@ -2901,21 +2900,7 @@ public sealed partial class Workspace
         if (_tabs.Count == 0) return;
         string title = _tabs[_active].Focused?.Title ?? _tabs[_active].Title;
         if (title.Length == 0) return;
-        CopyTextToClipboard(title);
-    }
-
-    private static void CopyTextToClipboard(string text)
-    {
-        try
-        {
-            var package = new DataPackage();
-            package.SetText(text);
-            Clipboard.SetContent(package);
-        }
-        catch (Exception error)
-        {
-            Diag.LogException("Workspace.CopyText", error);
-        }
+        ClipboardAccess.CopyText(title);
     }
 
     private void EnableCrashDumps()

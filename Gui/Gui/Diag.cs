@@ -56,8 +56,6 @@ internal static class Diag
         }
     }
 
-    public static DiagLevel Level => _level;
-
     /// <summary>Whether records of this severity are written.</summary>
     public static bool IsEnabled(DiagLevel level) => _level != DiagLevel.Off && level >= _level;
 

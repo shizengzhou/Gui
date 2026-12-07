@@ -57,7 +57,6 @@
     <Compile Include="../../Gui/Gui/Term/QuickTerminalGeometry.cs" Link="QuickTerminalGeometry.cs" />
     <Compile Include="../../Gui/Gui/Term/GlobalHotkey.cs" Link="GlobalHotkey.cs" />
     <Compile Include="../../Gui/Gui/Term/ShellIntegration.cs" Link="ShellIntegration.cs" />
-    <Compile Include="../../Gui/Gui/Term/ShellProfiles.cs" Link="ShellProfiles.cs" />
     <Compile Include="../../Gui/Gui/Term/PaletteSelection.cs" Link="PaletteSelection.cs" />
     <Compile Include="../../Gui/Gui/Term/ThemeWindow.cs" Link="ThemeWindow.cs" />
     <Compile Include="../../Gui/Gui/Term/ProgramStatus.cs" Link="ProgramStatus.cs" />

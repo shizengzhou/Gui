@@ -245,7 +245,7 @@ resulting cell grid is drawn with Win2D.
 | `Term/ConPty.cs` | `CreatePseudoConsole` + `CreateProcess`, pipe reader/writer |
 | `Term/GhosttyNative.cs` | P/Invoke surface for `ghostty-vt.dll` |
 | `Term/ShellIntegration.cs` | PowerShell and bash prompt hooks (OSC 133 + OSC 7) and the OSC 133 mark parser |
-| `Term/ShellProfiles.cs` | Git Bash and WSL profiles, discovered the way Windows Terminal discovers them |
+| `Term/ShellProfiles.cs` | Git for Windows' own `bash.exe`, found through the registry the way Windows Terminal finds it |
 | `Assets/shell/bash.bash` | The bash rc file: login profile, prompt marks, OSC 7 from `PROMPT_COMMAND`, `PS0` command mark |
 | `Term/KeyMap.cs` | `VirtualKey` → libghostty-vt physical key codes |
 | `Term/ShellIcon.cs` | Extracts the shell's own icon for the pane header / tab chip; used as Windows supplies it — never recolored per theme, and no plate or outline is put behind it |
@@ -562,16 +562,11 @@ dragged, 120..480), `debug-tap` and `crash-dumps`.
   PowerShell's `Set-Location` does not touch the process working directory. `ExecutableToken`
   keeps the full unquoted path (the auto-detected `pwsh.exe` lives under `C:\Program Files`),
   which the hook's "bare shell only" test needs.
-- `Term/ShellProfiles.cs` discovers the shells Windows Terminal adds beyond the Windows
-  defaults the way Windows Terminal does it: Git Bash from
-  `HKLM\SOFTWARE\GitForWindows` `InstallPath`, one entry per WSL distribution from
-  `HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss`, skipping `docker-desktop*` and
-  `rancher-desktop*`. The command lines match Windows Terminal's fragment and generator:
-  `"C:/…/bin/bash.exe" -i -l` in `%USERPROFILE%`, and `%SystemRoot%\System32\wsl.exe -d
-  <name> --cd ~` (`--cd` carries the `~` starting directory Windows Terminal asks for,
-  because CreateProcess cannot take a Linux path). Nothing launches these yet: the command
-  palette rows are held back until the launch path has been exercised on a machine with both
-  shells installed.
+- `Term/ShellProfiles.cs` finds Git for Windows' own `bash.exe` from
+  `HKLM\SOFTWARE\GitForWindows` `InstallPath` (falling back to `%ProgramFiles%\Git`).
+  Shell resolution points a bare `bash` command at it, because Windows otherwise resolves
+  the name to the WSL launcher in System32. WSL distributions are not discovered or offered
+  yet.
 - `shell-integration` (default `detect`) gates that wrapper; `detect` wraps a recognized bare
   shell, `none` leaves the shell alone and lets a bare PowerShell print its own startup banner,
   and `zsh` / `fish` / `elvish` / `nushell` are recognized with a Notice. PowerShell is wrapped
