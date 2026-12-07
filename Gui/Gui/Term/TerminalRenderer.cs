@@ -12,7 +12,6 @@ using Microsoft.Graphics.Canvas.Effects;
 using Microsoft.Graphics.Canvas.Geometry;
 using Microsoft.Graphics.Canvas.Text;
 using Microsoft.UI.Dispatching;
-using Microsoft.UI.Text;
 using Vortice.DirectWrite;
 using Windows.Foundation;
 using Windows.Graphics.DirectX;
@@ -461,20 +460,6 @@ public sealed unsafe class TerminalRenderer
         }
 
         return chain.Count > 0 ? WithSymbols(chain.ToArray()) : inherit;
-    }
-
-    /// <summary>
-    /// Monospace family; "font-family" or the default, then the system fallbacks when the
-    /// requested family is missing. The advance check rejects proportional fallbacks.
-    /// </summary>
-    public void SetFontFamily(string family)
-    {
-        // An empty value (config key removed) restores the default.
-        if (string.IsNullOrEmpty(family)) family = FontCache.DefaultFamily;
-        if (family == _fontFamily) return;
-        _fontFamily = family;
-        _familyChains[0] = WithSymbols(new[] { family });
-        Rebuild();
     }
 
     /// <summary>Font size in DIPs. Recomputes cell metrics.</summary>
