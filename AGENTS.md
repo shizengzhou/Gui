@@ -102,6 +102,11 @@ dotnet run --project tests/Gui.PerfTests -c Release
 # groups come from one table (Term/ActionCatalog.cs), so a missing entry fails only here.
 ./tests/action-catalog.ps1
 
+# The companion CLI, as a process: every +action with redirected output must keep its exit
+# code and text — Program's dispatch, +show-config's file selection, +new-tab's parse errors
+# before it talks to the app, and the redirected shapes of the two list commands.
+./tests/cli.ps1
+
 # Installers: tests, publish and Inno Setup in one step; the version is stamped into the
 # exe, the setups and their file names. Native AOT links the .NET 10 runtime into
 # Gui.exe, so a version yields one self-contained setup per architecture
