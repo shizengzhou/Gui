@@ -232,4 +232,67 @@ public class CliListKeybindsTests : IDisposable
         // super is the heaviest modifier in ghostty's ordering, so it heads the list.
         Assert.StartsWith("super+", entries[0].Chord);
     }
+
+    [Theory]
+    [InlineData("ctrl+shift+t", "ctrl+shift+t")]
+    [InlineData("shift+ctrl+t", "ctrl+shift+t")]
+    [InlineData("alt+super+a", "super+alt+a")]
+    [InlineData("shift+alt+ctrl+super+x", "super+ctrl+alt+shift+x")]
+    [InlineData("a", "a")]
+    // A codepoint key keeps its own "+" and the modifiers stay in ghostty's order.
+    [InlineData("u+03c0", "u+03c0")]
+    [InlineData("shift+ctrl+u+03c0", "ctrl+shift+u+03c0")]
+    // Sequences are canonicalized part by part; table and trigger prefixes are kept.
+    [InlineData("ctrl+a>shift+n", "ctrl+a>shift+n")]
+    [InlineData("foo/shift+ctrl+t", "foo/ctrl+shift+t")]
+    [InlineData("performable:shift+ctrl+a", "performable:ctrl+shift+a")]
+    public void CanonicalReordersModifiersIntoGhosttysOrder(string chord, string expected)
+    {
+        Assert.Equal(expected, ListKeybinds.Canonical(chord));
+    }
+
+    private static (int Code, string Out, string Err) RunCaptured(params string[] args)
+    {
+        TextWriter oldOut = Console.Out;
+        TextWriter oldErr = Console.Error;
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        try
+        {
+            Console.SetOut(stdout);
+            Console.SetError(stderr);
+            int code = ListKeybinds.Run(args);
+            return (code, stdout.ToString(), stderr.ToString());
+        }
+        finally
+        {
+            Console.SetOut(oldOut);
+            Console.SetError(oldErr);
+        }
+    }
+
+    [Fact]
+    public void RunPrintsTheDefaultsWithoutReadingTheUserConfig()
+    {
+        (int code, string stdout, string stderr) = RunCaptured("--default");
+
+        Assert.Equal(0, code);
+        Assert.Equal(string.Empty, stderr);
+        Assert.Contains("keybind = ", stdout);
+        Assert.Contains("new_tab", stdout);
+        // Captured output is redirected, so the table's escape codes stay off.
+        Assert.DoesNotContain("\u001b[", stdout);
+    }
+
+    [Fact]
+    public void RunHandlesHelpAndBadFlags()
+    {
+        (int help, string helpOut, string _) = RunCaptured("--help");
+        Assert.Equal(0, help);
+        Assert.Contains("Usage: gui +list-keybinds", helpOut);
+
+        (int unknown, string _2, string unknownErr) = RunCaptured("--bogus");
+        Assert.Equal(2, unknown);
+        Assert.Contains("unknown option", unknownErr);
+    }
 }

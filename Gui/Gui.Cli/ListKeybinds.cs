@@ -203,7 +203,7 @@ public static class ListKeybinds
     /// its own canonical order (ctrl, shift, alt, super), so the two differ on chords that
     /// mix modifiers.
     /// </summary>
-    private static string Canonical(string chord)
+    internal static string Canonical(string chord)
     {
         (string prefix, string body) = SplitTable(chord);
         if (!body.Contains('>')) return prefix + CanonicalChord(body);

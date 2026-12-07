@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Gui.Cli;
+using Gui.Term;
 using Xunit;
 
 namespace Gui.LogicTests;
@@ -140,5 +141,58 @@ public class ThemeCatalogTests : IDisposable
         Assert.Equal(3, ThemeCatalog.Filter(themes, "a").Count);
         Assert.Empty(ThemeCatalog.Filter(themes, "zzz"));
         Assert.Equal(3, ThemeCatalog.Filter(themes, string.Empty).Count);
+    }
+
+    [Fact]
+    public void ReadParsesAThemeFileAndFillsTheSelectionDefaults()
+    {
+        Write("dark", "Cat",
+            "background = #101418\nforeground = #e0e0e0\ncursor-color = #ff0000\n" +
+            "palette = 4=#0000ff\npalette = 99=#ffffff\npalette = x=#ffffff\npalette = 4\n" +
+            "background = not-a-colour\nnot a line\n");
+        string file = Path.Combine(_dir, "dark", "Cat");
+
+        ThemeColors colors = ThemeCatalog.Read(new ThemeEntry("Cat", Light: false, file), _dir)!;
+
+        Assert.Equal(new Rgb(0x10, 0x14, 0x18), colors.Background);
+        Assert.Equal(new Rgb(0xE0, 0xE0, 0xE0), colors.Foreground);
+        Assert.Equal(file, colors.File);
+        Assert.True(colors.CursorSet);
+        Assert.Equal(new Rgb(0xFF, 0, 0), colors.Cursor);
+        Assert.Equal(new Rgb(0, 0, 0xFF), colors.Palette[4]);
+
+        // An omitted selection is drawn the way the terminal does: a veil over the
+        // background (25% white on dark, 12% black on light) and the foreground text.
+        Assert.False(colors.SelectionBackgroundSet);
+        Assert.False(colors.SelectionForegroundSet);
+        Assert.Equal(colors.Foreground, colors.SelectionForeground);
+        Assert.True(colors.SelectionBackground.R > colors.Background.R);
+    }
+
+    [Fact]
+    public void ReadVeilsABlackBackgroundAndAColourlessFileCannotBeRead()
+    {
+        Write("dark", "Black", "background = #000000\n");
+        ThemeColors colors = ThemeCatalog.Read(
+            new ThemeEntry("Black", Light: false, Path.Combine(_dir, "dark", "Black")), _dir)!;
+        Assert.Equal(new Rgb(63, 63, 63), colors.SelectionBackground);
+
+        Write("light", "White", "background = #ffffff\n");
+        colors = ThemeCatalog.Read(
+            new ThemeEntry("White", Light: true, Path.Combine(_dir, "light", "White")), _dir)!;
+        Assert.Equal(new Rgb(224, 224, 224), colors.SelectionBackground);
+
+        // A named entry whose file is missing reads as null instead of throwing.
+        Assert.Null(ThemeCatalog.Read(new ThemeEntry("Missing", Light: false), _dir));
+    }
+
+    [Fact]
+    public void FindDirectoryLocatesTheBundledThemesFromTheBuildTree()
+    {
+        string? directory = ThemeCatalog.FindDirectory();
+
+        Assert.NotNull(directory);
+        Assert.True(Directory.Exists(Path.Combine(directory!, "light")));
+        Assert.True(Directory.Exists(Path.Combine(directory!, "dark")));
     }
 }
