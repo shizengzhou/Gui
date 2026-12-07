@@ -80,6 +80,13 @@ dotnet run --project tests/Gui.PerfTests -c Release
 # back with UI Automation (blocked + message, working + progress, cleared)
 ./tests/osc7501.ps1
 
+# OSC 7577 program resume: a signed report from a pane, the record saved with the session,
+# then "auto" running it, the "ask" prompt's Resume button, and the "whitelist" mode admitting
+# only a listed command, all through UI Automation. The script backs up
+# %APPDATA%\gui\window-state.json and the session directory first and puts them back
+# afterwards, and refuses to run while another Gui is open.
+./tests/osc7577.ps1
+
 # Split layout: repeated splits in one direction, then closing the pane at the opposite
 # end, must leave every survivor laid out across the window. A stale animation clip used to
 # blank the far half; the check pins all four chords and verifies each survivor's header.
@@ -108,7 +115,7 @@ build of the DLL. Exit code 0 = pass, 1 = ABI mismatch.
 
 `tests/Gui.LogicTests` compiles the shipped sources themselves — the config parser and schema,
 the key map and its bindings, the theme helpers, the cell-width rules, shell integration and
-profile discovery, the OSC 7501 tracker, window state, the IPC protocol and the CLI's commands
+profile discovery, the OSC 7501 and OSC 7577 trackers, window state, the IPC protocol and the CLI's commands
 — so a test breaks when the code it covers breaks. It covers the config surface, keybindings,
 theme resolution, cell widths, the log level parsing and the UTF-8 BOM + CRLF rule for every
 source file in the repo. A DirectWrite shaping test also proves the OpenType tag packed for
@@ -126,18 +133,35 @@ with the same save/compare flow against `tests/perf-gui-baseline.json`. Both bas
 per-machine and git-ignored: record them with `--save` / `-Save` on the machine that gates a
 release (or on a dedicated CI runner), otherwise the harness only reports numbers.
 
-`tests/perf-terminals.ps1` puts Gui next to the Windows Terminal (`wt.exe`) and otty
-(`otty.exe`) installed on the machine: process start to a visible window, idle CPU and private
-bytes with a prompt on screen, and a fixed 64 MiB flood written by `tests/perf-emitter` (built
-on demand and copied to %TEMP% along with its runtime files). Read the flood numbers with the
-buffering difference in mind: Gui's reader thread takes the pipe and queues the backlog for the
-UI thread, so its MB/s is pipe acceptance and its peak private bytes show the queue, while
-Windows Terminal parses on its UI thread and stays flat — the end-to-end column (emit + drain)
-is the comparable one. Windows are measured in the foreground because a background window is
-composited, and in a terminal that parses on the UI thread also processed, at a throttled rate.
-otty restores its own window set and ignores `--command` while doing so, so its flood is
-opt-in (`-OttyPaste`, only with a single otty window) or pasted by hand from the command the
-script prints.
+`tests/perf-terminals.ps1` puts Gui next to the Windows Terminal (`wt.exe`), WezTerm
+(`wezterm.exe`), otty (`otty.exe`), Rex (`Rex.exe`) and Kero (`Kero.exe`) installed on the
+machine: process start
+to a visible window, idle CPU and private bytes with a prompt on screen, and a fixed 64 MiB
+flood written by `tests/perf-emitter` (built on demand and copied to %TEMP% along with its
+runtime files). Every pass measures a maximized window - Gui through `maximize = true` in its
+launch config, Windows Terminal through `-M`, and any window that does not arrive maximized is
+maximized with ShowWindow (otty restores its own window state; a restored fullscreen window
+covers the work area too and is accepted) - and the window rect is checked against the
+monitor's work area, so a window that stayed windowed is reported instead of quietly measured.
+Read the
+flood numbers with the buffering difference in mind: Gui's reader thread takes the pipe and
+queues the backlog for the UI thread, so its MB/s is pipe acceptance and its peak private
+bytes show the queue, while Windows Terminal parses on its UI thread and stays flat - the
+end-to-end column (emit + drain) is the comparable one. Windows are measured in the foreground
+because a background window is composited, and in a terminal that parses on the UI thread also
+processed, at a throttled rate. otty restores its own window set and ignores `--command` while
+doing so, so its flood is opt-in (`-OttyPaste`, only with a single otty window) or pasted by
+hand from the command the script prints. WezTerm's tabs and splits take their shell from a
+launch config's `default_prog`, which the script points at `-Command` through a wrapper that
+otherwise runs the user's own config, and its flood is pasted into the maximized shell. Rex
+runs every measured window as a fresh session on the shared rex-server (driven through the
+`rex` CLI: `window new`, `split`, `send`, `kill`), counts its layout through `rex block ls`
+because the shells live under the server rather than the client, and restores the client's
+session/recents/window state files afterwards; its CPU column is the client's rendering cost,
+since the VT parsing happens in the shared server and is not counted. Kero is the same shape
+on its own `kerod` daemon (driven through the `kero` CLI: `new`, `split`, `send`, `close`),
+counts its layout through `kero ls`, keeps its sessions in a fixed `gui-perf` project so a run
+adds no per-directory sidebar entry, and is likewise measured by its client process only.
 
 `tests/osc7501.ps1` covers the OSC 7501 badge from the outside: the parser is unit-tested in
 `tests/Gui.LogicTests`, but only a window shows that a report turns into the pane header's

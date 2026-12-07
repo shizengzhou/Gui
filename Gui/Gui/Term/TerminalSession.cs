@@ -112,6 +112,12 @@ public sealed unsafe partial class TerminalSession : IDisposable
     // OSC 7501 program status records. UI-thread only.
     private readonly ProgramStatusTracker _programStatus = new();
 
+    // OSC 7577 program resume: the token handed to this pane's shell and the records its
+    // programs reported. UI-thread only.
+    private readonly Osc7577Scanner _resumeScanner = new();
+    private ProgramResumeTracker? _programResume;
+    private string _resumeToken = string.Empty;
+
     /// <summary>The saved screen and scrollback, written once the pane's real grid is known.</summary>
     private readonly RestoreText _restoreText = new();
 
@@ -164,6 +170,12 @@ public sealed unsafe partial class TerminalSession : IDisposable
     /// <summary>The OSC 7501 report to show, or null when the program reported nothing.</summary>
     public ProgramStatusInfo? ProgramStatus => _programStatus.Current;
 
+    /// <summary>
+    /// The OSC 7577 record to save with the pane, or null when no program reported one. An
+    /// ancestor's record already wins over a descendant's.
+    /// </summary>
+    internal ProgramResumeRecord? ResumeRecord => _programResume?.Preferred();
+
     public IntPtr Terminal => _terminal;
     public IntPtr RenderState => _renderState;
 
@@ -196,6 +208,7 @@ public sealed unsafe partial class TerminalSession : IDisposable
         _programStatusFn = OnProgramStatusReport;
         _desktopNotificationFn = OnDesktopNotificationReport;
         _resizeWindowFn = OnResizeWindowReport;
+        _resumeScanner.Report = OnResumeReport;
         _marks.CommandFinished = (exit, duration) => OnCommandFinished?.Invoke(exit, duration);
         _marks.ProgressChanged = (state, value) => OnProgress?.Invoke(state, value);
         _programStatus.Attention = info => OnProgramAttention?.Invoke(info);
@@ -333,7 +346,7 @@ public sealed unsafe partial class TerminalSession : IDisposable
     /// <summary>Spawns the shell inside a ConPTY of the given character grid size.</summary>
     public bool Start(string command, string workingDirectory, ushort cols, ushort rows, CellMetrics metrics,
         IReadOnlyList<(string Name, string Value)>? environment, string term, string input,
-        string shellIntegration, ShellIntegrationFeatures shellFeatures)
+        string shellIntegration, ShellIntegrationFeatures shellFeatures, string programResume)
     {
         if (_terminal == IntPtr.Zero || _pty is not null) return false;
 
@@ -357,6 +370,14 @@ public sealed unsafe partial class TerminalSession : IDisposable
             };
             var merged = new List<(string Name, string Value)>(environment ?? Array.Empty<(string Name, string Value)>());
             merged.AddRange(cellVariables);
+            // OSC 7577: the shell advertises support to its programs by carrying a token only
+            // this pane knows. "off" withholds it, which is exactly how a program detects an
+            // unsupported terminal, so no report is ever sent.
+            if (programResume != "never")
+            {
+                _resumeToken = Osc7577.NewToken();
+                merged.Add((Osc7577.TokenVariable, _resumeToken));
+            }
             environment = merged;
             // A restored terminal already holds the saved output and the divider, so the
             // console takes the terminal's cursor as its own and the prompt lands below.
@@ -372,6 +393,10 @@ public sealed unsafe partial class TerminalSession : IDisposable
         _pty.OutputReceived += OnPtyOutput;
         _pty.Exited += OnPtyExited;
         _pty.ProcessExited += OnPtyProcessExited;
+
+        if (_resumeToken.Length > 0)
+            _programResume = new ProgramResumeTracker(_resumeToken, _pty.ProcessId,
+                WindowsProgramProcesses.Instance);
 
         Resize(cols, rows, metrics);
         _pty.BeginRead();
@@ -455,6 +480,7 @@ public sealed unsafe partial class TerminalSession : IDisposable
         }
         // The terminal consumes the OSC sequences; read them from the same bytes first.
         _marks.Feed(bytes);
+        _resumeScanner.Feed(bytes);
         _revision++;
         OnOutput?.Invoke();
         OnUpdate?.Invoke();
@@ -548,6 +574,7 @@ public sealed unsafe partial class TerminalSession : IDisposable
         if (_disposed) return;
         DetachPty();
         _marks.Reset();
+        _resumeScanner.Reset();
     }
 
     /// <summary>
@@ -650,6 +677,27 @@ public sealed unsafe partial class TerminalSession : IDisposable
     {
         if (_programStatus.Acknowledge()) OnProgramStatus?.Invoke();
     }
+
+    // ---------------- program resume (OSC 7577) ----------------
+
+    /// <summary>
+    /// One complete OSC 7577 payload, read from the same byte stream the terminal parsed.
+    /// The tracker verifies the MAC and timestamp and decides whether the reported owner
+    /// belongs to this pane.
+    /// </summary>
+    private void OnResumeReport(ReadOnlySpan<byte> payload)
+    {
+        bool changed = _programResume?.Apply(payload, DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            Environment.TickCount64) ?? false;
+        if (changed) Diag.Debug("resume", "OSC 7577 records changed");
+    }
+
+    /// <summary>
+    /// Drops records whose owner has been gone for longer than the protocol's grace period.
+    /// The pane polls this while it runs; a save taken as the window closes still finds the
+    /// record because the owner only dies with the pseudoconsole.
+    /// </summary>
+    public void ReapProgramResume() => _programResume?.Reap(Environment.TickCount64);
 
     // ---------------- desktop notifications (OSC 9 / 777) ----------------
 

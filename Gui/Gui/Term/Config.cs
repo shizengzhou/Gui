@@ -173,6 +173,8 @@ public sealed class Config
     public int WindowPositionX;
     public int WindowPositionY;
     public string WindowSaveState = "always";      // "always" or "never"
+    public string ProgramResume = "never";         // OSC 7577: "ask", "auto", "whitelist", "never" (default)
+    public List<string> ProgramResumeCommands = new(); // program-resume-commands: eligible prefixes
     public string QuickTerminalPosition = "top";   // "top" (default), "bottom", "left", "right", "center"
     public string QuickTerminalSize = string.Empty; // "50%" or "300px", optionally "primary,secondary"
     public string QuickTerminalScreen = "mouse";   // "mouse" (default) or "main"
@@ -580,6 +582,8 @@ public sealed class Config
         WindowPositionX = other.WindowPositionX;
         WindowPositionY = other.WindowPositionY;
         WindowSaveState = other.WindowSaveState;
+        ProgramResume = other.ProgramResume;
+        ProgramResumeCommands = new List<string>(other.ProgramResumeCommands);
         QuickTerminalPosition = other.QuickTerminalPosition;
         QuickTerminalSize = other.QuickTerminalSize;
         QuickTerminalScreen = other.QuickTerminalScreen;
@@ -1403,6 +1407,12 @@ public sealed class Config
                 ? "never"
                 : "always";
 
+        // OSC 7577 resumes programs a pane's programs reported. "ask" leaves the decision to
+        // a prompt when a session comes back, "auto" runs the command right away, and "off"
+        // withholds the token so no program even knows the protocol is available.
+        ProgramResume = NormalizeProgramResume(Last("program-resume"));
+        ProgramResumeCommands = ParseProgramResumeCommands(All("program-resume-commands"));
+
         // The quick terminal is a drop-down window toggled by a global hotkey. Its edge and
         // size follow Ghostty's keys; the size string is parsed where the geometry is worked
         // out, so an unusable value quietly keeps the default instead of failing the load.
@@ -2116,6 +2126,37 @@ public sealed class Config
             "always" => "always",
             _ => "true",
         };
+    }
+
+    /// <summary>"program-resume": ask, auto, whitelist, or never (the default).</summary>
+    private static string NormalizeProgramResume(string? value)
+    {
+        return value?.Trim().ToLowerInvariant() switch
+        {
+            "ask" => "ask",
+            "auto" or "always" or "true" => "auto",
+            "whitelist" or "allowlist" => "whitelist",
+            // Anything else, including an unknown value, leaves the protocol off so a typo
+            // cannot start programs behind the user's back.
+            _ => "never",
+        };
+    }
+
+    /// <summary>
+    /// "program-resume-commands" is repeatable. Entries are trimmed and de-duplicated; the
+    /// matching itself treats them as whitespace-delimited prefixes (ProgramResumeCommands).
+    /// </summary>
+    private static List<string> ParseProgramResumeCommands(IEnumerable<string> values)
+    {
+        var commands = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string value in values)
+        {
+            string command = value.Trim();
+            if (command.Length == 0 || !seen.Add(command)) continue;
+            commands.Add(command);
+        }
+        return commands;
     }
 
     /// <summary>

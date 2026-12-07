@@ -57,6 +57,17 @@ public static class Strings
         "Restored command exited: code {0} after {1}",
         "恢复的命令已退出：退出码 {0}，运行 {1}");
 
+    /// <summary>OSC 7577 resume prompt for a pane restored from a saved session.</summary>
+    public static string ResumeProgramTitle => Pick("Resume program?", "恢复程序？");
+
+    /// <summary>{0} is the command the program reported.</summary>
+    public static string ResumeProgramBody => Pick(
+        "This pane was running a program that can be resumed:\n\n{0}\n\nThe command runs in the restored shell.",
+        "此窗格此前运行的程序支持恢复：\n\n{0}\n\n命令将在此窗格恢复出的 shell 中运行。");
+
+    public static string ResumeProgram => Pick("Resume", "恢复");
+    public static string DismissProgram => Pick("Dismiss", "忽略");
+
     // ---- tab context menu -------------------------------------------------
 
     public static string RenameTab => Pick("Rename Tab", "重命名标签页");
@@ -149,6 +160,18 @@ public static class Strings
     public static string SettingsConfirmCloseRunning => Pick("Running", "运行中");
     public static string SettingsConfirmCloseAlways => Pick("Always", "总是");
     public static string SettingsConfirmCloseNever => Pick("Never", "从不");
+    public static string SettingsProgramResume => Pick("Resume programs", "恢复程序");
+    public static string SettingsProgramResumeAsk => Pick("Ask", "询问");
+    public static string SettingsProgramResumeAuto => Pick("Automatically", "自动");
+    public static string SettingsProgramResumeWhitelist => Pick("Whitelist", "白名单");
+    public static string SettingsProgramResumeOff => Pick("Never", "从不");
+    public static string SettingsProgramResumeCommands => Pick("Command whitelist", "命令白名单");
+    public static string SettingsConfigure => Pick("Configure…", "配置…");
+    public static string SettingsDone => Pick("Done", "完成");
+
+    public static string SettingsProgramResumeCommandsHint => Pick(
+        "Commands eligible for re-run on restore. Matched as whitespace-delimited prefixes, so \"npm run dev\" matches \"npm run dev --port 3000\". One command per line.",
+        "允许在恢复时重新运行的命令。按以空白分隔的前缀匹配，因此 \"npm run dev\" 会匹配 \"npm run dev --port 3000\"。每行一个命令。");
     public static string SettingsUpdates => Pick("Updates", "更新");
     public static string SettingsAutoUpdate => Pick("Check for updates automatically", "自动检查更新");
     public static string SettingsLanguage => Pick("Language", "语言");

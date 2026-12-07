@@ -293,6 +293,13 @@ public sealed partial class Workspace
     // handled, so the dialog's TextBox could never delete anything.
     private bool _textPromptOpen;
 
+    // OSC 7577 ("program-resume = ask"): panes restored with a saved record ask once the
+    // window is up, because a ContentDialog needs the window's XamlRoot.
+    private readonly List<TerminalPane> _resumePrompts = new();
+    private bool _resumePromptOpen;
+    private bool _resumePromptsStarted;
+    private int _resumePromptRetries;
+
     // "Change Window Title" pins the title for this window. Without it, the next title
     // refresh (e.g. a newly focused pane after another window opens) would overwrite it.
     private string? _windowTitleOverride;
@@ -607,11 +614,119 @@ public sealed partial class Workspace
         UpdateStatus();
         ApplyTabBarVisibility();
         ScheduleStartupUpdateCheck();
+        ScheduleResumePrompts();
 
         // The font picker's family list walks every installed face (~300 ms) on first build.
         // Enumerate on a background thread so the ~600 ms walk never blocks the UI; the
         // result is cached in FontCache, which both the renderer and picker share.
         _ = Task.Run(() => _ = MonospaceFontFamilies());
+    }
+
+    /// <summary>
+    /// OSC 7577 records with "program-resume = ask" wait for the window to activate: the
+    /// restore runs before there is a XamlRoot to host a ContentDialog. The queued retry
+    /// covers a window that activated before its content finished loading, where the
+    /// activation callback has already passed.
+    /// </summary>
+    private void ScheduleResumePrompts()
+    {
+        if (_resumePrompts.Count == 0 || _window is not Window window) return;
+        window.Activated += OnResumePromptsActivated;
+        RetryResumePrompts();
+    }
+
+    private void OnResumePromptsActivated(object sender, Microsoft.UI.Xaml.WindowActivatedEventArgs args)
+    {
+        if (_window is Window window) window.Activated -= OnResumePromptsActivated;
+        RetryResumePrompts();
+    }
+
+    /// <summary>Runs the prompts once the content has a XamlRoot, polling a little if it is late.</summary>
+    private void RetryResumePrompts()
+    {
+        if (_resumePromptsStarted || _resumePrompts.Count == 0 || _dispatcher is null) return;
+        if (_resumePromptOpen) return;
+        if (_root.XamlRoot is not null)
+        {
+            _ = ShowResumePromptsAsync();
+            return;
+        }
+        // A window that never produces a XamlRoot (closed before it showed) must not leave a
+        // timer retrying forever and pinning this workspace.
+        if (++_resumePromptRetries > 40)
+        {
+            foreach (TerminalPane pane in _resumePrompts) pane.DismissProgramResume();
+            _resumePrompts.Clear();
+            return;
+        }
+
+        DispatcherQueueTimer timer = _dispatcher.CreateTimer();
+        timer.Interval = TimeSpan.FromMilliseconds(150);
+        timer.IsRepeating = false;
+        void Retry(DispatcherQueueTimer sender, object args)
+        {
+            sender.Tick -= Retry;
+            sender.Stop();
+            RetryResumePrompts();
+        }
+        timer.Tick += Retry;
+        timer.Start();
+    }
+
+    /// <summary>Asks about each restored record in turn; a closed or unanswered prompt is a no.</summary>
+    private async Task ShowResumePromptsAsync()
+    {
+        if (_resumePromptsStarted || _root.XamlRoot is null) return;
+        _resumePromptsStarted = true;
+
+        foreach (TerminalPane pane in _resumePrompts)
+        {
+            string command = pane.ResumeCommandText;
+            if (command.Length == 0) continue;
+
+            // A close prompt is already up, so the window is on its way out; do not stack a
+            // second dialog and do not resurrect the record on the next save.
+            if (_closePromptOpen || _resumePromptOpen)
+            {
+                pane.DismissProgramResume();
+                continue;
+            }
+
+            XamlRoot? root = _root.XamlRoot;
+            if (root is null) break;
+
+            _resumePromptOpen = true;
+            try
+            {
+                var dialog = new ContentDialog
+                {
+                    XamlRoot = root,
+                    RequestedTheme = Theme.Light ? ElementTheme.Light : ElementTheme.Dark,
+                    Title = Strings.ResumeProgramTitle,
+                    Content = new TextBlock
+                    {
+                        Text = string.Format(Strings.ResumeProgramBody, command),
+                        TextWrapping = TextWrapping.Wrap,
+                        MaxWidth = 520,
+                    },
+                    PrimaryButtonText = Strings.ResumeProgram,
+                    CloseButtonText = Strings.DismissProgram,
+                    DefaultButton = ContentDialogButton.Primary,
+                };
+                if (await dialog.ShowAsync() == ContentDialogResult.Primary) pane.ResumeProgram();
+                else pane.DismissProgramResume();
+            }
+            catch (Exception error)
+            {
+                Diag.LogException("Workspace.resumePrompt", error);
+                pane.DismissProgramResume();
+            }
+            finally
+            {
+                _resumePromptOpen = false;
+            }
+        }
+        _resumePrompts.Clear();
     }
 
     /// <summary>
@@ -3139,6 +3254,14 @@ public sealed partial class Workspace
                     AutoCommand = pane.ConfiguredCommand().Length == 0,
                     Title = pane.Title,
                     Snapshot = snapshot,
+                    Resume = pane.SavedResumeRecord is { } resume
+                        ? new ResumeState
+                        {
+                            Pid = resume.Pid,
+                            Argv = new List<string>(resume.Argv),
+                            Cwd = resume.Cwd ?? string.Empty,
+                        }
+                        : null,
                 },
             };
         }
@@ -3191,6 +3314,24 @@ public sealed partial class Workspace
             if (!saved.AutoCommand && saved.Command.Length > 0 && RestoredCommand.Usable(saved.Command, directory))
                 config.Command = saved.Command;
 
+            // OSC 7577: a program's reported resume command replaces the fresh shell's starting
+            // directory only when that directory still exists. "off" ignores saved records,
+            // and "whitelist" only brings back commands whose prefix it lists.
+            ProgramResumeRecord? resume = null;
+            if (_config.ProgramResume != "never" && saved.Resume is { Argv.Count: > 0 } stored &&
+                (_config.ProgramResume != "whitelist" ||
+                 ProgramResumeCommands.Matches(_config.ProgramResumeCommands, stored.Argv)))
+            {
+                string? reported = stored.Cwd.Length > 0 ? stored.Cwd : null;
+                if (Osc7577.TryRestore(stored.Pid, stored.Argv, reported, directory,
+                        out ProgramResumeRecord record))
+                {
+                    resume = record;
+                    if (record.Cwd is { Length: > 0 } resumeDirectory)
+                        config.WorkingDirectory = resumeDirectory;
+                }
+            }
+
             byte[]? snapshot = WindowStateStore.ReadSnapshot(saved.Snapshot);
             var pane = new TerminalPane(config, snapshot, snapshot is null ? null : RestoreBanner(),
                 saved.Snapshot)
@@ -3198,6 +3339,13 @@ public sealed partial class Workspace
                 Restored = true,
             };
             if (saved.Title.Length > 0) pane.Title = saved.Title;
+            if (resume is { } pending)
+            {
+                // "whitelist" already decided the command may run, so it does not ask again.
+                bool automatic = _config.ProgramResume is "auto" or "whitelist";
+                pane.OfferProgramResume(pending, automatic);
+                if (!automatic) _resumePrompts.Add(pane);
+            }
             WirePane(pane);
             return new SplitNode { Pane = pane };
         }

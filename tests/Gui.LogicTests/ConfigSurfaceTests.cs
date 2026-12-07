@@ -271,6 +271,33 @@ public class ConfigSurfaceTests : IDisposable
     }
 
     [Fact]
+    public void ProgramResumeResolves()
+    {
+        Assert.Equal("never", new Config().ProgramResume);
+        Assert.Equal("never", Config.Load(Write(string.Empty)).ProgramResume);
+        Assert.Equal("auto", Config.Load(Write("program-resume = auto\n")).ProgramResume);
+        Assert.Equal("auto", Config.Load(Write("program-resume = TRUE\n")).ProgramResume);
+        Assert.Equal("whitelist", Config.Load(Write("program-resume = whitelist\n")).ProgramResume);
+        Assert.Equal("whitelist", Config.Load(Write("program-resume = allowlist\n")).ProgramResume);
+        Assert.Equal("never", Config.Load(Write("program-resume = off\n")).ProgramResume);
+        Assert.Equal("never", Config.Load(Write("program-resume = never\n")).ProgramResume);
+        // An unknown value keeps the protocol off so a typo cannot start programs.
+        Assert.Equal("never", Config.Load(Write("program-resume = sometimes\n")).ProgramResume);
+
+        Config commands = Config.Load(Write(
+            "program-resume-commands = npm run dev\n" +
+            "program-resume-commands =   npm run dev  \n" +
+            "program-resume-commands = python -m http.server\n"));
+        Assert.Equal(new[] { "npm run dev", "python -m http.server" }, commands.ProgramResumeCommands);
+
+        // Ghostty's "key = """ clears a repeatable list; the whitelist follows that rule.
+        Config cleared = Config.Load(Write(
+            "program-resume-commands = npm run dev\n" +
+            "program-resume-commands =\n"));
+        Assert.Empty(cleared.ProgramResumeCommands);
+    }
+
+    [Fact]
     public void ShellIntegrationOptionsResolve()
     {
         Config defaults = Config.Load(Write(string.Empty));

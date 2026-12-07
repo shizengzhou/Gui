@@ -2221,6 +2221,44 @@ each of which can be negated by prefixing it with `no-`:
 All three are enabled by default. For example, `no-done` keeps the blocked
 and failed notifications but silences finished work.
 
+## `program-resume`
+
+How Gui handles the Program Resume Protocol (OSC 7577). A program in a pane
+can report a command that starts it again, so a restored session can bring
+back the editor or agent that was running instead of a bare shell.
+
+  * `ask` — when a restored pane saved a record, ask before running it.
+
+  * `auto` — run the reported command without asking.
+
+  * `whitelist` — run the reported command without asking only when its command line
+    starts with an entry from `program-resume-commands`; every other record is ignored.
+
+  * `never` *(default)* — do not advertise the protocol: the shell gets no
+    `OSC7577_TOKEN`, and saved records are never resumed.
+
+The default is `never`; `off`, `none` and `false` are accepted as the same value.
+Reports are verified against a per-pane token and a timestamp, and the
+reported process has to be a same-user descendant of the pane's shell; a
+report that fails any check is ignored. Only the command's argument list and
+working directory are stored with the session, never environment variables.
+The resumed program runs in the restored shell, so the pane returns to a
+prompt when it exits. Changing this value affects new panes; a running pane
+keeps the token it was started with.
+
+## `program-resume-commands`
+
+Commands that `program-resume = whitelist` may bring back, one per line. An entry is
+matched as a whitespace-delimited prefix of the reported command line, so
+`npm run dev` matches `npm run dev --port 3000` but not `npm runner`. Matching is
+case-insensitive. In `whitelist` mode an empty list means no command is eligible.
+
+```ini
+program-resume = whitelist
+program-resume-commands = npm run dev
+program-resume-commands = python -m http.server
+```
+
 ## `progress-style`
 
 If `true` (default), applications running in the terminal can show

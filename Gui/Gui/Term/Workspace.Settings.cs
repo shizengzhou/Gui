@@ -93,6 +93,9 @@ public sealed partial class Workspace
     /// <summary>A profile dialog is already up; WinUI refuses a second ContentDialog.</summary>
     private bool _profileDialogOpen;
 
+    /// <summary>The OSC 7577 command whitelist editor is open.</summary>
+    private bool _resumeWhitelistDialogOpen;
+
     /// <summary>True while the settings page covers the window body.</summary>
     private bool _settingsActive;
 
@@ -998,9 +1001,28 @@ public sealed partial class Workspace
             },
             confirmCloseIndex, ApplyConfirmCloseSurfaceChoice);
 
+        int programResumeIndex = _config.ProgramResume switch
+        {
+            "auto" => 1,
+            "whitelist" => 2,
+            "never" => 3,
+            _ => 0,
+        };
+        FrameworkElement programResume = SettingsSelect(
+            new[]
+            {
+                Strings.SettingsProgramResumeAsk, Strings.SettingsProgramResumeAuto,
+                Strings.SettingsProgramResumeWhitelist, Strings.SettingsProgramResumeOff,
+            },
+            programResumeIndex, ApplyProgramResumeChoice);
+
         page.Children.Add(SettingsGroup(Strings.SettingsWindow, SettingsCard(
             SettingsRow(Strings.SettingsWindowSaveState, null,
                 SettingsSwitch(_config.WindowSaveState != "never", ApplyWindowSaveStateChoice)),
+            SettingsRow(Strings.SettingsProgramResume, null, programResume),
+            SettingsRow(Strings.SettingsProgramResumeCommands, null,
+                SettingsTextButton(Strings.SettingsConfigure,
+                    () => _ = EditProgramResumeWhitelistAsync())),
             SettingsRow(Strings.SettingsConfirmClose, null,
                 confirmClose))));
 
@@ -2824,6 +2846,84 @@ public sealed partial class Workspace
     {
         _config.WindowSaveState = save ? "always" : "never";
         Config.SaveValue("window-save-state", _config.WindowSaveState);
+    }
+
+    private void ApplyProgramResumeChoice(int index)
+    {
+        _config.ProgramResume = index switch
+        {
+            1 => "auto",
+            2 => "whitelist",
+            3 => "never",
+            _ => "ask",
+        };
+        Config.SaveValue("program-resume", _config.ProgramResume);
+    }
+
+    /// <summary>
+    /// Edits "program-resume-commands" as one command per line. The dialog's TextBox lives in
+    /// a popup outside the settings layer, so the page's key handling has to pass keys through.
+    /// </summary>
+    private async Task EditProgramResumeWhitelistAsync()
+    {
+        XamlRoot? root = _root.XamlRoot;
+        if (root is null || _resumeWhitelistDialogOpen) return;
+        _resumeWhitelistDialogOpen = true;
+        bool promptWasOpen = _textPromptOpen;
+        _textPromptOpen = true;
+        try
+        {
+            var box = new TextBox
+            {
+                Text = string.Join("\r\n", _config.ProgramResumeCommands),
+                AcceptsReturn = true,
+                TextWrapping = TextWrapping.Wrap,
+                Height = 180,
+                BorderBrush = PanelStrokeBrush(),
+                Background = ClearBrush(),
+            };
+            var content = new StackPanel { Spacing = 12, Width = 440 };
+            content.Children.Add(new TextBlock
+            {
+                Text = Strings.SettingsProgramResumeCommandsHint,
+                Style = TextStyle(CaptionStyle),
+                Foreground = TextFaintBrush(),
+                TextWrapping = TextWrapping.Wrap,
+            });
+            content.Children.Add(box);
+
+            var dialog = new ContentDialog
+            {
+                XamlRoot = root,
+                RequestedTheme = Theme.Light ? ElementTheme.Light : ElementTheme.Dark,
+                Title = Strings.SettingsProgramResumeCommands,
+                Content = content,
+                PrimaryButtonText = Strings.SettingsDone,
+                CloseButtonText = Strings.Cancel,
+                DefaultButton = ContentDialogButton.Primary,
+            };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+
+            var commands = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string line in box.Text.Split('\n'))
+            {
+                string command = line.Trim();
+                if (command.Length == 0 || !seen.Add(command)) continue;
+                commands.Add(command);
+            }
+            _config.ProgramResumeCommands = commands;
+            Config.SaveList("program-resume-commands", commands);
+        }
+        catch (Exception error)
+        {
+            Diag.LogException("Workspace.resumeWhitelist", error);
+        }
+        finally
+        {
+            _textPromptOpen = promptWasOpen;
+            _resumeWhitelistDialogOpen = false;
+        }
     }
 
     private void ApplyConfirmCloseSurfaceChoice(int index)

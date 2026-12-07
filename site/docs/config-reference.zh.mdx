@@ -1944,6 +1944,39 @@ Gui 特有的扩展：
 三项默认全部开启。例如 `no-done` 会保留等待操作和失败的通知，但不再
 通知已完成的工作。
 
+## `program-resume`
+
+Gui 如何处理 Program Resume Protocol（OSC 7577）。窗格中的程序可以上报
+一条能在终端重启后重新启动它的命令，因此恢复会话时可以直接回到之前
+运行的编辑器或 agent，而不是一个空 shell。
+
+ * `ask` — 恢复的窗格带有记录时，先询问再运行。
+ * `auto` — 不询问，直接运行上报的命令。
+ * `whitelist` — 只有命令行以 `program-resume-commands` 中的某一项开头时才不询问、
+   直接运行；其它记录一律忽略。
+ * `never`（默认）— 不启用该协议：shell 不会获得 `OSC7577_TOKEN`，已保存的
+   记录也不会恢复。
+
+默认值为 `never`；`off`、`none`、`false` 都按同一值处理。
+上报会用每个窗格的令牌和时间戳校验，并且上报的进程必须是运行该窗格
+shell 的同用户后代进程；任何一项校验失败的上报都会被忽略。会话中只
+保存命令参数和工作目录，不保存环境变量。恢复的程序在恢复出的 shell 中
+运行，因此它退出后窗格仍会回到提示符。修改此项只影响新窗格；正在运行的
+窗格会保留启动时获得的令牌。
+
+## `program-resume-commands`
+
+`program-resume = whitelist` 允许恢复的命令，每行一个。每一项按以空白分隔的
+前缀与上报的命令行匹配，因此 `npm run dev` 会匹配 `npm run dev --port 3000`，
+但不会匹配 `npm runner`。匹配不区分大小写。在白名单模式下，列表为空表示
+没有任何命令可以恢复。
+
+```ini
+program-resume = whitelist
+program-resume-commands = npm run dev
+program-resume-commands = python -m http.server
+```
+
 ## `progress-style`
 
 如果为 `true`（默认），终端中运行的应用可以使用 ConEmu OSC 9;4 转义

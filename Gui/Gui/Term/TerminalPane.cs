@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Diagnostics;
+using System.Text;
 using System.Text.RegularExpressions;
 using DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue;
 using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
@@ -168,6 +169,12 @@ public sealed partial class TerminalPane
     private bool _updatingScrollbar;
     private bool _mouseReportedPress;
     private bool _anyMouseButton;
+
+    // OSC 7577: the record a restored pane was saved with, and whether it should run as soon
+    // as the replacement shell is up.
+    private ProgramResumeRecord? _resumeRecord;
+    private bool _resumeAutomatic;
+    private bool _resumeSent;
     /// <summary>The right press went to a mouse-aware program; its release follows it there.</summary>
     private bool _mouseReportedRight;
     private bool _cursorHidden;
@@ -1141,7 +1148,13 @@ public sealed partial class TerminalPane
             DispatcherQueueTimer cwdTimer = _dispatcher.CreateTimer();
             _cwdTimer = cwdTimer;
             cwdTimer.Interval = TimeSpan.FromMilliseconds(300);
-            TypedEventHandler<DispatcherQueueTimer, object> cwdTick = (_, _) => Diag.Guard("pane.cwd", UpdateLocation);
+            TypedEventHandler<DispatcherQueueTimer, object> cwdTick = (_, _) => Diag.Guard("pane.cwd", () =>
+            {
+                UpdateLocation();
+                // OSC 7577 records whose program exited only matter for a couple of seconds
+                // after it goes; the poll drops them without needing a timer of its own.
+                _session.ReapProgramResume();
+            });
             cwdTimer.Tick += cwdTick;
             _unsubscribes.Add(() => cwdTimer.Tick -= cwdTick);
 
@@ -2015,7 +2028,8 @@ public sealed partial class TerminalPane
 
         _session.Start(_config.Command, _config.WorkingDirectory, _cols, _rows, PhysicalCellMetrics(),
             _config.ExtraEnvironment, _config.TermVariable, _config.Input,
-            _config.ShellIntegration, _config.ShellFeatures);
+            _config.ShellIntegration, _config.ShellFeatures, _config.ProgramResume);
+        if (_resumeAutomatic) SendResumeCommand();
         _cwdTimer?.Start();
         UpdateShellIcon();
         UpdateLocation();
@@ -2058,6 +2072,56 @@ public sealed partial class TerminalPane
         UpdateLocation();
         ApplyTheme();
         _dispatcher?.TryEnqueue(() => Diag.Guard("pane.layout", () => Layout()));
+    }
+
+    /// <summary>
+    /// Hands a restored pane the OSC 7577 record it was saved with. "auto" runs it as soon
+    /// as the replacement shell is up; "ask" waits for <see cref="ResumeProgram"/>.
+    /// </summary>
+    internal void OfferProgramResume(ProgramResumeRecord record, bool automatic)
+    {
+        _resumeRecord = record;
+        _resumeAutomatic = automatic;
+        if (automatic) SendResumeCommand();
+    }
+
+    /// <summary>The command a resume confirmation would run, ready to be shown.</summary>
+    internal string ResumeCommandText =>
+        _resumeRecord is { } record ? Osc7577.DisplayCommand(record.Argv) : string.Empty;
+
+    /// <summary>The record to save with this pane: a live report first, then one not yet run.</summary>
+    internal ProgramResumeRecord? SavedResumeRecord => _session.ResumeRecord ?? _resumeRecord;
+
+    /// <summary>Runs the recorded command in the restored shell (the user confirmed).</summary>
+    internal void ResumeProgram()
+    {
+        _resumeAutomatic = true;
+        SendResumeCommand();
+    }
+
+    /// <summary>The user declined the resume; the record must not come back on the next save.</summary>
+    internal void DismissProgramResume()
+    {
+        _resumeRecord = null;
+        _resumeAutomatic = false;
+    }
+
+    /// <summary>
+    /// Types the record's command line into the shell that is already running, so the pane
+    /// keeps a usable prompt after the program exits instead of dying with it. The record is
+    /// dropped once sent: a program that still supports resuming reports again itself.
+    /// </summary>
+    private void SendResumeCommand()
+    {
+        if (_resumeSent || _resumeRecord is not { } record || !_ready || _closed) return;
+        _resumeRecord = null;
+        _resumeSent = true;
+
+        string line = Osc7577.FormatCommandLine(record.Argv);
+        // "input" is written before this call; without a line break the two would merge.
+        if (_config.Input.Length > 0 && !_config.Input.EndsWith("\r", StringComparison.Ordinal))
+            line = "\r" + line;
+        _session.WriteInput(Encoding.UTF8.GetBytes(line + "\r"));
     }
 
     /// <summary>

@@ -244,6 +244,8 @@ public static class ConfigSchema
         new("debug-tap", ConfigKind.Bool, ConfigPlatform.All, "record the raw VT byte stream"),
         new("crash-dumps", ConfigKind.Bool, ConfigPlatform.All, "ask Windows for a full crash dump"),
         new("notify-on-program-status", ConfigKind.Text, ConfigPlatform.All, "OSC 7501 status notifications"),
+        new("program-resume", ConfigKind.Enum, ConfigPlatform.All, "resume programs reported over OSC 7577"),
+        new("program-resume-commands", ConfigKind.List, ConfigPlatform.All, "commands eligible for OSC 7577 resume"),
         new("profile", ConfigKind.List, ConfigPlatform.All, "profile ids for new tabs"),
         new("new-tab-profile", ConfigKind.Text, ConfigPlatform.All, "profile id a new tab starts"),
     };

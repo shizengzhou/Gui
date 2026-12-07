@@ -1402,6 +1402,20 @@
       "own": true
     },
     {
+      "name": "program-resume",
+      "kind": "Enum",
+      "platform": "All",
+      "summary": "resume programs reported over OSC 7577",
+      "own": true
+    },
+    {
+      "name": "program-resume-commands",
+      "kind": "List",
+      "platform": "All",
+      "summary": "commands eligible for OSC 7577 resume",
+      "own": true
+    },
+    {
       "name": "profile",
       "kind": "List",
       "platform": "All",

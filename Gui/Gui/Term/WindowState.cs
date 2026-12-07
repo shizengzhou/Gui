@@ -76,6 +76,22 @@ internal sealed class PaneState
 
     /// <summary>File name (in the session directory) of this pane's terminal snapshot.</summary>
     public string? Snapshot { get; set; }
+
+    /// <summary>
+    /// The OSC 7577 resume record a program left in this pane, or null when none did. It rides
+    /// with the pane so a restored session can offer the program back.
+    /// </summary>
+    public ResumeState? Resume { get; set; }
+}
+
+/// <summary>One OSC 7577 record as stored in the session file.</summary>
+internal sealed class ResumeState
+{
+    public int Pid { get; set; }
+    public List<string> Argv { get; set; } = new();
+
+    /// <summary>The directory the program itself reported; empty means the pane's own.</summary>
+    public string Cwd { get; set; } = string.Empty;
 }
 
 /// <summary>

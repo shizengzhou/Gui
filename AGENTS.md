@@ -80,6 +80,13 @@ dotnet run --project tests/Gui.PerfTests -c Release
 # back with UI Automation (blocked + message, working + progress, cleared)
 ./tests/osc7501.ps1
 
+# OSC 7577 program resume: a signed report from a pane, the record saved with the session,
+# then "auto" running it, the "ask" prompt's Resume button, and the "whitelist" mode admitting
+# only a listed command, all through UI Automation. The script backs up
+# %APPDATA%\gui\window-state.json and the session directory first and puts them back
+# afterwards, and refuses to run while another Gui is open.
+./tests/osc7577.ps1
+
 # Split layout: repeated splits in one direction, then closing the pane at the opposite
 # end, must leave every survivor laid out across the window. A stale animation clip used to
 # blank the far half; the check pins all four chords and verifies each survivor's header.
@@ -108,7 +115,7 @@ build of the DLL. Exit code 0 = pass, 1 = ABI mismatch.
 
 `tests/Gui.LogicTests` compiles the shipped sources themselves — the config parser and schema,
 the key map and its bindings, the theme helpers, the cell-width rules, shell integration and
-profile discovery, the OSC 7501 tracker, window state, the IPC protocol and the CLI's commands
+profile discovery, the OSC 7501 and OSC 7577 trackers, window state, the IPC protocol and the CLI's commands
 — so a test breaks when the code it covers breaks. It covers the config surface, keybindings,
 theme resolution, cell widths, the log level parsing and the UTF-8 BOM + CRLF rule for every
 source file in the repo. A DirectWrite shaping test also proves the OpenType tag packed for

@@ -36,6 +36,8 @@ public sealed partial class Workspace
 
         // general
         Add("general", Strings.SettingsWindowSaveState);
+        Add("general", Strings.SettingsProgramResume);
+        Add("general", Strings.SettingsProgramResumeCommands);
         Add("general", Strings.SettingsConfirmClose);
         Add("general", Strings.SettingsAutoUpdate);
 
