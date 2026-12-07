@@ -552,6 +552,16 @@ internal static unsafe class GhosttyNative
     internal const int FMT_EXTRA_KITTY_KEYBOARD = 1 << 10;
     internal const int FMT_EXTRA_CHARSETS = 1 << 11;
 
+    /// <summary>
+    /// Extras for the VT text that recreates a saved snapshot. The formatter's default extras
+    /// also write the saved palette as OSC 4, and a terminal keeps OSC 4 entries as a program's
+    /// own change that a theme switch deliberately does not replace (Ghostty's
+    /// DynamicPalette.changeDefault preserves modified slots), so a restored pane would keep
+    /// the colors of the theme it was saved under. Cells still carry their palette indexes
+    /// ("38;5;N"), so dropping the extras lets them resolve against the live theme.
+    /// </summary>
+    internal const uint FMT_EXTRAS_RESTORE = 0;
+
     [StructLayout(LayoutKind.Sequential)]
     internal struct ColorPaletteMask
     {

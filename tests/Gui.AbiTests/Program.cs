@@ -76,6 +76,7 @@ internal static class Program
             CheckSearchSmoke();
             CheckKittyGraphicsSmoke();
             CheckSnapshotSmoke();
+            CheckRestoreTextSmoke();
         }
         catch (Exception error)
         {
@@ -1509,6 +1510,117 @@ internal static class Program
             if (decoder != IntPtr.Zero) GhosttyNative.ghostty_snapshot_decoder_free(decoder);
             if (buffer != IntPtr.Zero) GhosttyNative.ghostty_free(IntPtr.Zero, buffer, length);
             GhosttyNative.ghostty_terminal_free(terminal);
+        }
+    }
+
+    // ---------------- restore text ----------------
+
+    /// <summary>
+    /// The VT text that recreates a saved snapshot must not carry the saved palette. The
+    /// formatter's default extras write OSC 4 for all 256 entries, and a terminal keeps an
+    /// OSC 4 palette as a program's own change that a later theme switch does not replace,
+    /// so a restored pane kept the colors of the theme it was saved under: the history hint
+    /// stayed default grey next to a new tab's themed hint after a dark-theme switch.
+    /// </summary>
+    private static unsafe void CheckRestoreTextSmoke()
+    {
+        Section("restore text smoke");
+
+        if (GhosttyNative.ghostty_terminal_new(IntPtr.Zero, out IntPtr source, 40, 8) != GhosttyNative.SUCCESS ||
+            GhosttyNative.ghostty_terminal_new(IntPtr.Zero, out IntPtr destination, 40, 8) != GhosttyNative.SUCCESS)
+        {
+            Check("terminals created", false);
+            return;
+        }
+
+        IntPtr formatter = IntPtr.Zero;
+        IntPtr state = IntPtr.Zero;
+        IntPtr iterator = IntPtr.Zero;
+        IntPtr cells = IntPtr.Zero;
+        try
+        {
+            // The saved terminal ran under one palette; the terminal that receives the
+            // restore text has another, which is what a theme switch produces.
+            var savedPalette = new Rgb[256];
+            GhosttyNative.PaletteDefault(savedPalette);
+            savedPalette[238] = new Rgb(86, 92, 115);
+            var livePalette = new Rgb[256];
+            GhosttyNative.PaletteDefault(livePalette);
+            livePalette[238] = new Rgb(200, 10, 10);
+            fixed (Rgb* palette = savedPalette)
+                GhosttyNative.ghostty_terminal_set(source, GhosttyNative.OPT_COLOR_PALETTE, palette);
+            fixed (Rgb* palette = livePalette)
+                GhosttyNative.ghostty_terminal_set(destination, GhosttyNative.OPT_COLOR_PALETTE, palette);
+
+            byte[] hint = Encoding.ASCII.GetBytes("\x1b[38;5;238mgit");
+            fixed (byte* pointer = hint)
+                GhosttyNative.ghostty_terminal_vt_write(source, pointer, (nuint)hint.Length);
+
+            if (GhosttyNative.ghostty_formatter_terminal_new(IntPtr.Zero, out formatter, source) != GhosttyNative.SUCCESS)
+            {
+                Check("formatter created", false);
+                return;
+            }
+            int emit = GhosttyNative.FORMAT_VT;
+            GhosttyNative.ghostty_formatter_set(formatter, GhosttyNative.FMT_OPT_EMIT, &emit);
+            uint extras = GhosttyNative.FMT_EXTRAS_RESTORE;
+            GhosttyNative.ghostty_formatter_set(formatter, GhosttyNative.FMT_OPT_EXTRAS, &extras);
+
+            GhosttyNative.ghostty_formatter_format_buf(formatter, null, 0, out nuint needed);
+            var buffer = new byte[(int)Math.Max(needed, 1u)];
+            int format;
+            fixed (byte* pointer = buffer)
+                format = GhosttyNative.ghostty_formatter_format_buf(formatter, pointer, (nuint)buffer.Length, out needed);
+            if (format != GhosttyNative.SUCCESS)
+            {
+                Check("format succeeds", false, $"result={format}");
+                return;
+            }
+
+            string text = Encoding.UTF8.GetString(buffer, 0, (int)needed);
+            Check("restore text keeps the cell's palette index", text.Contains("\x1b[38;5;238m", StringComparison.Ordinal));
+            Check("restore text does not redefine the palette", !text.Contains("\x1b]4;", StringComparison.Ordinal));
+
+            byte[] restore = Encoding.UTF8.GetBytes(text);
+            fixed (byte* pointer = restore)
+                GhosttyNative.ghostty_terminal_vt_write(destination, pointer, (nuint)restore.Length);
+
+            Rgb fg = default;
+            bool read = false;
+            if (GhosttyNative.ghostty_render_state_new(IntPtr.Zero, out state) == GhosttyNative.SUCCESS)
+            {
+                GhosttyNative.ghostty_render_state_update(state, destination);
+                GhosttyNative.ghostty_render_state_row_iterator_new(IntPtr.Zero, out iterator);
+                GhosttyNative.ghostty_render_state_row_cells_new(IntPtr.Zero, out cells);
+                GhosttyNative.ghostty_render_state_get(state, GhosttyNative.RS_ROW_ITERATOR, &iterator);
+                while (GhosttyNative.ghostty_render_state_row_iterator_next(iterator))
+                {
+                    int viewportY = 0;
+                    GhosttyNative.ghostty_render_state_row_get(iterator, GhosttyNative.ROW_VIEWPORT_Y, &viewportY);
+                    if (viewportY != 0) continue;
+                    GhosttyNative.ghostty_render_state_row_get(iterator, GhosttyNative.ROW_DATA_CELLS, &cells);
+                    if (GhosttyNative.ghostty_render_state_row_cells_next(cells))
+                    {
+                        read = GhosttyNative.ghostty_render_state_row_cells_get(
+                            cells, GhosttyNative.CELL_FG_COLOR, &fg) == GhosttyNative.SUCCESS;
+                    }
+                    break;
+                }
+            }
+
+            Check("restored cell reads its foreground", read);
+            Check("restored indexed color follows the live palette",
+                read && fg == new Rgb(200, 10, 10),
+                read ? $"got {fg.R},{fg.G},{fg.B}" : "no color");
+        }
+        finally
+        {
+            if (cells != IntPtr.Zero) GhosttyNative.ghostty_render_state_row_cells_free(cells);
+            if (iterator != IntPtr.Zero) GhosttyNative.ghostty_render_state_row_iterator_free(iterator);
+            if (state != IntPtr.Zero) GhosttyNative.ghostty_render_state_free(state);
+            if (formatter != IntPtr.Zero) GhosttyNative.ghostty_formatter_free(formatter);
+            GhosttyNative.ghostty_terminal_free(destination);
+            GhosttyNative.ghostty_terminal_free(source);
         }
     }
 

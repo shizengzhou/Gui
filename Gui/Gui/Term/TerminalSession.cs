@@ -512,6 +512,8 @@ public sealed unsafe partial class TerminalSession : IDisposable
             {
                 int emit = GhosttyNative.FORMAT_VT;
                 GhosttyNative.ghostty_formatter_set(formatter, GhosttyNative.FMT_OPT_EMIT, &emit);
+                uint extras = GhosttyNative.FMT_EXTRAS_RESTORE;
+                GhosttyNative.ghostty_formatter_set(formatter, GhosttyNative.FMT_OPT_EXTRAS, &extras);
             }
 
             unsafe
