@@ -2081,25 +2081,25 @@ public sealed partial class Workspace
         var listed = new HashSet<string>(StringComparer.Ordinal);
         var groups = new List<(FrameworkElement View, List<(FrameworkElement Row, Func<string> Text)> Rows)>();
 
-        // Every action this build can run, grouped the way the commands are used. The action
-        // ids are the ones a "keybind" line names; the labels and the chords both come from
-        // the live configuration, so the page always shows what is actually bound.
-        foreach ((string title, string[] actions) in KeybindGroupDefinitions())
+        // Every action this build can run, grouped by the catalog so a new action lands on
+        // the page without a second list to keep in step.
+        foreach ((ActionGroup group, string title) in ActionCatalog.Groups)
         {
             var rows = new List<(FrameworkElement Row, Func<string> Text)>();
             var elements = new List<FrameworkElement>();
-            foreach (string action in actions)
+            foreach (ActionInfo info in ActionCatalog.All)
             {
-                listed.Add(action);
-                FrameworkElement row = KeybindRow(KeybindLabel(labels, action), action);
+                if (info.Group != group) continue;
+                listed.Add(info.Id);
+                FrameworkElement row = KeybindRow(KeybindLabel(labels, info.Id), info.Id);
                 elements.Add(row);
                 // The chords are read when the query runs, so editing a shortcut is matched
                 // by its new keys without rebuilding the page.
-                rows.Add((row, () => KeybindSearchText(labels, action)));
+                rows.Add((row, () => KeybindSearchText(labels, info.Id)));
             }
-            FrameworkElement group = SettingsGroup(title, SettingsCard(elements.ToArray()));
-            list.Children.Add(group);
-            groups.Add((group, rows));
+            FrameworkElement view = SettingsGroup(title, SettingsCard(elements.ToArray()));
+            list.Children.Add(view);
+            groups.Add((view, rows));
         }
 
         // Safety net: a bindable action the groups above forgot still shows up instead of
@@ -2161,91 +2161,9 @@ public sealed partial class Workspace
     /// The shortcut page's groups and the actions each one lists. Both the page and the
     /// search index walk this table, so a new action cannot land on one and miss the other.
     /// </summary>
-    private static (string Title, string[] Actions)[] KeybindGroupDefinitions() => new[]
-    {
-        (Strings.SettingsKeysGroupTabs, new[]
-        {
-            "new_tab", "next_tab", "previous_tab", "last_tab", "move_tab:-1", "move_tab:1",
-            "move_tab_to_new_window",
-            "goto_tab:1", "goto_tab:2", "goto_tab:3", "goto_tab:4",
-            "goto_tab:5", "goto_tab:6", "goto_tab:7", "goto_tab:8",
-            "close_tab:this", "close_tab:other", "close_tab:right",
-        }),
-        (Strings.SettingsKeysGroupPanes, new[]
-        {
-            "new_split:right", "new_split:down", "new_split:left", "new_split:up",
-            "goto_split:previous", "goto_split:next",
-            "goto_split:left", "goto_split:right", "goto_split:up", "goto_split:down",
-            "resize_split:left", "resize_split:right", "resize_split:up", "resize_split:down",
-            "toggle_split_zoom", "toggle_readonly", "equalize_splits", "close_surface",
-        }),
-        (Strings.SettingsKeysGroupTerminal, new[]
-        {
-            "increase_font_size:1", "decrease_font_size:1", "reset_font_size",
-            "scroll_to_top", "scroll_to_bottom", "scroll_to_selection",
-            "scroll_page_up", "scroll_page_down",
-            "jump_to_prompt:-1", "jump_to_prompt:1",
-            "select_all",
-            "adjust_selection:left", "adjust_selection:right",
-            "adjust_selection:up", "adjust_selection:down",
-            "clear_screen", "reset",
-        }),
-        (Strings.SettingsKeysGroupClipboard, new[]
-        {
-            "copy_to_clipboard", "copy_to_clipboard:plain", "copy_to_clipboard:vt",
-            "copy_to_clipboard:html", "copy_url_to_clipboard", "copy_title_to_clipboard",
-            "paste_from_clipboard", "paste_from_selection",
-            "write_screen_file:copy", "write_screen_file:paste", "write_screen_file:open",
-        }),
-        (Strings.SettingsKeysGroupSearch, new[]
-        {
-            "start_search", "search_selection", "end_search",
-            "navigate_search:next", "navigate_search:previous",
-        }),
-        (Strings.SettingsKeysGroupWindow, new[]
-        {
-            "new_window", "toggle_sidebar", "toggle_maximize", "toggle_fullscreen",
-            "toggle_window_float_on_top", "reset_window_size", "show_on_screen_keyboard",
-            "toggle_mouse_reporting", "toggle_background_opacity",
-            "prompt_surface_title", "prompt_tab_title", "prompt_window_title",
-            "close_window", "close_all_windows",
-        }),
-        (Strings.SettingsKeysGroupApp, new[]
-        {
-            "toggle_command_palette", "open_config", "open_config:new_window",
-            "open_config_file", "reload_config", "quit",
-        }),
-    };
-
     /// <summary>The text a shortcut row is matched against: label, action id and current chords.</summary>
     private string KeybindSearchText(Dictionary<string, string> labels, string action) =>
         KeybindLabel(labels, action) + " " + action + " " + string.Join(' ', _keybinds.Chords(action));
-
-    /// <summary>
-    /// Action id to the label the palette shows for it. The palette rows are the one place
-    /// that pairs a localized label with the action a "keybind" line names, so the shortcut
-    /// list is built from them instead of a second label table that could drift.
-    /// </summary>
-    private Dictionary<string, string> KeybindActionLabels()
-    {
-        var labels = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (PaletteItem item in _paletteItems)
-        {
-            string? action = KeybindActionForLabel(item.Label);
-            if (action is not null) labels[action] = item.Label;
-        }
-
-        // Actions that only ever ran as chords: the palette has no row to take a label from.
-        labels["toggle_command_palette"] = Strings.CommandPalette;
-        labels["jump_to_prompt:-1"] = Strings.JumpToPreviousPrompt;
-        labels["jump_to_prompt:1"] = Strings.JumpToNextPrompt;
-        labels["adjust_selection:left"] = Strings.AdjustSelectionLeft;
-        labels["adjust_selection:right"] = Strings.AdjustSelectionRight;
-        labels["adjust_selection:up"] = Strings.AdjustSelectionUp;
-        labels["adjust_selection:down"] = Strings.AdjustSelectionDown;
-        for (int slot = 1; slot <= 8; slot++) labels[$"goto_tab:{slot}"] = Strings.GoToTab(slot);
-        return labels;
-    }
 
     private static string KeybindLabel(Dictionary<string, string> labels, string action) =>
         labels.TryGetValue(action, out string? label) ? label : action;

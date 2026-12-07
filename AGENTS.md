@@ -96,6 +96,12 @@ dotnet run --project tests/Gui.PerfTests -c Release
 # blank the far half; the check pins all four chords and verifies each survivor's header.
 ./tests/split-layout.ps1
 
+# The action catalog's parity, from the outside: the palette must list every catalog row
+# with the chord the key map leaves active, the New Tab row must add a tab when clicked, and
+# the Ctrl+Shift+T default chord must run the same registry. The rows and the shortcut
+# groups come from one table (Term/ActionCatalog.cs), so a missing entry fails only here.
+./tests/action-catalog.ps1
+
 # Installers: tests, publish and Inno Setup in one step; the version is stamped into the
 # exe, the setups and their file names. Native AOT links the .NET 10 runtime into
 # Gui.exe, so a version yields one self-contained setup per architecture
@@ -248,6 +254,7 @@ resulting cell grid is drawn with Win2D.
 | `Term/ShellProfiles.cs` | Git for Windows' own `bash.exe`, found through the registry the way Windows Terminal finds it |
 | `Assets/shell/bash.bash` | The bash rc file: login profile, prompt marks, OSC 7 from `PROMPT_COMMAND`, `PS0` command mark |
 | `Term/KeyMap.cs` | `VirtualKey` → libghostty-vt physical key codes |
+| `Term/ActionCatalog.cs` | One entry per action a `keybind` line can name: id, label, shortcut hint, palette membership, shortcut group, `all:` scope and `performable:` precondition |
 | `Term/ShellIcon.cs` | Extracts the shell's own icon for the pane header / tab chip; used as Windows supplies it — never recolored per theme, and no plate or outline is put behind it |
 | `Term/TerminalRenderer.cs` | Win2D renderer for a render state |
 | `Term/TerminalPane.cs` (+ `.Search`, `.Input`, `.Mouse` partials) | One terminal surface: frame, header, session, selection, focus |

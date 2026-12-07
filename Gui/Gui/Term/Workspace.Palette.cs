@@ -367,16 +367,12 @@ public sealed partial class Workspace
         };
     }
 
+    private PaletteItem MakeActionRow(ActionInfo info, List<PaletteItem> owner) =>
+        MakeRow(info.Label(LabelContext), _keybinds.Label(info.Id, info.Hint), owner,
+            _keybindActions[info.Id]);
+
     private PaletteItem MakeRow(string text, string shortcut, List<PaletteItem> owner, Action? action)
     {
-        // The row doubles as the keybind handler for its action. The chip shows the chord
-        // the config leaves active for that action instead of a copy of the built-in one.
-        string? actionId = KeybindActionForLabel(text);
-        if (actionId is not null && action is not null)
-            _keybindActions[actionId] = action;
-        if (actionId is not null)
-            shortcut = _keybinds.Label(actionId, shortcut);
-
         Border row = PaletteRowBorder();
         row.BorderBrush = ClearBrush();
         row.Background = ClearBrush();
@@ -564,7 +560,7 @@ public sealed partial class Workspace
         // lists hold the old rows as well and the highlight lands on one that is no longer in
         // the tree, leaving the visible list with no selection.
         ResetPaletteState();
-        RegisterBuiltInKeybindActions();
+        RegisterActionHandlers();
 
         _paletteLayer = new Grid
         {
@@ -680,41 +676,15 @@ public sealed partial class Workspace
 
         _paletteRows = new StackPanel { Margin = new Thickness(6), Spacing = RowSpacing };
 
-        // ---- clipboard & terminal ----
-        MakeRow(Strings.ResetTerminal, string.Empty, _paletteItems, () => ActivePane()?.ResetTerminal());
-        MakeRow(Strings.CopyToClipboard, "Ctrl+Insert", _paletteItems, () => ActivePane()?.CopyToClipboard());
-        MakeRow(Strings.CopySelectionPlain, "Ctrl+Shift+C", _paletteItems, () => ActivePane()?.CopySelection());
-        MakeRow(Strings.CopySelectionAnsi, string.Empty, _paletteItems, () => ActivePane()?.CopySelectionAnsi());
-        MakeRow(Strings.CopySelectionHtml, string.Empty, _paletteItems, () => ActivePane()?.CopySelectionHtml());
-        MakeRow(Strings.CopyUrl, string.Empty, _paletteItems, () => ActivePane()?.CopyUrlAtPointer());
-        MakeRow(Strings.CopyTitle, string.Empty, _paletteItems, CopyActiveTitle);
-        MakeRow(Strings.PasteFromClipboard, "Ctrl+Shift+V", _paletteItems,
-            () => ActivePane()?.PasteFromClipboard());
-        MakeRow(Strings.PasteFromSelection, "Shift+Insert", _paletteItems, () => ActivePane()?.PasteSelection());
-
-        // ---- search ----
-        MakeRow(Strings.StartSearch, "Ctrl+Shift+F", _paletteItems, () => ActivePane()?.ShowSearch());
-        MakeRow(Strings.SearchSelection, string.Empty, _paletteItems, () => ActivePane()?.SearchSelection());
-        MakeRow(Strings.EndSearch, "Esc", _paletteItems, () => ActivePane()?.HideSearch());
-        MakeRow(Strings.NextSearchResult, "Enter", _paletteItems, () => ActivePane()?.SearchNext());
-        MakeRow(Strings.PreviousSearchResult, "Shift+Enter", _paletteItems, () => ActivePane()?.SearchPrevious());
-
-        // ---- font size ----
-        MakeRow(Strings.IncreaseFontSize, "Ctrl+Plus", _paletteItems, () => ActivePane()?.AdjustFontSize(1.0f));
-        MakeRow(Strings.DecreaseFontSize, "Ctrl+-", _paletteItems, () => ActivePane()?.AdjustFontSize(-1.0f));
-        MakeRow(Strings.ResetFontSize, "Ctrl+0", _paletteItems, () => ActivePane()?.ResetFontSize());
-
-        // ---- screen & scroll ----
-        MakeRow(Strings.ClearScreen, string.Empty, _paletteItems, () => ActivePane()?.ClearScreen());
-        MakeRow(Strings.SelectAll, "Ctrl+Shift+A", _paletteItems, () => ActivePane()?.SelectAll());
-        MakeRow(Strings.ScrollToTop, "Shift+Home", _paletteItems, () => ActivePane()?.ScrollToTop());
-        MakeRow(Strings.ScrollToBottom, "Shift+End", _paletteItems, () => ActivePane()?.ScrollToBottom());
-        MakeRow(Strings.ScrollToSelection, string.Empty, _paletteItems, () => ActivePane()?.ScrollToSelection());
-        MakeRow(Strings.ScrollPageUp, "Shift+PageUp", _paletteItems, () => ActivePane()?.ScrollPage(true));
-        MakeRow(Strings.ScrollPageDown, "Shift+PageDown", _paletteItems, () => ActivePane()?.ScrollPage(false));
+        // Every command the config can bind is one row from the catalog, so the palette, the
+        // shortcut page and the dispatcher all name the same action.
+        foreach (ActionInfo info in ActionCatalog.All)
+            if (info.InPalette) MakeActionRow(info, _paletteItems);
 
         // ---- export to temporary files (screen / selection x plain / HTML / VT x copy / paste / open) ----
-        foreach (string emit in new[] { string.Empty, "html", "vt" })
+        // The plain-emit screen rows are catalog actions; the other emit spellings are
+        // palette-only commands and stay hand-made here.
+        foreach (string emit in new[] { "html", "vt" })
         {
             foreach (string action in new[] { "copy", "paste", "open" })
             {
@@ -735,11 +705,7 @@ public sealed partial class Workspace
             }
         }
 
-        // ---- window & tabs ----
-        MakeRow(Strings.NewWindow, "Ctrl+Shift+N", _paletteItems, OpenNewWindow);
-        MakeRow(Strings.ToggleQuickTerminal, _keybinds.Label("toggle_quick_terminal", string.Empty),
-            _paletteItems, QuickTerminal.Toggle);
-        MakeRow(Strings.NewTab, "Ctrl+Shift+T", _paletteItems, RequestNewTab);
+        // ---- profiles & updates ----
         // One row per profile, so the configured shells are reachable without the pointer.
         foreach (TerminalProfile profile in _config.Profiles)
         {
@@ -749,86 +715,6 @@ public sealed partial class Workspace
         }
         MakeRow(Strings.HelpCheckForUpdates, string.Empty, _paletteItems,
             () => _ = RunUpdateCheckAsync(userInitiated: true));
-        MakeRow(Strings.Settings, "Ctrl+,", _paletteItems, ShowSettings);
-        bool verticalTabs = _placement != TabPlacement.Top;
-        MakeRow(verticalTabs ? Strings.MoveTabUp : Strings.MoveTabLeft, "Ctrl+Shift+PageUp", _paletteItems,
-            () => MoveTab(_active, _active - 1));
-        MakeRow(verticalTabs ? Strings.MoveTabDown : Strings.MoveTabRight, "Ctrl+Shift+PageDown", _paletteItems,
-            () => MoveTab(_active, _active + 1));
-        MakeRow(Strings.MoveTabToNewWindow, string.Empty, _paletteItems, () =>
-        {
-            // Moving the only tab would just recreate the window; the tab menu disables it.
-            if (_tabs.Count > 1) MoveTabToNewWindow(_tabs[_active]);
-        });
-        MakeRow(Strings.NextTab, "Ctrl+Tab", _paletteItems, () => CycleTab(1));
-        MakeRow(Strings.PreviousTab, "Ctrl+Shift+Tab", _paletteItems, () => CycleTab(-1));
-        MakeRow(Strings.LastTab, "Alt+9", _paletteItems, ActivateLastTab);
-        MakeRow(Strings.ToggleSidebar, "Ctrl+Shift+B", _paletteItems, ToggleSidebar);
-
-        // ---- titles ----
-        MakeRow(Strings.ChangeTerminalTitle, string.Empty, _paletteItems, PromptSurfaceTitle);
-        MakeRow(Strings.ChangeTabTitle, string.Empty, _paletteItems, () =>
-        {
-            if (_tabs.Count == 0) return;
-            // The palette restores keyboard focus as it closes; open the editor one turn
-            // later or it would lose focus (and commit) immediately, like the tab menu does.
-            Tab tab = _tabs[_active];
-            _dispatcher?.TryEnqueue(() => BeginRename(tab));
-        });
-        MakeRow(Strings.ChangeWindowTitle, string.Empty, _paletteItems, PromptWindowTitle);
-
-        // ---- splits ----
-        MakeRow(Strings.SplitRight, "Ctrl+Shift+O", _paletteItems, () => SplitFocused(SplitDirection.Right));
-        MakeRow(Strings.SplitDown, "Ctrl+Shift+E", _paletteItems, () => SplitFocused(SplitDirection.Down));
-        MakeRow(Strings.SplitLeft, string.Empty, _paletteItems, () => SplitFocused(SplitDirection.Left));
-        MakeRow(Strings.SplitUp, string.Empty, _paletteItems, () => SplitFocused(SplitDirection.Up));
-        MakeRow(Strings.FocusSplitPrevious, "Ctrl+Win+[", _paletteItems, () => CyclePane(-1));
-        MakeRow(Strings.FocusSplitNext, "Ctrl+Win+]", _paletteItems, () => CyclePane(1));
-        MakeRow(Strings.FocusSplitLeft, "Ctrl+Alt+\u2190", _paletteItems, () => FocusPaneTowards(-1, 0));
-        MakeRow(Strings.FocusSplitRight, "Ctrl+Alt+\u2192", _paletteItems, () => FocusPaneTowards(1, 0));
-        MakeRow(Strings.FocusSplitUp, "Ctrl+Alt+\u2191", _paletteItems, () => FocusPaneTowards(0, -1));
-        MakeRow(Strings.FocusSplitDown, "Ctrl+Alt+\u2193", _paletteItems, () => FocusPaneTowards(0, 1));
-        MakeRow(Strings.ToggleZoom, "Ctrl+Shift+Enter", _paletteItems, TogglePaneZoom);
-        MakeRow(Strings.ToggleReadOnly, string.Empty, _paletteItems, ToggleReadOnlyMode);
-        MakeRow(Strings.EqualizeSplits, string.Empty, _paletteItems, EqualizeSplits);
-        MakeRow(Strings.ResizeSplitLeft, "Win+Ctrl+Shift+\u2190", _paletteItems, () => ResizeSplit(-1, 0));
-        MakeRow(Strings.ResizeSplitRight, "Win+Ctrl+Shift+\u2192", _paletteItems, () => ResizeSplit(1, 0));
-        MakeRow(Strings.ResizeSplitUp, "Win+Ctrl+Shift+\u2191", _paletteItems, () => ResizeSplit(0, -1));
-        MakeRow(Strings.ResizeSplitDown, "Win+Ctrl+Shift+\u2193", _paletteItems, () => ResizeSplit(0, 1));
-
-        // ---- debug & config ----
-        MakeRow(Strings.ResetWindowSize, string.Empty, _paletteItems, ResetWindowSize);
-        MakeRow(Strings.ShowOnScreenKeyboard, string.Empty, _paletteItems, ShowOnScreenKeyboard);
-        MakeRow(Strings.OpenConfigOs, string.Empty, _paletteItems, OpenConfig);
-        MakeRow(Strings.OpenConfigNewWindow, string.Empty, _paletteItems, OpenConfigInNewWindow);
-        MakeRow(Strings.ReloadConfig, "Ctrl+Shift+,", _paletteItems, ReloadConfig);
-
-        // ---- close ----
-        MakeRow(Strings.CloseTerminal, "Ctrl+Shift+W", _paletteItems, CloseFocusedPane);
-        MakeRow(Strings.CloseTab, string.Empty, _paletteItems, () =>
-        {
-            if (_tabs.Count > 0) CloseTab(_active);
-        });
-        MakeRow(Strings.CloseOtherTabs, string.Empty, _paletteItems, () =>
-        {
-            if (_tabs.Count > 0) CloseOtherTabs(_tabs[_active]);
-        });
-        MakeRow(Strings.CloseTabsToTheRight, string.Empty, _paletteItems, () =>
-        {
-            if (_tabs.Count > 0) CloseTabsToTheRight(_tabs[_active]);
-        });
-        MakeRow(Strings.CloseWindowCommand, "Alt+F4", _paletteItems, CloseWindow);
-        MakeRow(Strings.CloseAllWindows, string.Empty, _paletteItems, QuitApplication);
-
-        // ---- window state ----
-        MakeRow(Strings.ToggleMaximize, string.Empty, _paletteItems, ToggleMaximize);
-        MakeRow(Strings.ToggleFullscreen, "Ctrl+Enter", _paletteItems, ToggleFullscreen);
-        MakeRow(Strings.ToggleFloatOnTop, string.Empty, _paletteItems, ToggleFloatOnTop);
-        MakeRow(Strings.ToggleMouseReporting, string.Empty, _paletteItems, ToggleMouseReportingMode);
-        MakeRow(Strings.ToggleBackgroundOpacity, string.Empty, _paletteItems, ToggleBackgroundOpacityMode);
-
-        // ---- other ----
-        MakeRow(Strings.Quit, "Ctrl+Shift+Q", _paletteItems, QuitApplication);
 
         // The debug tap mirrors the raw VT byte stream into the log; the row shows its state.
         PaletteItem? tapRow = null;
@@ -902,9 +788,6 @@ public sealed partial class Workspace
 
         // Ghostty sorts the root command list alphabetically.
         SortPaletteLevel(_paletteItems);
-
-        // Every row has registered its handler by now; aliases need the final table.
-        LinkKeybindAliases();
 
         _paletteEmpty = Label(Strings.NoMatchingCommands, Theme.FontBody, TextFaintBrush());
         _paletteEmpty.Margin = new Thickness(12, 22, 12, 22);

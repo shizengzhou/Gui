@@ -94,17 +94,15 @@ public sealed partial class Workspace
         Add("notifications", Strings.SettingsBellTitle);
         Add("notifications", Strings.SettingsBellBorder);
 
-        // keys: the same groups the page draws, then the safety net for a bound action the
-        // groups above do not list.
+        // keys: the catalog's groups, then the safety net for a bound action the groups above
+        // do not list.
         Dictionary<string, string> labels = KeybindActionLabels();
         var listed = new HashSet<string>(StringComparer.Ordinal);
-        foreach ((string _, string[] actions) in KeybindGroupDefinitions())
+        foreach (ActionInfo info in ActionCatalog.All)
         {
-            foreach (string action in actions)
-            {
-                listed.Add(action);
-                Add("keys", KeybindLabel(labels, action));
-            }
+            if (info.Group is null) continue;
+            listed.Add(info.Id);
+            Add("keys", KeybindLabel(labels, info.Id));
         }
         foreach (KeyValuePair<string, string> entry in labels)
         {

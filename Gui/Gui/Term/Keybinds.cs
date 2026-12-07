@@ -231,6 +231,9 @@ internal sealed class Keybinds
         foreach (string line in lines) Apply(line);
     }
 
+    /// <summary>The action ids the built-in key map binds; tests use it to audit the catalog.</summary>
+    internal static IReadOnlyCollection<string> DefaultActionIds => Defaults.Keys;
+
     /// <summary>"keybind = clear" removed every default, not just the user's additions.</summary>
     public bool Cleared => _cleared;
 

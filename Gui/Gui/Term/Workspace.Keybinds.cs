@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using Microsoft.UI.Xaml;
 using Windows.System;
 
 namespace Gui.Term;
@@ -26,12 +25,6 @@ public sealed partial class Workspace
     /// the flag is set, so the shared action table targets each surface in turn.
     /// </summary>
     private TerminalPane? _surfaceTarget;
-
-    /// <summary>
-    /// Handlers keyed by the action ids the "keybind" lines use. The palette registers one
-    /// per command row, so a bound action runs exactly the same code as clicking the row.
-    /// </summary>
-    private readonly Dictionary<string, Action> _keybindActions = new(StringComparer.Ordinal);
 
     /// <summary>The chords of the trigger sequence that is waiting for its next key.</summary>
     private string? _pendingSequence;
@@ -88,7 +81,7 @@ public sealed partial class Workspace
         // ever reaches a pane through ActivePane(), so pointing that at each pane in turn is
         // enough — no second, pane-targeted copy of the table. A window- or app-level action
         // (new_tab, quit, splits...) runs once, which is Ghostty's rule for the prefix.
-        if (all && IsSurfaceAction(action))
+        if (all && ActionCatalog.IsSurface(action))
         {
             foreach (TerminalPane pane in PanesInWindow())
             {
@@ -125,33 +118,6 @@ public sealed partial class Workspace
     /// pane; window- and app-level actions run once.
     /// </summary>
     internal void RunGlobalAction(string action) => RunKeybindAction(action, all: true);
-
-    /// <summary>
-    /// The actions that act on one terminal surface. Everything else is window- or
-    /// app-level, so "all:" must not repeat it.
-    /// </summary>
-    private static bool IsSurfaceAction(string action) => action switch
-    {
-        "reset" or "clear_screen" or "select_all" or "toggle_readonly" or "close_surface"
-            or "prompt_surface_title" or "toggle_mouse_reporting"
-            or "copy_to_clipboard" or "copy_to_clipboard:plain"
-            or "copy_to_clipboard:vt" or "copy_to_clipboard:html"
-            or "copy_url_to_clipboard" or "copy_title_to_clipboard"
-            or "paste_from_clipboard" or "paste_from_selection"
-            or "start_search" or "search_selection" or "end_search"
-            or "increase_font_size:1" or "decrease_font_size:1" or "reset_font_size"
-            or "scroll_to_top" or "scroll_to_bottom" or "scroll_to_selection"
-            or "scroll_page_up" or "scroll_page_down"
-            or "write_screen_file:copy" or "write_screen_file:paste" or "write_screen_file:open"
-            => true,
-        _ => action.StartsWith("adjust_selection:", StringComparison.Ordinal)
-            || action.StartsWith("jump_to_prompt:", StringComparison.Ordinal)
-            || action.StartsWith("navigate_search:", StringComparison.Ordinal)
-            || action.StartsWith("text:", StringComparison.Ordinal)
-            || action.StartsWith("csi:", StringComparison.Ordinal)
-            || action.StartsWith("esc:", StringComparison.Ordinal)
-            || action.StartsWith("cursor_key:", StringComparison.Ordinal),
-    };
 
     /// <summary>A snapshot, because an "all:" action may close panes while it runs.</summary>
     private List<TerminalPane> PanesInWindow()
@@ -254,84 +220,6 @@ public sealed partial class Workspace
     }
 
     /// <summary>
-    /// The "performable:" prefix asks whether an action can do anything right now, so a
-    /// binding that cannot run leaves the key to the program instead of swallowing it. Only
-    /// actions with a real precondition are listed; everything else always runs.
-    /// </summary>
-    private bool CanPerform(string action)
-    {
-        TerminalPane? pane = ActivePane();
-        switch (action)
-        {
-            // Copying and selection motions need a selection to act on.
-            case "copy_to_clipboard":
-            case "copy_to_clipboard:plain":
-            case "copy_to_clipboard:vt":
-            case "copy_to_clipboard:html":
-            case "paste_from_selection":
-            case "search_selection":
-            case "scroll_to_selection":
-            case "adjust_selection:left":
-            case "adjust_selection:right":
-            case "adjust_selection:up":
-            case "adjust_selection:down":
-                return pane?.HasSelection() == true;
-
-            // Search navigation only means something while the find bar is open.
-            case "navigate_search:next":
-            case "navigate_search:previous":
-            case "end_search":
-                return pane?.SearchActive == true;
-
-            // Tab and split motions need somewhere to move to.
-            case "next_tab":
-            case "previous_tab":
-            case "last_tab":
-            case "move_tab:-1":
-            case "move_tab:1":
-                return _tabs.Count > 1;
-
-            case "goto_split:previous":
-            case "goto_split:next":
-            case "goto_split:left":
-            case "goto_split:right":
-            case "goto_split:up":
-            case "goto_split:down":
-            case "toggle_split_zoom":
-            case "resize_split:left":
-            case "resize_split:right":
-            case "resize_split:up":
-            case "resize_split:down":
-                return ActiveTabPaneCount() > 1;
-
-            // Scrolling only moves when there is history in that direction.
-            case "scroll_to_top":
-            case "scroll_page_up":
-                return pane?.CanScrollBack == true;
-
-            case "scroll_to_bottom":
-            case "scroll_page_down":
-                return pane?.ScrolledBack == true;
-        }
-
-        const string GotoTab = "goto_tab:";
-        if (action.StartsWith(GotoTab, StringComparison.Ordinal) &&
-            int.TryParse(action[GotoTab.Length..], out int slot))
-            return slot >= 1 && slot <= _tabs.Count;
-
-        return true;
-    }
-
-    /// <summary>How many panes the active tab holds, for the split actions.</summary>
-    private int ActiveTabPaneCount()
-    {
-        if (_tabs.Count == 0) return 0;
-        int count = 0;
-        ForEachPane(_tabs[_active], _ => count++);
-        return count;
-    }
-
-    /// <summary>
     /// Pushes a named table onto the focused surface. An unknown name is a no-op, which is
     /// what Ghostty does for a table the config never defined.
     /// </summary>
@@ -345,144 +233,5 @@ public sealed partial class Workspace
             return;
         }
         pane.ActivateKeyTable(name, once);
-    }
-
-    /// <summary>
-    /// Maps a palette row's localized label onto the action id the config uses. Matching by
-    /// label keeps the row's handler and its displayed chord in one place: there is no second
-    /// table of actions that could drift from the commands the palette actually runs.
-    /// </summary>
-    private static string? KeybindActionForLabel(string label)
-    {
-        if (label == Strings.ResetTerminal) return "reset";
-        if (label == Strings.CopyToClipboard) return "copy_to_clipboard";
-        if (label == Strings.CopySelectionPlain) return "copy_to_clipboard:plain";
-        if (label == Strings.CopySelectionAnsi) return "copy_to_clipboard:vt";
-        if (label == Strings.CopySelectionHtml) return "copy_to_clipboard:html";
-        if (label == Strings.CopyUrl) return "copy_url_to_clipboard";
-        if (label == Strings.CopyTitle) return "copy_title_to_clipboard";
-        if (label == Strings.PasteFromClipboard) return "paste_from_clipboard";
-        if (label == Strings.PasteFromSelection) return "paste_from_selection";
-
-        if (label == Strings.StartSearch) return "start_search";
-        if (label == Strings.SearchSelection) return "search_selection";
-        if (label == Strings.EndSearch) return "end_search";
-        if (label == Strings.NextSearchResult) return "navigate_search:next";
-        if (label == Strings.PreviousSearchResult) return "navigate_search:previous";
-
-        if (label == Strings.IncreaseFontSize) return "increase_font_size:1";
-        if (label == Strings.DecreaseFontSize) return "decrease_font_size:1";
-        if (label == Strings.ResetFontSize) return "reset_font_size";
-
-        if (label == Strings.ClearScreen) return "clear_screen";
-        if (label == Strings.SelectAll) return "select_all";
-        if (label == Strings.ScrollToTop) return "scroll_to_top";
-        if (label == Strings.ScrollToBottom) return "scroll_to_bottom";
-        if (label == Strings.ScrollToSelection) return "scroll_to_selection";
-        if (label == Strings.ScrollPageUp) return "scroll_page_up";
-        if (label == Strings.ScrollPageDown) return "scroll_page_down";
-
-        if (label == Strings.WriteScreenFile("copy", string.Empty)) return "write_screen_file:copy";
-        if (label == Strings.WriteScreenFile("paste", string.Empty)) return "write_screen_file:paste";
-        if (label == Strings.WriteScreenFile("open", string.Empty)) return "write_screen_file:open";
-
-        if (label == Strings.NewWindow) return "new_window";
-        if (label == Strings.ToggleQuickTerminal) return "toggle_quick_terminal";
-        if (label == Strings.NewTab) return "new_tab";
-        if (label == Strings.Settings) return "open_config";
-        if (label == Strings.MoveTabLeft || label == Strings.MoveTabUp) return "move_tab:-1";
-        if (label == Strings.MoveTabRight || label == Strings.MoveTabDown) return "move_tab:1";
-        if (label == Strings.MoveTabToNewWindow) return "move_tab_to_new_window";
-        if (label == Strings.NextTab) return "next_tab";
-        if (label == Strings.PreviousTab) return "previous_tab";
-        if (label == Strings.LastTab) return "last_tab";
-        if (label == Strings.ToggleSidebar) return "toggle_sidebar";
-
-        if (label == Strings.ChangeTerminalTitle) return "prompt_surface_title";
-        if (label == Strings.ChangeTabTitle) return "prompt_tab_title";
-        if (label == Strings.ChangeWindowTitle) return "prompt_window_title";
-
-        if (label == Strings.SplitRight) return "new_split:right";
-        if (label == Strings.SplitDown) return "new_split:down";
-        if (label == Strings.SplitLeft) return "new_split:left";
-        if (label == Strings.SplitUp) return "new_split:up";
-        if (label == Strings.FocusSplitPrevious) return "goto_split:previous";
-        if (label == Strings.FocusSplitNext) return "goto_split:next";
-        if (label == Strings.FocusSplitLeft) return "goto_split:left";
-        if (label == Strings.FocusSplitRight) return "goto_split:right";
-        if (label == Strings.FocusSplitUp) return "goto_split:up";
-        if (label == Strings.FocusSplitDown) return "goto_split:down";
-        if (label == Strings.ToggleZoom) return "toggle_split_zoom";
-        if (label == Strings.ToggleReadOnly) return "toggle_readonly";
-        if (label == Strings.EqualizeSplits) return "equalize_splits";
-        if (label == Strings.ResizeSplitLeft) return "resize_split:left";
-        if (label == Strings.ResizeSplitRight) return "resize_split:right";
-        if (label == Strings.ResizeSplitUp) return "resize_split:up";
-        if (label == Strings.ResizeSplitDown) return "resize_split:down";
-
-        if (label == Strings.ResetWindowSize) return "reset_window_size";
-        if (label == Strings.ShowOnScreenKeyboard) return "show_on_screen_keyboard";
-        if (label == Strings.OpenConfigOs) return "open_config_file";
-        if (label == Strings.OpenConfigNewWindow) return "open_config:new_window";
-        if (label == Strings.ReloadConfig) return "reload_config";
-
-        if (label == Strings.CloseTerminal) return "close_surface";
-        if (label == Strings.CloseTab) return "close_tab:this";
-        if (label == Strings.CloseOtherTabs) return "close_tab:other";
-        if (label == Strings.CloseTabsToTheRight) return "close_tab:right";
-        if (label == Strings.CloseWindowCommand) return "close_window";
-        if (label == Strings.CloseAllWindows) return "close_all_windows";
-
-        if (label == Strings.ToggleMaximize) return "toggle_maximize";
-        if (label == Strings.ToggleFullscreen) return "toggle_fullscreen";
-        if (label == Strings.ToggleFloatOnTop) return "toggle_window_float_on_top";
-        if (label == Strings.ToggleMouseReporting) return "toggle_mouse_reporting";
-        if (label == Strings.ToggleBackgroundOpacity) return "toggle_background_opacity";
-
-        if (label == Strings.Quit) return "quit";
-        return null;
-    }
-
-    /// <summary>
-    /// Actions the palette has no row for: the palette toggle itself, the Alt+1..8 tab slots
-    /// and the hands-on terminal commands that only exist as chords.
-    /// </summary>
-    private void RegisterBuiltInKeybindActions()
-    {
-        _keybindActions.Clear();
-
-        _keybindActions["toggle_quick_terminal"] = QuickTerminal.Toggle;
-
-        _keybindActions["jump_to_prompt:-1"] = () => ActivePane()?.JumpToPrompt(-1);
-        _keybindActions["jump_to_prompt:1"] = () => ActivePane()?.JumpToPrompt(1);
-
-        _keybindActions["adjust_selection:left"] = () => ActivePane()?.AdjustSelection(-1, 0);
-        _keybindActions["adjust_selection:right"] = () => ActivePane()?.AdjustSelection(1, 0);
-        _keybindActions["adjust_selection:up"] = () => ActivePane()?.AdjustSelection(0, -1);
-        _keybindActions["adjust_selection:down"] = () => ActivePane()?.AdjustSelection(0, 1);
-
-        _keybindActions["toggle_command_palette"] = () =>
-        {
-            if (_paletteLayer is not null && _paletteLayer.Visibility == Visibility.Visible)
-                HideCommandPalette();
-            else
-                ShowCommandPalette();
-        };
-
-        for (int slot = 0; slot < 8; slot++)
-        {
-            int target = slot;
-            _keybindActions[$"goto_tab:{target + 1}"] = () =>
-            {
-                if (target < _tabs.Count) Activate(target);
-            };
-        }
-    }
-
-    /// <summary>Ghostty's mixed copy spelling means the same as the plain action here.</summary>
-    private void LinkKeybindAliases()
-    {
-        if (_keybindActions.TryGetValue("copy_to_clipboard", out Action? copy))
-            _keybindActions["copy_to_clipboard:mixed"] = copy;
     }
 }
