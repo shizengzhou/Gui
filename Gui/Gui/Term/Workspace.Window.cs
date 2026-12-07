@@ -16,7 +16,6 @@ using Windows.Foundation;
 using Windows.Graphics;
 using Windows.UI;
 using Windows.System;
-using Windows.UI.Core;
 using Microsoft.Windows.AppNotifications;
 using Microsoft.Windows.AppNotifications.Builder;
 
@@ -32,7 +31,6 @@ public sealed partial class Workspace
     private const uint SWP_NOSIZE = 0x0001;
     private const uint SWP_NOMOVE = 0x0002;
     private const uint SWP_NOACTIVATE = 0x0010;
-    private const uint SWP_NOZORDER = 0x0004;
 
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
@@ -41,7 +39,6 @@ public sealed partial class Workspace
 
     private const uint NonClientSubclass = 2;
     private const int WM_NCLBUTTONDOWN = 0x00A1;
-    private const int WM_NCMOUSEMOVE = 0x00A0;
     private const int WM_NCDESTROY = 0x0082;
     private const int WM_ENTERSIZEMOVE = 0x0231;
     private const int WM_EXITSIZEMOVE = 0x0232;
@@ -49,14 +46,6 @@ public sealed partial class Workspace
     private const int WM_SIZE = 0x0005;
     private const int WM_ACTIVATE = 0x0006;
     private const int WM_WINDOWPOSCHANGED = 0x0047;
-    private const uint TME_LEAVE = 0x00000002;
-    private const uint TME_NONCLIENT = 0x00000010;
-    private const int HtCaption = 2;
-    private const int DragThreshold = 4;
-    private const int WmSysCommand = 0x0112;
-    private const uint TpmReturnCmd = 0x0100;
-    private const uint TpmRightButton = 0x0002;
-    private const int VkLeftButton = 0x01;
 
     /// <summary>The window's caption and button hit areas, registered with WinUI's input source.</summary>
     private InputNonClientPointerSource? _nonClient;
@@ -1266,14 +1255,6 @@ public sealed partial class Workspace
         if (_tabs.Count > 0) FocusKeyboardAnchor();
     }
 
-    /// <summary>True when the terminal, not a real text control, owns the keyboard.</summary>
-    private bool IsTerminalKeyboardFocus()
-    {
-        XamlRoot? root = _root.XamlRoot;
-        if (root is null) return false;
-        return ReferenceEquals(FocusManager.GetFocusedElement(root), _imeSink);
-    }
-
     private void CommitImeText(string text)
     {
         if (text.Length == 0 || _tabs.Count == 0) return;
@@ -1298,14 +1279,6 @@ public sealed partial class Workspace
     /// <summary>Mirrors the sink's in-flight composition onto the focused pane.</summary>
     private void ShowImeComposition() => ShowImeComposition(_imeSink?.Text ?? string.Empty);
 
-    /// <summary>Throws away a composition in flight instead of committing its raw pinyin.</summary>
-    private void CancelImeComposition()
-    {
-        if (!_composing) return;
-        _imeDiscard = true;
-        ShowImeComposition();
-    }
-
     /// <summary>
     /// Mirrors the IME composition onto the focused pane so the letters being typed appear at
     /// the cursor. The pane paints the string over its own cells and clears it when the
@@ -1321,12 +1294,6 @@ public sealed partial class Workspace
 
         _imeCompositionPane = text.Length > 0 ? pane : null;
         pane?.SetImeComposition(text);    }
-
-    private static bool IsDown(VirtualKey key)
-    {
-        CoreVirtualKeyStates state = InputKeyboardSource.GetKeyStateForCurrentThread(key);
-        return (state & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
-    }
 
     /// <summary>The chord modifiers, with "key-remap" applied to each physical key.</summary>
     private int CurrentMods() => ModifierKeys.Chord(_config.KeyRemaps);
@@ -1891,27 +1858,8 @@ public sealed partial class Workspace
         public int Bottom;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct TRACKMOUSEEVENT
-    {
-        public uint cbSize;
-        public uint dwFlags;
-        public IntPtr hwndTrack;
-        public uint dwHoverTime;
-    }
-
-    private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
-
     private delegate IntPtr SubclassProc(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam,
         IntPtr id, IntPtr data);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool IsWindowVisible(IntPtr hwnd);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -1925,19 +1873,8 @@ public sealed partial class Workspace
     [DllImport("user32.dll")]
     private static extern int GetSystemMetrics(int index);
 
-
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder name, int maxCount);
-
-    [DllImport("user32.dll")]
-    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
-
     [DllImport("user32.dll")]
     private static extern bool GetCursorPos(out POINT point);
-
-    [DllImport("user32.dll")]
-    private static extern short GetKeyState(int key);
 
     private const uint TokenQuery = 0x0008;
     private const int TokenElevationInformation = 20;
@@ -1978,30 +1915,6 @@ public sealed partial class Workspace
     }
 
     [DllImport("user32.dll")]
-    private static extern IntPtr SendMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr DefWindowProc(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool ReleaseCapture();
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetSystemMenu(IntPtr hwnd, bool revert);
-
-    [DllImport("user32.dll")]
-    private static extern int TrackPopupMenuEx(IntPtr menu, uint flags, int x, int y, IntPtr hwnd, IntPtr reserved);
-
-    [DllImport("user32.dll")]
-    private static extern uint GetDoubleClickTime();
-
-    [DllImport("kernel32.dll")]
-    private static extern ulong GetTickCount64();
-
-    [DllImport("user32.dll")]
-    private static extern bool ClientToScreen(IntPtr hwnd, ref POINT point);
-
-    [DllImport("user32.dll")]
     private static extern bool ScreenToClient(IntPtr hwnd, ref POINT point);
 
     [DllImport("user32.dll")]
@@ -2019,10 +1932,6 @@ public sealed partial class Workspace
     private const int SW_MAXIMIZE = 3;
     private const int SW_MINIMIZE = 6;
     private const int SW_RESTORE = 9;
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool TrackMouseEvent(ref TRACKMOUSEEVENT info);
 
     [DllImport("comctl32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

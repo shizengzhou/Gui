@@ -125,25 +125,6 @@ internal static class FontPreview
         }
     }
 
-    private static bool MeasureLines(IntPtr dc, IReadOnlyList<string> lines, out int widest,
-        out int lineHeight)
-    {
-        widest = 0;
-        lineHeight = 0;
-        foreach (string line in lines)
-        {
-            if (!GetTextExtentPoint32W(dc, line, line.Length, out SIZE size)) return false;
-            if (size.cx > widest) widest = size.cx;
-            if (size.cy > lineHeight) lineHeight = size.cy;
-        }
-        return true;
-    }
-
-    /// <summary>
-    /// Turns "white glyphs on black" into the foreground colour with coverage as alpha, so the
-    /// terminal composites the sample over whatever background the theme paints.
-    /// </summary>
-
     /// <summary>Averages the supersampled pixels down to the image's real size.</summary>
     private static byte[] Downsample(byte[] source, int width, int height, int scale)
     {
@@ -178,6 +159,10 @@ internal static class FontPreview
         return result;
     }
 
+    /// <summary>
+    /// Turns "white glyphs on black" into the foreground colour with coverage as alpha, so the
+    /// terminal composites the sample over whatever background the theme paints.
+    /// </summary>
     internal static byte[] ToCoverage(byte[] bgra, (byte r, byte g, byte b) foreground)
     {
         for (int i = 0; i < bgra.Length; i += 4)

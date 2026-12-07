@@ -40,7 +40,6 @@ public sealed unsafe partial class TerminalSession : IDisposable
     /// </summary>
     public Guid Id { get; } = Guid.CreateVersion7();
 
-    private readonly object _gate = new();
     private readonly object _pendingLock = new();
     private readonly object _inputLock = new();
 

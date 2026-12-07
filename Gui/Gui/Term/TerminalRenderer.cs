@@ -26,7 +26,6 @@ namespace Gui.Term;
 public sealed unsafe class TerminalRenderer
 {
     private readonly Dictionary<(int Face, string Family), IDWriteTextFormat> _formats = new();
-    private readonly StringBuilder _text = new(64);
 
     /// <summary>Cached text layouts, keyed by the run text and the face it is drawn with.</summary>
     private readonly Dictionary<LayoutKey, CachedLayout> _layouts = new();

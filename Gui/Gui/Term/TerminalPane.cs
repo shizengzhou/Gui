@@ -1433,10 +1433,6 @@ public sealed partial class TerminalPane
         _keybinds = keybinds;
     }
 
-    /// <summary>True only for the primary button, so a right-click never fires an icon button.</summary>
-    private static bool IsPrimaryPress(PointerRoutedEventArgs args, UIElement element) =>
-        args.GetCurrentPoint(element).Properties.IsLeftButtonPressed;
-
     private ChromeButton AddAction(Path icon, Func<string> tip, string actionId, string shortcut, Action handler)
     {
         var button = new ChromeButton(icon, 24, 24, new CornerRadius(Theme.RadiusControl));

@@ -22,7 +22,6 @@ internal static class DragBar
     private const string ClassName = "Gui.CaptionDragBar";
 
     private const int WsChild = 0x40000000;
-    private const int WsVisible = 0x10000000;
     private const int WsExLayered = 0x00080000;
     private const int WsExNoRedirectionBitmap = 0x00200000;
     private const uint LwaAlpha = 0x00000002;

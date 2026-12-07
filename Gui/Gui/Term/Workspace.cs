@@ -671,21 +671,6 @@ public sealed partial class Workspace
             _appWindow.Resize(new SizeInt32(width, height));
     }
 
-    /// <summary>
-    /// True when <paramref name="source"/> sits inside <paramref name="ancestor"/> in the
-    /// visual tree. The walk starts at the pressed element, so a press on a palette row
-    /// counts as a press inside the palette.
-    /// </summary>
-    private static bool IsWithin(DependencyObject? source, DependencyObject ancestor)
-    {
-        while (source is not null)
-        {
-            if (ReferenceEquals(source, ancestor)) return true;
-            source = source is UIElement element ? VisualTreeHelper.GetParent(element) : null;
-        }
-        return false;
-    }
-
     // ---------------- config reload ----------------
 
     /// <summary>
@@ -1201,12 +1186,8 @@ public sealed partial class Workspace
     private Brush SettingsRailFieldFillBrush() => ThemedBrush(Theme.SettingsRailFieldFill);
     private Brush SettingsRailFieldHoverBrush() => ThemedBrush(Theme.SettingsRailFieldHover);
     private Brush CardHoverBrush() => _cardHoverBrush ??= ThemedBrush(Theme.CardHover);
-    private Brush ControlFillOffBrush() => ThemedBrush(Theme.ControlFillOff);
     private Brush ChromeTextStrongBrush() => ThemedBrush(Theme.ChromeTextStrong);
     private Brush ChromeTextBodyBrush() => ThemedBrush(Theme.ChromeTextBody);
-    private Brush ChromeTextFaintBrush() => ThemedBrush(Theme.ChromeTextFaint);
-    private Brush ChromeIconStrongBrush() => ThemedBrush(Theme.ChromeIconStrong);
-    private Brush ChromeIconBodyBrush() => ThemedBrush(Theme.ChromeIconBody);
     private Brush ChromeIconFaintBrush() => ThemedBrush(Theme.ChromeIconFaint);
 
     /// <summary>
@@ -1225,17 +1206,8 @@ public sealed partial class Workspace
     /// </summary>
     private Brush CaptionPlateBrush() =>
         _captionPlateBrush ??= ThemedBrush(Theme.TermSurfaceBg);
-    private Brush CloseHoverBrush() => ThemedBrush(Theme.CloseHover);
 
     // ---------------- chrome ----------------
-
-    private static void AddRow(Grid grid, double height, bool star)
-    {
-        grid.RowDefinitions.Add(new RowDefinition
-        {
-            Height = star ? new GridLength(1, GridUnitType.Star) : new GridLength(height),
-        });
-    }
 
     private static void AddAutoRow(Grid grid) =>
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
