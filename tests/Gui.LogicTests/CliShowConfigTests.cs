@@ -9,6 +9,7 @@ namespace Gui.LogicTests;
 /// Covers the two building blocks of "gui +show-config": the parse-only config load
 /// (which must not touch libghostty-vt) and the pure renderer.
 /// </summary>
+[Collection(ConsoleOutputCollection.Name)]
 public class CliShowConfigTests
 {
     private static string WriteConfig(params (string Name, string Content)[] files)

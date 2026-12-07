@@ -14,6 +14,7 @@ namespace Gui.LogicTests;
 /// Covers "+new-tab": the IPC wire format both ends share, the pipe name, and the argument
 /// parsing that turns a command line into an IpcProtocol.Request.
 /// </summary>
+[Collection(ConsoleOutputCollection.Name)]
 public class CliNewTabTests
 {
     [Fact]

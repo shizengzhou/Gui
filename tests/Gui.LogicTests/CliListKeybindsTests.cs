@@ -14,6 +14,7 @@ namespace Gui.LogicTests;
 /// "keybind" overrides, unbinds and "clear") and both output shapes, the ghostty config lines
 /// and the coloured table.
 /// </summary>
+[Collection(ConsoleOutputCollection.Name)]
 public class CliListKeybindsTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "gui-list-keybinds-" + Guid.NewGuid().ToString("N"));
