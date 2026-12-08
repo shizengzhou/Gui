@@ -93,6 +93,12 @@ public sealed unsafe partial class TerminalSession : IDisposable
     // "osc-color-report-format" is applied to the terminal's own replies, not to the VT core.
     private string _oscColorReportFormat = ColorReport.SixteenBit;
 
+    // Geometry used to answer CSI 14/16/18/19t. The VT core has no pixel geometry over
+    // ConPTY, so these queries are answered here from the pane's real cell size.
+    private ushort _cols = 80;
+    private ushort _rows = 24;
+    private CellMetrics _cellMetrics = new(8, 16);
+
     // "clipboard-write" / "clipboard-read": allow, deny, or ask. "ask" has no prompt in this
     // build (the reply must be synchronous), so it behaves like deny.
     private string _clipboardWritePolicy = "allow";
@@ -336,6 +342,10 @@ public sealed unsafe partial class TerminalSession : IDisposable
     {
         if (_terminal == IntPtr.Zero || _pty is not null) return false;
 
+        _cols = cols;
+        _rows = rows;
+        _cellMetrics = metrics;
+
         if (string.IsNullOrEmpty(command)) command = DefaultShellPath();
         command = PreferGitBash(command);
         string executable = ExecutableToken(command);
@@ -447,13 +457,19 @@ public sealed unsafe partial class TerminalSession : IDisposable
             bytes = _pending.Take();
         }
         if (bytes is null) return;
+        // ConPTY carries no pixel geometry, so the VT core cannot answer xterm's window-size
+        // queries. Take them out of the stream here and reply from the pane's real geometry.
+        (byte[] visible, List<string> replies) = WindowSizeQueries.Extract(bytes, _cols, _rows,
+            _cellMetrics.Width, _cellMetrics.Height);
+        if (replies.Count > 0)
+            WriteInput(Encoding.UTF8.GetBytes(string.Concat(replies)));
         if (_terminal != IntPtr.Zero)
         {
-            fixed (byte* data = bytes)
-                GhosttyNative.ghostty_terminal_vt_write(_terminal, data, (nuint)bytes.Length);
+            fixed (byte* data = visible)
+                GhosttyNative.ghostty_terminal_vt_write(_terminal, data, (nuint)visible.Length);
         }
         // The terminal consumes the OSC sequences; read them from the same bytes first.
-        _marks.Feed(bytes);
+        _marks.Feed(visible);
         _revision++;
         OnOutput?.Invoke();
         OnUpdate?.Invoke();
@@ -1527,6 +1543,10 @@ public sealed unsafe partial class TerminalSession : IDisposable
     public void Resize(ushort cols, ushort rows, CellMetrics metrics)
     {
         if (_terminal == IntPtr.Zero || cols == 0 || rows == 0) return;
+
+        _cols = cols;
+        _rows = rows;
+        _cellMetrics = metrics;
 
         Diag.Debug("session.resize", $"cols={cols} rows={rows} pty={_pty is not null}");
         _pty?.Resize((short)cols, (short)rows);

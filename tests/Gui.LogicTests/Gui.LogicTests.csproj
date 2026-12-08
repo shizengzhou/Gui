@@ -47,6 +47,8 @@
     <Compile Include="../../Gui/Gui/Term/NewTabLaunch.cs" Link="NewTabLaunch.cs" />
     <Compile Include="../../Gui/Gui/Term/ClipboardPaths.cs" Link="ClipboardPaths.cs" />
     <Compile Include="../../Gui/Gui/Term/RegistryPath.cs" Link="RegistryPath.cs" />
+    <Compile Include="../../Gui/Gui/Term/KittyImageFit.cs" Link="KittyImageFit.cs" />
+    <Compile Include="../../Gui/Gui/Term/WindowSizeQueries.cs" Link="WindowSizeQueries.cs" />
     <Compile Include="../../Gui/Gui/Term/ConfigSchema.cs" Link="ConfigSchema.cs" />
     <Compile Include="../../Gui/Gui/Term/ColorReport.cs" Link="ColorReport.cs" />
     <Compile Include="../../Gui/Gui/Term/FontStyleNames.cs" Link="FontStyleNames.cs" />

@@ -146,7 +146,17 @@ internal static class Program
         Section("ABI header");
         Equal("pointer_size", IntPtr.Size, abi.GetProperty("pointer_size").GetInt32());
         Equal("usize_size", Marshal.SizeOf<nuint>(), abi.GetProperty("usize_size").GetInt32());
-        Check("target is x86_64", abi.GetProperty("target").GetString() == "x86_64");
+        // The DLL under test is the one for this process's architecture; the manifest names
+        // targets in Rust spelling (x86_64/aarch64), which differs from .NET's (X64/ARM64).
+        string expectedTarget = RuntimeInformation.ProcessArchitecture switch
+        {
+            Architecture.X64 => "x86_64",
+            Architecture.Arm64 => "aarch64",
+            Architecture.Arm => "arm",
+            Architecture.X86 => "x86",
+            var other => other.ToString().ToLowerInvariant(),
+        };
+        Check($"target is {expectedTarget}", abi.GetProperty("target").GetString() == expectedTarget);
         Check("os is windows", abi.GetProperty("os").GetString() == "windows");
         Check("test process is 64-bit", IntPtr.Size == 8);
     }

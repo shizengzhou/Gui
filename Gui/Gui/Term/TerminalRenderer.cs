@@ -2901,11 +2901,16 @@ public sealed unsafe class TerminalRenderer
             if (sourceWidth <= 0f || sourceHeight <= 0f) continue;
 
             var source = new Rect(sourceX, sourceY, sourceWidth, sourceHeight);
-            var destination = new Rect(
+            // chafa sizes its PNG in pixels while the cell rectangle is in physical pixels
+            // at the display scale. On a scaled display the rectangle is larger than the
+            // decoded image, and stretching to it magnifies pixels into a blurry picture.
+            ImageFitRect fit = KittyImageFit.FitAtScale(
                 placement.ViewportCol * cellW + placement.OffsetX / scale,
                 placement.ViewportRow * cellH + placement.OffsetY / scale,
                 placement.PixelWidth / scale,
-                placement.PixelHeight / scale);
+                placement.PixelHeight / scale,
+                sourceWidth, sourceHeight, scale);
+            var destination = new Rect(fit.X, fit.Y, fit.Width, fit.Height);
             if (destination.Width <= 0f || destination.Height <= 0f) continue;
 
             ds.DrawImage(bitmap, destination, source, 1f, CanvasImageInterpolation.Linear);
