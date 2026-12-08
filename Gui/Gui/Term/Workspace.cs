@@ -73,13 +73,6 @@ public sealed partial class Workspace
         public Grid Surface = null!;
         public Border Chip = null!;
         public TextBlock ChipText = null!;
-        public TextBox ChipEditor = null!;
-
-        /// <summary>True while the chip shows its inline rename editor instead of the label.</summary>
-        public bool Renaming;
-
-        /// <summary>The template's clear button, hidden so the chip keeps a single ×.</summary>
-        public Button? ChipEditorClear;
         public Image ChipIcon = null!;
         public ImageSource? ChipIconSource;
 
@@ -369,12 +362,6 @@ public sealed partial class Workspace
     /// </summary>
     private readonly string? _initialDirectory;
     private readonly string? _initialCommand;
-
-    /// <summary>
-    /// The tab whose chip is showing the inline rename editor. While it is set the window's
-    /// preview key handler must stay out of the way: the editor owns the keyboard.
-    /// </summary>
-    private Tab? _renamingTab;
 
     private readonly List<ExitAnimation> _exitAnimations = new();
     private ZoomTransition? _zoomTransition;
@@ -1256,7 +1243,6 @@ public sealed partial class Workspace
         {
             tab.ChipText.FontFamily = font;
             tab.ChipTipText.FontFamily = font;
-            PinChipTitleWidth(tab);
         }
     }
 
@@ -1687,7 +1673,6 @@ public sealed partial class Workspace
         if (_composing || _tabs.Count == 0) return;
         if (_paletteLayer is not null && _paletteLayer.Visibility == Visibility.Visible) return;
         if (_settingsLayer is not null && _settingsLayer.Visibility == Visibility.Visible) return;
-        if (_renamingTab is not null) return;
 
         TerminalPane? pane = _tabs[_active].Focused;
         if (pane is null || pane.SearchHasFocus) return;
@@ -2494,9 +2479,8 @@ public sealed partial class Workspace
         menu.Items.Add(new MenuFlyoutSeparator());
 
         var rename = new MenuFlyoutItem { Text = Strings.RenameTab };
-        // The flyout restores focus when it closes, so the editor is opened one turn later
-        // or it would lose focus (and commit) immediately.
-        rename.Click += (_, _) => _dispatcher?.TryEnqueue(() => BeginRename(tab));
+        // The flyout restores focus when it closes, so the prompt is opened one turn later.
+        rename.Click += (_, _) => _dispatcher?.TryEnqueue(() => PromptTabTitle(tab));
         menu.Items.Add(rename);
 
         _tabMenu = menu;
@@ -2592,7 +2576,6 @@ public sealed partial class Workspace
         int index = IndexOf(tab);
         if (index < 0) return;
         SettleZoomTransition();
-        if (tab.Renaming) EndRename(tab, false);
 
         var moved = new MovedTab
         {
@@ -2666,101 +2649,6 @@ public sealed partial class Workspace
             First = node.First is null ? null : CaptureSplit(node.First),
             Second = node.Second is null ? null : CaptureSplit(node.Second),
         };
-    }
-
-    /// <summary>
-    /// Renames on the tab itself: the chip's label is swapped for an editor. The pinned
-    /// title wins over the shell's own reports; an empty title hands it back to the shell.
-    /// </summary>
-    private void BeginRename(Tab tab)
-    {
-        if (tab.Renaming || IndexOf(tab) < 0) return;
-
-        tab.Renaming = true;
-        _renamingTab = tab;
-        // Hiding the label collapses its column, so the editor takes over the column the label
-        // sat in and the chip keeps the size it had instead of snapping to the editor's
-        // minimum. The column, not the label's own width: a chip whose text is shorter than
-        // the space it was given (the star column stretches) would otherwise leave the editor
-        // much narrower than the tab it is renaming.
-        double columnWidth = tab.Chip.Child is Grid chipGrid &&
-            chipGrid.ColumnDefinitions.Count > 1
-                ? chipGrid.ColumnDefinitions[1].ActualWidth
-                : 0;
-        tab.ChipEditor.Width = Math.Clamp(columnWidth > 0 ? columnWidth : 140.0, 60.0, 400.0);
-        tab.ChipText.Visibility = Visibility.Collapsed;
-        tab.ChipEditor.Text = tab.Title;
-        tab.ChipEditor.Foreground = ReferenceEquals(tab, _tabs[_active])
-            ? TextStrongBrush()
-            : ChromeTextStrongBrush();
-        tab.ChipEditor.Visibility = Visibility.Visible;
-
-        tab.ChipEditor.Focus(FocusState.Programmatic);
-        tab.ChipEditor.SelectAll();
-        HideChipEditorClearButtonSoon(tab);
-    }
-
-    private void EndRename(Tab tab, bool commit)
-    {
-        if (!tab.Renaming) return;
-        tab.Renaming = false;
-        if (ReferenceEquals(_renamingTab, tab)) _renamingTab = null;
-        tab.ChipEditor.Visibility = Visibility.Collapsed;
-        tab.ChipText.Visibility = Visibility.Visible;
-
-        if (commit)
-        {
-            string title = tab.ChipEditor.Text.Trim();
-            tab.TitleOverride = title.Length == 0 ? null : title;
-            tab.Title = tab.TitleOverride ?? PaneTitle(tab);
-            UpdateHeaders();
-        }
-
-        // The editor took the keyboard; hand it back unless the palette owns it.
-        if (_paletteLayer is null || _paletteLayer.Visibility != Visibility.Visible)
-            FocusKeyboardAnchor();
-    }
-
-    /// <summary>
-    /// The stock TextBox template puts a clear button on its trailing edge, which reads as a
-    /// second close button inside the chip. Every text change shows it again, so hide it again.
-    /// </summary>
-    private void HideChipEditorClearButton(Tab tab)
-    {
-        tab.ChipEditorClear ??= FindDescendant(tab.ChipEditor, "DeleteButton") as Button;
-        if (tab.ChipEditorClear is not { } deleteButton) return;
-        if (deleteButton.Visibility == Visibility.Collapsed && deleteButton.Width == 0) return;
-
-        deleteButton.Visibility = Visibility.Collapsed;
-        deleteButton.Width = 0;
-        deleteButton.MinWidth = 0;
-        deleteButton.Padding = new Thickness(0);
-        deleteButton.Margin = new Thickness(0);
-        deleteButton.Opacity = 0;
-        deleteButton.IsHitTestVisible = false;
-    }
-
-    private void HideChipEditorClearButtonSoon(Tab tab)
-    {
-        if (_dispatcher is null)
-        {
-            HideChipEditorClearButton(tab);
-            return;
-        }
-        _dispatcher.TryEnqueue(() => HideChipEditorClearButton(tab));
-    }
-
-    private static FrameworkElement? FindDescendant(DependencyObject root, string name)
-    {
-        int count = VisualTreeHelper.GetChildrenCount(root);
-        for (int i = 0; i < count; i++)
-        {
-            DependencyObject child = VisualTreeHelper.GetChild(root, i);
-            if (child is FrameworkElement element && element.Name == name) return element;
-            FrameworkElement? found = FindDescendant(child, name);
-            if (found is not null) return found;
-        }
-        return null;
     }
 
     /// <summary>The title the chip falls back to when no rename is pinned.</summary>
@@ -3360,52 +3248,6 @@ public sealed partial class Workspace
         tab.ChipText.Margin = new Thickness(0, 0, 8, 0);
         Grid.SetColumn(tab.ChipText, 2);
         chipGrid.Children.Add(tab.ChipText);
-        // Reserve the semibold width from the start. ApplyHeaders only pins when the title
-        // changes, so a restored tab used to keep the narrower regular width until the first
-        // reload re-measured every chip, which visibly widened all of them.
-        PinChipTitleWidth(tab);
-
-        // Inline rename: the label swaps for a TextBox in the same column, so the title is
-        // edited on the tab itself. Enter commits, Esc restores, leaving the editor commits.
-        tab.ChipEditor = new TextBox
-        {
-            FontFamily = TitleFontFamily(),
-            FontSize = Theme.FontBody,
-            MaxLength = 256,
-            MinWidth = 60,
-            // The stock style's 32 DIP minimum would override the height and leave the text
-            // sitting at the top of the box; the vertical padding centers the caret instead.
-            MinHeight = 26,
-            Height = 26,
-            Padding = new Thickness(6, 5, 6, 5),
-            BorderThickness = new Thickness(0),
-            Background = ClearBrush(),
-            VerticalAlignment = VerticalAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            IsSpellCheckEnabled = false,
-            Visibility = Visibility.Collapsed,
-        };
-        // The stock template paints a field and an accent underline on focus; the chip keeps
-        // its own surface, so the editor has to stay flat and transparent.
-        tab.ChipEditor.Resources["TextControlBackground"] = ClearBrush();
-        tab.ChipEditor.Resources["TextControlBackgroundPointerOver"] = ClearBrush();
-        tab.ChipEditor.Resources["TextControlBackgroundFocused"] = ClearBrush();
-        tab.ChipEditor.Resources["TextControlBackgroundPressed"] = ClearBrush();
-        tab.ChipEditor.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(0);
-        tab.ChipEditor.Resources["TextControlBorderBrushFocused"] = ClearBrush();
-        tab.ChipEditor.Loaded += (_, _) => HideChipEditorClearButton(self);
-        tab.ChipEditor.TextChanged += (_, _) => HideChipEditorClearButtonSoon(self);
-        // The box's own visual states show the clear button again after focus and text
-        // changes; the layout pass after that state change hides it before it is painted.
-        tab.ChipEditor.LayoutUpdated += (_, _) =>
-        {
-            if (tab.ChipEditor.Visibility == Visibility.Visible) HideChipEditorClearButton(self);
-        };
-        tab.ChipEditor.LostFocus += (_, _) => EndRename(self, true);
-        // Keep the press inside the editor; the chip would otherwise start a tab drag.
-        tab.ChipEditor.PointerPressed += (_, args) => args.Handled = true;
-        Grid.SetColumn(tab.ChipEditor, 2);
-        chipGrid.Children.Add(tab.ChipEditor);
 
         tab.ChipClose = new ChromeButton(Glyph('\uE711', 12, ChromeIconFaintBrush()), 22, 22,
             new CornerRadius(Theme.RadiusChip))
@@ -3548,11 +3390,6 @@ public sealed partial class Workspace
     {
         int index = IndexOf(self);
         if (index < 0) return;
-
-        // While the inline editor is up these keys are the text box's: the caret moves and
-        // Delete edits text. They reach this handler only because the box leaves them
-        // unhandled, so the strip must not treat them as tab navigation or tab close.
-        if (self.Renaming) return;
 
         bool horizontal = _placement == TabPlacement.Top;
         int count = _tabs.Count;

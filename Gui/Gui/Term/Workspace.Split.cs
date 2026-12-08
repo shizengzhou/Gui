@@ -4,7 +4,6 @@ using System.Threading.Tasks;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
-using Microsoft.UI.Text;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Hosting;
@@ -867,10 +866,6 @@ public sealed partial class Workspace
         if (index < 0 || index >= _tabs.Count) return;
         SettleZoomTransition();
 
-        // A rename that is still open on this chip goes away with it; otherwise a closed
-        // editor would keep the keyboard away from the terminal.
-        if (_tabs[index].Renaming) EndRename(_tabs[index], false);
-
         if (_tabs.Count == 1)
         {
             // The last tab takes the window with it, like Ghostty. Leaving the tab in place
@@ -1007,27 +1002,6 @@ public sealed partial class Workspace
     }
 
     /// <summary>
-    /// Active chips are semibold, and bold text is wider than regular text: without this the
-    /// chip grows when it is activated and shoves every neighbour along. Reserving the
-    /// heavier width keeps every chip the size it has while active.
-    /// </summary>
-    private static void PinChipTitleWidth(Tab tab)
-    {
-        FontWeight weight = tab.ChipText.FontWeight;
-        // MinWidth takes part in Measure, so measuring with the previous pin still applied
-        // would return at least that width and the chip could only ever grow: any long title
-        // (a path, a build step) would widen it permanently. Measure the bare text instead.
-        tab.ChipText.MinWidth = 0;
-        tab.ChipText.FontWeight = FontWeights.SemiBold;
-        tab.ChipText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        double width = tab.ChipText.DesiredSize.Width;
-        tab.ChipText.FontWeight = weight;
-
-        // The chip is capped at 220 DIP; a longer title trims there instead of widening it.
-        tab.ChipText.MinWidth = Math.Min(width, 200.0);
-    }
-
-    /// <summary>
     /// Tooltip mirrors Windows Terminal's _UpdateToolTip: "&lt;shell name&gt;: &lt;title&gt;"
     /// unless the two are equal, then the switch-to-tab chord on an italic line. The chord is
     /// read from the live bindings, so the tip also follows a rebound goto_tab:1..8.
@@ -1066,13 +1040,11 @@ public sealed partial class Workspace
                 // The chip is drawn on a Border, so its title has to be given to the shell
                 // that can take focus for it.
                 AutomationProperties.SetName(tab.ChipFocus, tab.Title);
-                PinChipTitleWidth(tab);
             }
             // Active chips merge into the content island (app theme); inactive ones sit on
             // the title strip and follow the window theme.
             tab.ChipText.Foreground = active ? TextStrongBrush()
                 : tab.Hovered ? ChromeTextStrongBrush() : ChromeTextBodyBrush();
-            tab.ChipText.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
 
             // The chip icon follows the tab's pane, like its header. A tab that was never
             // activated (opened by the CLI, or restored at startup) has no focused pane yet,

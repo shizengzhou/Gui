@@ -125,10 +125,7 @@ public sealed partial class Workspace
         _keybindActions["prompt_tab_title"] = () =>
         {
             if (_tabs.Count == 0) return;
-            // The palette restores keyboard focus as it closes; open the editor one turn
-            // later or it would lose focus (and commit) immediately, like the tab menu does.
-            Tab tab = _tabs[_active];
-            _dispatcher?.TryEnqueue(() => BeginRename(tab));
+            PromptTabTitle(_tabs[_active]);
         };
         _keybindActions["prompt_window_title"] = () => PromptWindowTitle();
         _keybindActions["close_window"] = CloseWindow;

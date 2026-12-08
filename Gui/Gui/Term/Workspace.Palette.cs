@@ -2656,6 +2656,27 @@ public sealed partial class Workspace
         }
     }
 
+    /// <summary>"Change Tab Title…"</summary>
+    private async void PromptTabTitle(Tab tab)
+    {
+        try
+        {
+            if (IndexOf(tab) < 0) return;
+            string? value = await PromptTextAsync(Strings.ChangeTabTitle, tab.Title);
+            // The tab can be closed while the prompt is up; the title goes with it.
+            if (value is null || IndexOf(tab) < 0) return;
+
+            string title = value.Trim();
+            tab.TitleOverride = title.Length == 0 ? null : title;
+            tab.Title = tab.TitleOverride ?? PaneTitle(tab);
+            UpdateHeaders();
+        }
+        catch (Exception error)
+        {
+            Diag.LogException("Workspace.PromptTabTitle", error);
+        }
+    }
+
     /// <summary>"Change Window Title…"</summary>
     private async void PromptWindowTitle()
     {

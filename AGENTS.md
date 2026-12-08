@@ -102,6 +102,12 @@ dotnet run --project tests/Gui.PerfTests -c Release
 # groups come from one table (Term/ActionCatalog.cs), so a missing entry fails only here.
 ./tests/action-catalog.ps1
 
+# Tab rename, from the outside: the tab menu's Rename row opens the same text prompt as the
+# window title, prefilled with the title on the chip, and the committed value pins the chip
+# (an empty one hands it back to the shell). Reached through a real right-click on the chip
+# and read back through UI Automation.
+./tests/tab-rename.ps1
+
 # The companion CLI, as a process: every +action with redirected output must keep its exit
 # code and text — Program's dispatch, +show-config's file selection, +new-tab's parse errors
 # before it talks to the app, and the redirected shapes of the two list commands.
