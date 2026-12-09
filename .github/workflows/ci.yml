@@ -21,6 +21,12 @@ jobs:
       - name: Build
         run: dotnet build Gui.slnx -p:Platform=x64 -c Release
 
+      - name: Unnecessary usings
+        # IDE0005 is a suggestion in .editorconfig and code style does not run in the build,
+        # so dotnet format is the only gate for it; the severity filter must include info.
+        # The restore is the Build step's.
+        run: dotnet format Gui.slnx style --diagnostics IDE0005 --severity info --verify-no-changes --no-restore
+
       - name: Build for ARM64
         # The release workflow packages this architecture from an x64 runner, so nothing ever
         # runs it here; what CI can prove is that it compiles and that native/ARM64 holds the

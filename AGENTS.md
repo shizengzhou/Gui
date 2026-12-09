@@ -194,8 +194,11 @@ The XAML content lives in a child window of the top-level one, so the UIA tree i
 that child (`Get-ContentWindow`), and it is resolved on every probe because the child appears a
 moment after the window.
 
-There is no analyzer/lint configuration in this repo. `.github/workflows/ci.yml` builds the
-solution and runs both test suites on Windows.
+`.editorconfig` pins formatting (space indent, CRLF, UTF-8 BOM, four spaces in `.cs`) and a
+small set of IDE style suggestions; code-style enforcement is off in the build. CI gates the
+one style rule that would otherwise only live in the editor — IDE0005 through `dotnet format`
+on the solution. `.github/workflows/ci.yml` builds the solution and runs both test suites on
+Windows.
 
 The `Gui` folder names contain spaces and parentheses — quote paths in shell commands
 (`cd "Gui/Gui (Package)"`).
