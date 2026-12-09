@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using Microsoft.UI.Xaml;
 
 namespace Gui.Term;
@@ -168,7 +169,7 @@ public sealed partial class Workspace
 
             if (info.Precondition == ActionPrecondition.TabSlot)
             {
-                int slot = int.Parse(info.Id["goto_tab:".Length..]);
+                int slot = int.Parse(info.Id["goto_tab:".Length..], CultureInfo.InvariantCulture);
                 _actionPreconditions[info.Id] = () => slot <= _tabs.Count;
                 continue;
             }

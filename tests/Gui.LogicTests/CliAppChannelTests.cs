@@ -30,7 +30,7 @@ public class CliAppChannelTests
     private static async Task WriteLineAsync(Stream stream, string line)
     {
         byte[] payload = Encoding.UTF8.GetBytes(line + "\n");
-        await stream.WriteAsync(payload, 0, payload.Length);
+        await stream.WriteAsync(payload);
         await stream.FlushAsync();
     }
 
@@ -93,13 +93,18 @@ public class CliAppChannelTests
     public async Task SendReturnsNullWhenTheServerClosesWithoutAnswering()
     {
         string name = NewPipeName();
+        var listening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Task serve = Task.Run(async () =>
         {
             using NamedPipeServerStream server = Listen(name);
+            listening.SetResult();
             await server.WaitForConnectionAsync();
             // Leaving the using block closes the instance before any reply is written.
         });
 
+        // Send gives up after two seconds, so the pipe has to exist before it runs: a server
+        // that starts late turns the null into "nothing was listening" and then waits forever.
+        await listening.Task;
         Assert.Null(AppChannel.Send(name, new IpcProtocol.Request { Action = "new-tab" }));
         await serve.WaitAsync(TimeSpan.FromSeconds(10));
     }

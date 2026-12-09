@@ -1,6 +1,4 @@
-﻿using System;
-
-namespace Gui.Term;
+﻿namespace Gui.Term;
 
 /// <summary>
 /// An OpenType feature tag in the form DirectWrite's DWRITE_FONT_FEATURE expects: the first

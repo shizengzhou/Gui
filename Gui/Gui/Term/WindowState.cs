@@ -90,7 +90,7 @@ internal sealed class SessionFile
 
 [JsonSourceGenerationOptions(WriteIndented = true)]
 [JsonSerializable(typeof(SessionFile))]
-internal partial class WindowStateJsonContext : JsonSerializerContext
+internal sealed partial class WindowStateJsonContext : JsonSerializerContext
 {
 }
 

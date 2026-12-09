@@ -3,18 +3,17 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Windows.Foundation;
 using Windows.System;
-using Windows.UI.Text;
 
 namespace Gui.Term;
 
@@ -2742,7 +2741,7 @@ public sealed partial class Workspace
         string extension = emit switch { "html" => ".html", "vt" => ".vt", _ => ".txt" };
         string path = Path.Combine(Path.GetTempPath(),
             "gui-" + (selectionOnly ? "selection" : "screen") + "-" +
-            DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + extension);
+            DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture) + extension);
 
         try
         {

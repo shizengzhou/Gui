@@ -1,8 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Gui.Term;
@@ -33,7 +33,7 @@ internal static class FontCache
         "SymbolsNerdFont-Regular.ttf",
     };
 
-    private static readonly object Gate = new();
+    private static readonly Lock Gate = new();
     private static bool _fontsRegistered;
     private static List<FontFamilyChoice>? _monospaceFamilies;
     private static Task<IReadOnlyList<FontFamilyChoice>>? _pendingFamilies;
@@ -142,6 +142,8 @@ internal static class FontCache
         }
     }
 
-    [DllImport("gdi32.dll")]
+    // Unicode: the file was found through the registry and may live under a path with
+    // characters the ANSI entry point cannot marshal.
+    [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
     private static extern int AddFontResourceEx(string file, uint flags, IntPtr reserved);
 }

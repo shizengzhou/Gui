@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 using System.Threading;
 using Gui.Term;
@@ -417,7 +418,7 @@ internal static class ThemeBrowser
         for (int i = start; i < start + 8; i++)
         {
             if (i > start) row.Append(' ');
-            row.Append(Block(colors.Palette[i], i.ToString(), 4));
+            row.Append(Block(colors.Palette[i], i.ToString(CultureInfo.InvariantCulture), 4));
         }
         return row.ToString();
     }

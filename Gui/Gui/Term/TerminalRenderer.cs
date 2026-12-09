@@ -22,7 +22,7 @@ namespace Gui.Term;
 /// <summary>
 /// Win2D renderer for a libghostty-vt render state. No terminal logic lives here.
 /// </summary>
-public sealed unsafe class TerminalRenderer
+public sealed unsafe partial class TerminalRenderer : IDisposable
 {
     private readonly Dictionary<(int Face, string Family), IDWriteTextFormat> _formats = new();
 

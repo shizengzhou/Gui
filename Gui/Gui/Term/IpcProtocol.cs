@@ -133,4 +133,4 @@ public static class IpcProtocol
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(IpcProtocol.Request))]
 [JsonSerializable(typeof(IpcProtocol.Response))]
-internal partial class IpcJsonContext : JsonSerializerContext;
+internal sealed partial class IpcJsonContext : JsonSerializerContext;

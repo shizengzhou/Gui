@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 using Windows.System;
 
@@ -939,7 +940,7 @@ internal sealed class Keybinds
     /// A codepoint key is stored as "u+03c0": the hex value cannot collide with a key name
     /// and survives being read back out of a chord string.
     /// </summary>
-    private static string CodepointName(int codepoint) => "u+" + codepoint.ToString("x4");
+    private static string CodepointName(int codepoint) => "u+" + codepoint.ToString("x4", CultureInfo.InvariantCulture);
 
     private static bool TryCodepoint(string key, out int codepoint)
     {

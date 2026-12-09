@@ -1,6 +1,4 @@
-﻿using System;
-
-namespace Gui.Term;
+﻿namespace Gui.Term;
 
 /// <summary>
 /// The saved screen and scrollback of a restored pane, waiting to be written into the

@@ -1,6 +1,4 @@
-﻿using System;
-
-namespace Gui;
+﻿namespace Gui;
 
 /// <summary>UI language, driven by the Ghostty "language" option.</summary>
 public enum Language

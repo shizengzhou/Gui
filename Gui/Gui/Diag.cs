@@ -1,9 +1,8 @@
 ﻿using System;
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
 namespace Gui;
 
@@ -39,7 +38,7 @@ internal static class Diag
     /// <summary>Rotate once the log passes this size.</summary>
     private const long MaxBytes = 2 * 1024 * 1024;
 
-    private static readonly object Gate = new();
+    private static readonly Lock Gate = new();
     private static StreamWriter? _writer;
     private static bool _headerWritten;
     private static bool _failed;

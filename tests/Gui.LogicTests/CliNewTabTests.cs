@@ -297,7 +297,7 @@ public class CliNewTabTests
                 await reader.ReadLineAsync();
             byte[] reply = Encoding.UTF8.GetBytes(
                 IpcProtocol.Serialize(new IpcProtocol.Response { Ok = true }) + "\n");
-            await server.WriteAsync(reply, 0, reply.Length);
+            await server.WriteAsync(reply);
             await server.FlushAsync();
         });
 
@@ -321,7 +321,7 @@ public class CliNewTabTests
                 await reader.ReadLineAsync();
             byte[] reply = Encoding.UTF8.GetBytes(IpcProtocol.Serialize(
                 new IpcProtocol.Response { Ok = false, Error = "that class is busy" }) + "\n");
-            await server.WriteAsync(reply, 0, reply.Length);
+            await server.WriteAsync(reply);
             await server.FlushAsync();
         });
 

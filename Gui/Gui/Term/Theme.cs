@@ -26,13 +26,13 @@ public static class Theme
     public const double FontTitle = 13;
 
     /// <summary>Design palette in use (config "theme", or the theme's background brightness).</summary>
-    public static bool Light;
+    public static bool Light { get; set; }
 
     /// <summary>Window decorations resolve separately (config "window-theme").</summary>
-    public static bool WindowLight;
+    public static bool WindowLight { get; set; }
 
     /// <summary>Active terminal palette; set once at startup before any session exists.</summary>
-    public static TerminalTheme Terminal = new();
+    public static TerminalTheme Terminal { get; set; } = new();
 
     public static bool WindowChromeDiffers => WindowLight != Light;
 

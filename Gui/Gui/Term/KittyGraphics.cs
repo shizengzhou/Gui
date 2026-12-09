@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
@@ -13,7 +14,7 @@ namespace Gui.Term;
 /// </summary>
 internal static class KittyGraphics
 {
-    private static readonly object Gate = new();
+    private static readonly Lock Gate = new();
     private static GhosttyNative.DecodePngFn? _decodePng;
     private static bool _installed;
 

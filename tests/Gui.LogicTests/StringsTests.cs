@@ -2,7 +2,6 @@
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
-using Gui;
 using Xunit;
 
 namespace Gui.LogicTests;

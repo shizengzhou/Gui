@@ -13,5 +13,46 @@ insert_final_newline = true
 [*.cs]
 indent_size = 4
 
+# A minimal style set, spelled the way this repo already writes code. Everything is a
+# suggestion and EnforceCodeStyleInBuild stays off, so these are IDE hints only: the build
+# gains no diagnostics and no existing file has to change.
+dotnet_diagnostic.IDE0005.severity = suggestion
+dotnet_diagnostic.IDE0011.severity = suggestion
+csharp_style_namespace_declarations = file_scoped:suggestion
+csharp_prefer_braces = when_multiline:suggestion
+csharp_new_line_before_open_brace = all
+csharp_preferred_modifier_order = public,private,protected,internal,file,static,extern,new,virtual,abstract,sealed,override,readonly,unsafe,required,volatile,async:suggestion
+dotnet_style_qualification_for_field = false:suggestion
+dotnet_style_qualification_for_property = false:suggestion
+dotnet_style_qualification_for_method = false:suggestion
+dotnet_style_qualification_for_event = false:suggestion
+dotnet_style_predefined_type_for_locals_parameters_members = true:suggestion
+dotnet_style_predefined_type_for_member_access = true:suggestion
+
+# CA rules from the recommended set (AnalysisMode, Directory.Build.props) whose default
+# warning would flag this repo's own shape on nearly every file: public DTO fields, WinUI
+# partials with public fields, unchecked Win32 results and micro-optimizations the JIT
+# already handles. They stay visible in the IDE, but they do not gate the build.
+dotnet_diagnostic.CA1051.severity = suggestion
+dotnet_diagnostic.CA1720.severity = suggestion
+dotnet_diagnostic.CA1806.severity = suggestion
+dotnet_diagnostic.CA1822.severity = suggestion
+dotnet_diagnostic.CA1830.severity = suggestion
+dotnet_diagnostic.CA1838.severity = suggestion
+dotnet_diagnostic.CA1859.severity = suggestion
+dotnet_diagnostic.CA1861.severity = suggestion
+dotnet_diagnostic.CA1862.severity = suggestion
+dotnet_diagnostic.CA1865.severity = suggestion
+dotnet_diagnostic.CA1870.severity = suggestion
+dotnet_diagnostic.CA2249.severity = suggestion
+dotnet_diagnostic.CA1512.severity = suggestion
+
+# xUnit's own shapes: underscore test names, disposable fixtures and a "Collection" helper
+# type are the framework's conventions, not smells.
+[tests/**/*.cs]
+dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.CA1711.severity = none
+dotnet_diagnostic.CA1816.severity = none
+
 [*.md]
 trim_trailing_whitespace = false

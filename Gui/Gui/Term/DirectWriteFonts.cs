@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
 namespace Gui.Term;
 
@@ -209,7 +210,7 @@ internal static class DirectWriteFonts
 
     // ---- one cached collection behind the renderer's family/face/glyph probes ----
 
-    private static readonly object Gate = new();
+    private static readonly Lock Gate = new();
     private static IntPtr _factory;
     private static IntPtr _collection;
 

@@ -7,31 +7,23 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.UI;
-using Microsoft.UI.Composition;
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
-using Microsoft.UI.Xaml.Documents;
-using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
-using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Shapes;
 using Windows.Foundation;
 using Windows.Graphics;
 using Windows.System;
 using Windows.UI;
-using Windows.UI.Core;
-using Windows.UI.Text;
 
 namespace Gui.Term;
 
@@ -2206,12 +2198,12 @@ public sealed partial class Workspace
         if (_placement == TabPlacement.Right)
         {
             _config.SidebarWidthRight = value;
-            Config.SaveValue("sidebar-width-right", value.ToString());
+            Config.SaveValue("sidebar-width-right", value.ToString(CultureInfo.InvariantCulture));
         }
         else
         {
             _config.SidebarWidthLeft = value;
-            Config.SaveValue("sidebar-width-left", value.ToString());
+            Config.SaveValue("sidebar-width-left", value.ToString(CultureInfo.InvariantCulture));
         }
     }
 

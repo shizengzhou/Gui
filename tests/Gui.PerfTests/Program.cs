@@ -36,6 +36,9 @@ internal static class Program
 
     private const int Repetitions = 5;
 
+    /// <summary>The baseline file is written once per run; the options are built once too.</summary>
+    private static readonly JsonSerializerOptions IndentedJson = new() { WriteIndented = true };
+
     private static string _dllPath = string.Empty;
 
     private sealed record Result(string Name, string Unit, bool HigherIsBetter, double Value, double Spread);
@@ -484,7 +487,7 @@ internal static class Program
         };
 
         Directory.CreateDirectory(Path.GetDirectoryName(path) ?? ".");
-        File.WriteAllText(path, JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }) + "\n",
+        File.WriteAllText(path, JsonSerializer.Serialize(payload, IndentedJson) + "\n",
             new UTF8Encoding(false));
     }
 

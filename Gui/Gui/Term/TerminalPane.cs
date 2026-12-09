@@ -1,28 +1,23 @@
 ﻿using System;
-using System.Diagnostics;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue;
 using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.Graphics.Canvas.UI.Xaml;
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Shapes;
-using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.System;
 using Windows.UI;
-using Windows.UI.Core;
-using Windows.UI.Text;
 
 namespace Gui.Term;
 
@@ -31,6 +26,8 @@ namespace Gui.Term;
 /// ConPTY session and renderer. The workspace owns focus and the keyboard anchor, so keys
 /// and committed text are pushed in for the focused pane only.
 /// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable",
+    Justification = "The pane's lifetime is Close(), which tears the canvas, timers and session down on the UI thread; a WinUI control is never handed to using/Dispose.")]
 public sealed partial class TerminalPane
 {
     private readonly Config _config;
@@ -1846,7 +1843,7 @@ public sealed partial class TerminalPane
         string duration = runtime.TotalMilliseconds < 1000
             ? $"{runtime.TotalMilliseconds:0} ms"
             : $"{runtime.TotalSeconds:0.0} s";
-        string text = string.Format(template, exitCode, duration);
+        string text = string.Format(CultureInfo.InvariantCulture, template, exitCode, duration);
         _session.WriteNotice($"\r\n\u001b[1;31m{text}\u001b[0m\r\n");
     }
 

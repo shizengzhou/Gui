@@ -5,16 +5,13 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Microsoft.UI;
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 using Windows.Graphics;
-using Windows.UI;
 using Windows.System;
 using Microsoft.Windows.AppNotifications;
 using Microsoft.Windows.AppNotifications.Builder;
@@ -544,7 +541,7 @@ public sealed partial class Workspace
                 // WinUI rebuilds its non-client pointer source when the window is reactivated;
                 // ApplyRegion's cache would then keep the three buttons lost, which costs their
                 // hover tooltip and the snap-layout flyout. Re-register them once per activation.
-                if (((int)wParam & 0xFFFF) != 0)
+                if ((wParam.ToInt64() & 0xFFFF) != 0)
                 {
                     ClearAppliedRegions();
                     Diag.Guard("ws.nc.activate", RefreshNonClientRegions);

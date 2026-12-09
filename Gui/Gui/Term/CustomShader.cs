@@ -20,7 +20,7 @@ internal static unsafe class CustomShader
 {
     private const int MaxSourceBytes = 4 * 1024 * 1024;
 
-    private static readonly object Gate = new();
+    private static readonly Lock Gate = new();
     private static readonly Dictionary<string, CacheEntry> Cache = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>

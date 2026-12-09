@@ -1,5 +1,4 @@
-﻿using System;
-using Gui.Term;
+﻿using Gui.Term;
 using Xunit;
 
 namespace Gui.LogicTests;

@@ -1,10 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
 using Gui.Term;
-using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
 using Windows.Graphics;
 
 namespace Gui;

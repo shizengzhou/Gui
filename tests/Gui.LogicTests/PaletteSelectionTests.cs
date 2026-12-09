@@ -1,4 +1,5 @@
-﻿using Gui.Term;
+﻿using System;
+using Gui.Term;
 using Xunit;
 
 namespace Gui.LogicTests;
@@ -104,7 +105,7 @@ public class PaletteSelectionTests
     [Fact]
     public void AnEmptyListKeepsTheSelection()
     {
-        Assert.Equal(0, PaletteSelection.Step(new bool[0], 0, down: true));
+        Assert.Equal(0, PaletteSelection.Step(Array.Empty<bool>(), 0, down: true));
     }
 
     [Fact]

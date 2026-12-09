@@ -1,6 +1,4 @@
-﻿using System;
-
-namespace Gui.Term;
+﻿namespace Gui.Term;
 
 /// <summary>How thick one arm of a box-drawing glyph is.</summary>
 public enum BoxWeight : byte

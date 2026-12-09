@@ -1,8 +1,8 @@
 ﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using Gui.Term;
@@ -414,7 +414,7 @@ internal static class FontBrowser
         string payload = Convert.ToBase64String(png);
 
         var escape = new StringBuilder();
-        escape.Append($"\x1b[{row};{column}H");
+        escape.Append(CultureInfo.InvariantCulture, $"\x1b[{row};{column}H");
         for (int i = 0; i < payload.Length; i += 4096)
         {
             bool more = i + 4096 < payload.Length;

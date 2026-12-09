@@ -1,6 +1,4 @@
-﻿using System;
-
-namespace Gui.Term;
+﻿namespace Gui.Term;
 
 /// <summary>
 /// Joins the two halves of a UTF-16 surrogate pair when they arrive separately. WinUI's text

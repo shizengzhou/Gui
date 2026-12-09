@@ -1,0 +1,9 @@
+﻿<Project>
+  <PropertyGroup>
+    <!-- The SDK's built-in .NET analyzers, recommended set. It turns on the quality rules
+         (disposable fields, culture-invariant formatting, P/Invoke marshaling) on top of the
+         default set. The style rules this repo's DTOs and WinUI partials disagree with are
+         kept as IDE suggestions in .editorconfig so the build stays warning-free. -->
+    <AnalysisMode>Recommended</AnalysisMode>
+  </PropertyGroup>
+</Project>
