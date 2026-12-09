@@ -693,7 +693,17 @@ public sealed partial class TerminalPane
             CloseButtonText = Strings.Cancel,
             DefaultButton = ContentDialogButton.Primary,
         };
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        // The window-level preview handler would otherwise mark Enter handled and send it to
+        // the shell, so "Paste anyway" could never be activated with the keyboard.
+        OnModalDialog?.Invoke(true);
+        try
+        {
+            return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        }
+        finally
+        {
+            OnModalDialog?.Invoke(false);
+        }
     }
 
     private static bool IsUnsafePaste(string text)

@@ -388,6 +388,10 @@ public sealed partial class TerminalPane
     public Action<TerminalPane>? OnDragHandleDrop;
     public Action<TerminalPane>? OnDragHandleCancel;
 
+    /// <summary>A modal dialog opened by the pane (paste protection) owns the keyboard; true
+    /// while it is up, so the workspace lets its buttons see Enter/Cancel instead of the shell.</summary>
+    public Action<bool>? OnModalDialog;
+
     private sealed class ActionVisual
     {
         public ChromeButton Button = null!;

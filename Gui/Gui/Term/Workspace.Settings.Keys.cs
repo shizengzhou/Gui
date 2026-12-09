@@ -488,6 +488,9 @@ public sealed partial class Workspace
     {
         XamlRoot? root = _root.XamlRoot;
         if (root is null) return false;
+        // The dialog's buttons live in a popup, outside the settings layer, so the page's
+        // key handling would otherwise mark Enter/Cancel handled before the dialog sees it.
+        _textPromptOpen = true;
         try
         {
             var dialog = new ContentDialog
@@ -513,6 +516,10 @@ public sealed partial class Workspace
             // A dialog that cannot show must not take the chord away from its owner.
             Diag.LogException("Workspace.keybindConflict", error);
             return false;
+        }
+        finally
+        {
+            _textPromptOpen = false;
         }
     }
 

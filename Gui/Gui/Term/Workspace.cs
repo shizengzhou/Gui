@@ -273,9 +273,11 @@ public sealed partial class Workspace
     private bool _allowClose;
     private bool _closePromptOpen;
 
-    // A modal text prompt (e.g. "Change Window Title") owns the keyboard. The window-level
-    // preview handler would otherwise send Delete/Backspace to the terminal and mark them
-    // handled, so the dialog's TextBox could never delete anything.
+    // A modal dialog owns the keyboard: the text prompts (Change Window Title/Tab), About,
+    // the paste-protection and keybind-confirm prompts, and the profile editor. The window-level
+    // preview handler would otherwise send Enter/Esc/Delete to the terminal and mark them
+    // handled, so the dialog's own buttons and TextBoxes could never react to them. Set around
+    // every ContentDialog.ShowAsync that is not already guarded by _closePromptOpen.
     private bool _textPromptOpen;
 
     // "Change Window Title" pins the title for this window. Without it, the next title
@@ -1662,6 +1664,8 @@ public sealed partial class Workspace
     private void SendKeyUp(KeyRoutedEventArgs args)
     {
         if (_textPromptOpen) return;
+        if (_closePromptOpen) return;
+        if (IsMenuFocused()) return;
         if (_composing || _tabs.Count == 0) return;
         if (_paletteLayer is not null && _paletteLayer.Visibility == Visibility.Visible) return;
         if (_settingsLayer is not null && _settingsLayer.Visibility == Visibility.Visible) return;
@@ -1669,6 +1673,24 @@ public sealed partial class Workspace
         TerminalPane? pane = _tabs[_active].Focused;
         if (pane is null || pane.SearchHasFocus) return;
         pane.KeyUp(args);
+    }
+
+    /// <summary>
+    /// A MenuFlyout takes the keyboard focus while it is open, so Enter and the arrow keys
+    /// must reach its presenter instead of being encoded to the shell. The check walks from
+    /// the focused element rather than asking for open popups: tooltips are popups too but
+    /// never take focus, and hovering a caption button must not swallow ordinary keys.
+    /// </summary>
+    private bool IsMenuFocused()
+    {
+        XamlRoot? root = _root.XamlRoot;
+        if (root is null) return false;
+        if (FocusManager.GetFocusedElement(root) is not DependencyObject focused) return false;
+        for (DependencyObject? node = focused; node is not null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (node is MenuFlyoutPresenter) return true;
+        }
+        return false;
     }
 
     /// <summary>
@@ -4444,6 +4466,7 @@ public sealed partial class Workspace
             CloseMainMenu();
             CloseNewTabMenu();
         };
+        pane.OnModalDialog = open => _textPromptOpen = open;
         pane.OnTitle = p =>
         {
             if (p.Title.Length == 0) return;

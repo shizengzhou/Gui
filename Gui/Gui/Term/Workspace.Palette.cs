@@ -2100,7 +2100,15 @@ public sealed partial class Workspace
                 PrimaryButtonText = Strings.Ok,
                 DefaultButton = ContentDialogButton.Primary,
             };
-            await dialog.ShowAsync();
+            _textPromptOpen = true;
+            try
+            {
+                await dialog.ShowAsync();
+            }
+            finally
+            {
+                _textPromptOpen = false;
+            }
         }
         catch (Exception error)
         {

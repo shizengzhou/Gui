@@ -1380,6 +1380,14 @@ public sealed partial class Workspace
         // reach its TextBox, not be consumed here as terminal input.
         if (_textPromptOpen) return false;
 
+        // A close-confirmation ContentDialog owns Enter/Esc: its default (Close) and close
+        // (Cancel) buttons need those keys. Handling them here would encode Enter to the shell
+        // and mark it handled, so the dialog's default button could never be activated.
+        if (_closePromptOpen) return false;
+
+        // An open menu flyout owns Enter/arrows for navigating its items.
+        if (IsMenuFocused()) return false;
+
         // The keys page is waiting for the press that becomes a new shortcut; it must not
         // reach the page's own Esc handling or the shell. Only the focused field records;
         // a capture left behind by a focus change is dropped instead of swallowing the key.
