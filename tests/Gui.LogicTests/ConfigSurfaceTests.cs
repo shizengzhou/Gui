@@ -52,8 +52,8 @@ public class ConfigSurfaceTests : IDisposable
     [Fact]
     public void TheSchemaCoversEveryGhosttyReferenceOption()
     {
-        Assert.Equal(192, ConfigSchema.Count);
-        Assert.Equal(192, ConfigSchema.Ghostty.Select(o => o.Name).Distinct().Count());
+        Assert.Equal(191, ConfigSchema.Count);
+        Assert.Equal(191, ConfigSchema.Ghostty.Select(o => o.Name).Distinct().Count());
 
         foreach (string name in new[]
                  {
@@ -1038,26 +1038,42 @@ public class ConfigSurfaceTests : IDisposable
     }
 
     [Fact]
-    public void BackgroundBlurAcceptsBooleansAndRadii()
+    public void WindowBackdropNamesTheThreeMaterials()
     {
-        // Booleans are case-insensitive.
-        Assert.True(Config.Load(Write("background-blur = true\n")).BackgroundBlur);
-        Assert.True(Config.Load(Write("background-blur = ON\n")).BackgroundBlur);
-        Assert.True(Config.Load(Write("background-blur = yes\n")).BackgroundBlur);
-        Assert.False(Config.Load(Write("background-blur = false\n")).BackgroundBlur);
-        Assert.False(Config.Load(Write("background-blur = Off\n")).BackgroundBlur);
-        Assert.False(Config.Load(Write("background-blur = no\n")).BackgroundBlur);
+        // Unset keeps acrylic, the one material every Windows build can do.
+        Assert.Equal("acrylic", new Config().WindowBackdrop);
+        Assert.Equal("acrylic", Config.Load(Write(string.Empty)).WindowBackdrop);
 
-        // A positive radius enables blur; zero and negatives disable it.
-        Assert.True(Config.Load(Write("background-blur = 20\n")).BackgroundBlur);
-        Assert.True(Config.Load(Write("background-blur = 0.5\n")).BackgroundBlur);
-        Assert.False(Config.Load(Write("background-blur = 0\n")).BackgroundBlur);
-        Assert.False(Config.Load(Write("background-blur = -2\n")).BackgroundBlur);
+        // Case and separators are ignored, so the settings page's labels work as written.
+        Assert.Equal("mica", Config.Load(Write("window-backdrop = mica\n")).WindowBackdrop);
+        Assert.Equal("micaalt", Config.Load(Write("window-backdrop = MicaAlt\n")).WindowBackdrop);
+        Assert.Equal("micaalt", Config.Load(Write("window-backdrop = mica-alt\n")).WindowBackdrop);
+        Assert.Equal("acrylic", Config.Load(Write("window-backdrop = ACRYLIC\n")).WindowBackdrop);
+    }
 
-        // Unset keeps Ghostty's default (off); a macOS glass value implies on.
-        Assert.False(new Config().BackgroundBlur);
-        Assert.False(Config.Load(Write(string.Empty)).BackgroundBlur);
-        Assert.True(Config.Load(Write("background-blur = macos-glass-regular\n")).BackgroundBlur);
+    [Fact]
+    public void AnUnknownWindowBackdropIsReportedAndKeepsAcrylic()
+    {
+        // "none" used to turn the material off; it is not part of the vocabulary any more.
+        foreach (string value in new[] { "glass", "none" })
+        {
+            Config config = Config.Load(Write($"window-backdrop = {value}\n"));
+
+            Assert.Equal("acrylic", config.WindowBackdrop);
+            Assert.Contains(config.Diagnostics,
+                d => d.Key == "window-backdrop" && d.Severity == ConfigSeverity.Warning);
+        }
+    }
+
+    [Fact]
+    public void BackgroundBlurIsNoLongerAnOption()
+    {
+        // The key moved to "window-backdrop", so the old one is now an unknown option rather
+        // than something a stale config line can quietly keep doing.
+        Config config = Config.Load(Write("background-blur = true\n"));
+
+        Assert.Contains(config.Diagnostics,
+            d => d.Key == "background-blur" && d.Severity == ConfigSeverity.Warning);
     }
 
     [Fact]
@@ -1095,7 +1111,7 @@ public class ConfigSurfaceTests : IDisposable
             "background-image-fit = cover\n" +
             "background-opacity = 0.8\n" +
             "background-opacity-cells = true\n" +
-            "background-blur = false\n" +
+            "window-backdrop = mica\n" +
             "font-variation = wght=600\n" +
             "font-synthetic-style = no-bold\n" +
             "adjust-cell-width = 1\n" +
@@ -1117,7 +1133,7 @@ public class ConfigSurfaceTests : IDisposable
         Assert.Equal("cover", target.BackgroundImageFit);
         Assert.Equal(0.8f, target.BackgroundOpacity);
         Assert.True(target.BackgroundOpacityCells);
-        Assert.False(target.BackgroundBlur);
+        Assert.Equal("mica", target.WindowBackdrop);
         Assert.Equal(new FontVariation("wght", 600f), target.FontVariations[0]);
         Assert.False(target.SyntheticBold);
         Assert.Equal(1f, target.IconHeightAdjust.Amount);

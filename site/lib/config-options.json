@@ -1,4 +1,4 @@
-{
+﻿{
   "source": "Gui/Gui/Term/ConfigSchema.cs",
   "options": [
     {
@@ -454,13 +454,6 @@
       "kind": "Bool",
       "platform": "All",
       "summary": "opacity on colored cells",
-      "own": false
-    },
-    {
-      "name": "background-blur",
-      "kind": "Text",
-      "platform": "All",
-      "summary": "background blur",
       "own": false
     },
     {
@@ -1413,6 +1406,13 @@
       "kind": "Text",
       "platform": "All",
       "summary": "profile id a new tab starts",
+      "own": true
+    },
+    {
+      "name": "window-backdrop",
+      "kind": "Enum",
+      "platform": "All",
+      "summary": "window backdrop: mica, micaalt, acrylic",
       "own": true
     }
   ]

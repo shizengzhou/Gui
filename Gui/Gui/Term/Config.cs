@@ -236,7 +236,12 @@ public sealed class Config
 
     public float BackgroundOpacity = 1.0f;          // 0..1; window background translucency
     public bool BackgroundOpacityCells;             // translucent explicit cell backgrounds
-    public bool BackgroundBlur;                     // DWM acrylic blur behind the window
+
+    /// <summary>
+    /// "window-backdrop": mica, micaalt, acrylic or none. Which one the window really gets
+    /// depends on what this build of Windows supports; see Workspace.ApplyBackgroundOpacity.
+    /// </summary>
+    public string WindowBackdrop = "acrylic";
 
     /// <summary>
     /// Runtime state, not a config key: true while the window backdrop owns the terminal
@@ -633,7 +638,7 @@ public sealed class Config
         BackgroundImage = other.BackgroundImage;
         BackgroundOpacity = other.BackgroundOpacity;
         BackgroundOpacityCells = other.BackgroundOpacityCells;
-        BackgroundBlur = other.BackgroundBlur;
+        WindowBackdrop = other.WindowBackdrop;
         SingleLayerTransparency = other.SingleLayerTransparency;
         BackgroundImageOpacity = other.BackgroundImageOpacity;
         BackgroundImagePosition = other.BackgroundImagePosition;
@@ -1055,6 +1060,15 @@ public sealed class Config
             return false;
         }
 
+        // "window-backdrop" is the other one: the material names are fixed, so a typo is
+        // reported instead of quietly falling back to acrylic.
+        if (option.Name == "window-backdrop")
+        {
+            if (TryParseWindowBackdrop(value, out _)) return true;
+            reason = "expected one of mica, micaalt, acrylic";
+            return false;
+        }
+
         switch (option.Kind)
         {
             case ConfigKind.Bool:
@@ -1287,7 +1301,7 @@ public sealed class Config
         BackgroundImage = ResolveImagePath(Last("background-image") ?? string.Empty);
         BackgroundOpacity = Math.Clamp(GetFloat("background-opacity", BackgroundOpacity), 0.0f, 1.0f);
         BackgroundOpacityCells = GetBool("background-opacity-cells", false);
-        BackgroundBlur = ParseBackgroundBlur(Last("background-blur"));
+        WindowBackdrop = ParseWindowBackdrop(Last("window-backdrop"));
         BackgroundImageOpacity = Math.Clamp(
             GetFloat("background-image-opacity", BackgroundImageOpacity), 0.0f, 1.0f);
         BackgroundImagePosition = NormalizeImagePosition(Last("background-image-position"));
@@ -1907,22 +1921,27 @@ public sealed class Config
     }
 
     /// <summary>
-    /// "background-blur" accepts a boolean or a radius. Windows has no adjustable radius,
-    /// so any enabled value maps to the DWM acrylic backdrop; 0 / false turn it off.
+    /// "window-backdrop" names the DWM material behind the window: mica, micaalt or acrylic.
+    /// Case and separators are ignored, so "Mica-Alt" and "micaalt" are the same value.
     /// </summary>
-    private static bool ParseBackgroundBlur(string? value)
+    private static bool TryParseWindowBackdrop(string value, out string result)
     {
-        if (string.IsNullOrWhiteSpace(value)) return false;
-
-        string text = value.Trim().ToLowerInvariant();
-        if (text is "true" or "on" or "yes") return true;
-        if (text is "false" or "off" or "no") return false;
-
-        if (float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float radius))
-            return radius > 0f;
-
-        return true;
+        string text = value.Trim().ToLowerInvariant().Replace("-", string.Empty).Replace("_", string.Empty);
+        switch (text)
+        {
+            case "mica":
+            case "micaalt":
+            case "acrylic":
+                result = text;
+                return true;
+            default:
+                result = "acrylic";
+                return false;
+        }
     }
+
+    private static string ParseWindowBackdrop(string? value) =>
+        !string.IsNullOrWhiteSpace(value) && TryParseWindowBackdrop(value, out string parsed) ? parsed : "acrylic";
 
     private static bool TryParseBool(string value, out bool result)
     {

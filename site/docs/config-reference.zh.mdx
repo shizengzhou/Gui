@@ -9,6 +9,12 @@ description: Gui 全部配置项的参考。
 
 ## Gui 独有的键
 
+## `window-backdrop`
+
+`background-opacity` 小于 1 时窗口背后的材质：`mica`、`micaalt` 或 `acrylic`（默认）。
+
+Windows 11 上按所选生效，系统没有的材质回退到亚克力；Windows 10 既没有 Mica 也没有不模糊的透明，所以不透明度小于 1 时一律用亚克力。
+
 ## `tab-position`
 
 标签栏的位置 —— 顶部、左侧或右侧。
@@ -754,7 +760,7 @@ shift 键用于扩展鼠标选区。
 
 > **Gui**
 >
-> 低于 1 时，整个窗口（包括窗口边框）会被统一着色一次，而不是叠加在系统亚克力效果之上；background-blur 决定使用亚克力还是纯色着色。
+> 低于 1 时，整个窗口（包括窗口边框）会被统一着色一次，而不是叠加在系统亚克力效果之上；window-backdrop 决定底下是哪一种材质。
 
 ## `background-opacity-cells`
 
@@ -767,21 +773,6 @@ shift 键用于扩展鼠标选区。
 
 把此项设为 `true` 会对所有单元格应用 `background-opacity`，无论它们
 是否显式设置了背景色。
-
-## `background-blur`
-
-当 `background-opacity` 小于 1 时是否模糊背景。
-
-有效值：
-
-  * 一个非负整数，指定*模糊强度*
-  * `false`，等同于模糊强度 0
-  * `true`，等同于默认模糊强度 20，对于好看的模糊效果而言这是
-    合理的取值。更高的模糊强度可能导致渲染异常和性能问题。
-
-> **Gui**
->
-> true 使用亚克力；在 Windows 11 上 false 会绘制未经模糊的着色（Windows 10 仍保留亚克力，与 Windows Terminal 的行为一致）。
 
 ## `unfocused-split-opacity`
 

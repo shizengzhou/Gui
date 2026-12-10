@@ -172,7 +172,13 @@ public static class Strings
     public static string SettingsDarkTheme => Pick("Dark theme", "深色主题");
     public static string SettingsBackground => Pick("Background", "背景");
     public static string SettingsBackgroundOpacity => Pick("Background opacity", "背景不透明度");
-    public static string SettingsBackgroundBlur => Pick("Background blur", "背景模糊");
+    public static string SettingsWindowBackdrop => Pick("Window backdrop", "窗口背景材质");
+    public static string SettingsWindowBackdropMica => Pick("Mica", "云母");
+    public static string SettingsWindowBackdropMicaAlt => Pick("MicaAlt", "云母 Alt");
+    public static string SettingsWindowBackdropAcrylic => Pick("Acrylic", "亚克力");
+    public static string SettingsWindowBackdropDescription => Pick(
+        "The material behind the window when opacity is below 1. Windows 11 uses what you pick; Windows 10 can only use acrylic.",
+        "不透明度小于1时窗口背后的材质。Windows 11 按所选生效；Windows 10 只能用亚克力。");
     public static string SettingsBackgroundImage => Pick("Background image", "背景图片");
     public static string SettingsBackgroundImageOpacity => Pick("Background image opacity", "背景图片不透明度");
     public static string SettingsBackgroundImagePosition => Pick("Background image position", "背景图片位置");

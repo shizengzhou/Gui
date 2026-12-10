@@ -475,17 +475,18 @@ Every Ghostty 1.4 key is recognized — `Term/ConfigSchema.cs` lists them; some 
 behavior behind them yet. On top of Ghostty's surface the app adds `tab-position`, `pane-header`
 (`show` / `hidden`, collapsing every pane's header band), `compact`,
 `sidebar-width-left`, `sidebar-width-right` (written by the app when each rail's edge is
-dragged, 120..480), `debug-tap` and `crash-dumps`.
+dragged, 120..480), `window-backdrop`, `debug-tap` and `crash-dumps`.
 
 - Defaults follow Ghostty 1.4: `font-size = 12` points (about 16 DIPs), `faint-opacity = 0.5`,
-  `background-blur = false`, `right-click-action = context-menu` (the pane shows a Copy/Paste
-  `MenuFlyout`), `clipboard-trim-trailing-spaces = true`, `window-padding-x/y = 2`.
+  `right-click-action = context-menu` (the pane shows a Copy/Paste `MenuFlyout`),
+  `clipboard-trim-trailing-spaces = true`, `window-padding-x/y = 2`.
 - `background-opacity` below 1 makes the whole window — chrome included — translucent through a
-  single tinted backdrop modelled on Windows Terminal: acrylic when `background-blur = true`, a
-  plain unblurred color brush on Windows 11 when it is false (Windows 10 keeps acrylic, which is
-  what Windows Terminal does too). The root, shell scrim and content card are cleared and the
-  panes stay transparent, so the opacity is applied exactly once instead of stacking on the
-  system acrylic tint.
+  single tinted backdrop modelled on Windows Terminal, and `window-backdrop` (`mica` / `micaalt` /
+  `acrylic`, default `acrylic`) picks the DWM material under that tint. Windows 11 keeps the
+  configured material when the system has it and falls back to acrylic otherwise; Windows 10 has
+  neither Mica nor unblurred transparency, so anything below 1 opacity is acrylic there. The root,
+  shell scrim and content card are cleared and the panes stay transparent, so the opacity is
+  applied exactly once instead of stacking on the material's own tint.
 - `window-padding-x/y` are in points (default `2`), like Ghostty: one value for both sides
   or `left,right` / `top,bottom`. At layout time they follow Ghostty's
   `floor(points * dpi / 72)` scaling into physical pixels, so the padding tracks screen DPI.

@@ -104,7 +104,6 @@ public static class ConfigSchema
         new("mouse-scroll-multiplier", ConfigKind.Text, ConfigPlatform.All, "wheel scroll multiplier"),
         new("background-opacity", ConfigKind.Float, ConfigPlatform.All, "background opacity"),
         new("background-opacity-cells", ConfigKind.Bool, ConfigPlatform.All, "opacity on colored cells"),
-        new("background-blur", ConfigKind.Text, ConfigPlatform.All, "background blur"),
         new("unfocused-split-opacity", ConfigKind.Float, ConfigPlatform.All, "unfocused split opacity"),
         new("unfocused-split-fill", ConfigKind.Color, ConfigPlatform.All, "unfocused split fill"),
         new("split-divider-color", ConfigKind.Color, ConfigPlatform.All, "split divider color"),
@@ -246,6 +245,7 @@ public static class ConfigSchema
         new("notify-on-program-status", ConfigKind.Text, ConfigPlatform.All, "OSC 7501 status notifications"),
         new("profile", ConfigKind.List, ConfigPlatform.All, "profile ids for new tabs"),
         new("new-tab-profile", ConfigKind.Text, ConfigPlatform.All, "profile id a new tab starts"),
+        new("window-backdrop", ConfigKind.Enum, ConfigPlatform.All, "window backdrop: mica, micaalt, acrylic"),
     };
 
     private static readonly Dictionary<string, ConfigOption> Index = BuildIndex();
@@ -260,7 +260,6 @@ public static class ConfigSchema
         index["shell"] = index["command"];
         index["cwd"] = index["working-directory"];
         index["scrollback-limit"] = index["scrollback-limit-bytes"];
-        index["background-blur-radius"] = index["background-blur"];
         index["adw-toolbar-style"] = index["gtk-toolbar-style"];
         return index;
     }

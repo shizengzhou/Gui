@@ -84,10 +84,10 @@ public sealed partial class Workspace
         RefreshPaneVisuals();
     }
 
-    private void ApplyBackgroundBlurChoice(bool blur)
+    private void ApplyWindowBackdropChoice(string value)
     {
-        _config.BackgroundBlur = blur;
-        Config.SaveValue("background-blur", blur ? "true" : "false");
+        _config.WindowBackdrop = value;
+        Config.SaveValue("window-backdrop", value);
         ApplyBackgroundOpacity();
         RefreshPaneVisuals();
     }

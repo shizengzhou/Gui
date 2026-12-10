@@ -67,7 +67,6 @@
  "mouse-scroll-multiplier": "滚轮每格滚动行数",
  "background-opacity": "背景不透明度",
  "background-opacity-cells": "带背景色的单元格也透明",
- "background-blur": "背景模糊",
  "unfocused-split-opacity": "非活动窗格的不透明度",
  "unfocused-split-fill": "非活动窗格的填充色",
  "split-divider-color": "分屏分隔线颜色",
@@ -218,5 +217,6 @@
  "sidebar-width-left": "左侧标签栏宽度（DIP）",
  "sidebar-width-right": "右侧标签栏宽度（DIP）",
  "debug-tap": "记录原始 VT 字节流",
- "crash-dumps": "崩溃时生成完整转储"
+ "crash-dumps": "崩溃时生成完整转储",
+ "window-backdrop": "窗口背景材质：mica、micaalt、acrylic"
 }

@@ -1,4 +1,4 @@
-{
+﻿{
  "language": {
   "zh": "Gui 只接受 en 或 zh-CN；留空跟随系统语言。与 Ghostty 不同，这个值可以在运行时重载。",
   "en": "Gui accepts en or zh-CN; leave it empty to follow the system language. Unlike Ghostty, the value can be reloaded at runtime."
@@ -48,12 +48,12 @@
   "en": "none, primary, clipboard or both. Windows has no selection clipboard, so primary does nothing and both copies to the system clipboard."
  },
  "background-opacity": {
-  "zh": "小于 1 时整个窗口（含窗体）一次着色，不会叠加在系统亚克力上；background-blur 决定背后是亚克力还是纯色。",
-  "en": "Below 1 the whole window, chrome included, is tinted once instead of stacking on the system acrylic; background-blur picks acrylic or a plain tint."
+  "zh": "小于 1 时整个窗口（含窗体）一次着色，不会叠加在系统材质的色调上；window-backdrop 决定底下是哪一种材质。",
+  "en": "Below 1 the whole window, chrome included, is tinted once instead of stacking on the material's own tint; window-backdrop picks the material underneath."
  },
- "background-blur": {
-  "zh": "true 用亚克力；false 在 Windows 11 上是不要模糊的纯色底色（Windows 10 仍是亚克力，和 Windows Terminal 一样）。",
-  "en": "true uses acrylic; false paints an unblurred tint on Windows 11 (Windows 10 keeps acrylic, as Windows Terminal does)."
+ "window-backdrop": {
+  "zh": "窗口背后的材质：mica、micaalt 或 acrylic（默认）。Windows 11 上按设置生效，系统没有的材质回退到亚克力；Windows 10 只有亚克力，不透明度小于 1 时一律用亚克力。",
+  "en": "The material behind the window: mica, micaalt or acrylic (default). Windows 11 honours the setting and falls back to acrylic for a material it does not have; Windows 10 only has acrylic, so anything below 1 opacity uses it."
  },
  "mouse-scroll-multiplier": {
   "zh": "每格滚轮滚动多少行（默认 3）。precision 写法会被接受，但 Windows 滚轮是离散设备。",

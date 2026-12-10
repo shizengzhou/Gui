@@ -1,4 +1,4 @@
-{
+﻿{
  "language": "把 Ghostty 的图形界面语言设成系统默认以外的语言。例如：",
  "font-family-bold-italic": "要使用的字体族。",
  "font-style-bold-italic": "为每种终端字体样式指定命名的字体样式。按字体自己声明的样式名查找，例如 “Iosevka Heavy” 的样式名是 “Heavy”。",
@@ -52,8 +52,7 @@
  "mouse-scroll-multiplier": "滚轮滚动距离的倍数。",
  "background-opacity": "背景的不透明度（与透明度相反）：1 完全不透明，0 完全透明，超出 0–1 会被夹到最近的有效值。",
  "background-opacity-cells": "是否把背景不透明度也应用到显式设置了背景色的单元格。",
- "background-blur": "`background-opacity` 小于 1 时是否模糊背景。",
- "unfocused-split-opacity": "非活动分屏的不透明度。默认略微变淡，方便看出哪个分屏有焦点；设为 1 关闭该效果。",
+ "unfocused-split-opacity": "非活动分屏的不透明度。默认略微变淡，方便看出哪个分 屏有焦点；设为 1 关闭该效果。",
  "unfocused-split-fill": "给非活动分屏蒙色的颜色。非活动分屏会在上面盖一层半透明矩形，这里设置那层的颜色，便于精确控制变暗效果。",
  "split-divider-color": "分屏分隔线的颜色。未设置时自动选择；写成十六进制或具名颜色。",
  "split-preserve-zoom": "控制何时保留缩放状态。正常情况下，任何改变焦点或分屏布局的操作都会取消缩放，这个选项可以调整该行为。",

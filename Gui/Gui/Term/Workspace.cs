@@ -1017,41 +1017,27 @@ public sealed partial class Workspace
     private TerminalBackdrop? _backdrop;
     private uint _backdropTint;
     private float _backdropOpacity;
-    private bool _backdropAcrylic;
+    private BackdropKind _backdropKind;
+    private bool _backdropWarningLogged;
 
     /// <summary>
     /// "background-opacity" needs something behind the panes. Like Windows Terminal, the
-    /// translucency is a single window backdrop tinted with the terminal background: acrylic
-    /// when "background-blur" is on (or on Windows 10, which has no unblurred transparency),
-    /// a plain translucent brush on Windows 11 with blur off. Panes then stay transparent, so
-    /// the configured opacity is applied once instead of stacking on the system acrylic tint.
+    /// translucency is a single window backdrop tinted with the terminal background, and the
+    /// panes then stay transparent, so the configured opacity is applied once instead of
+    /// stacking on the material's own tint. "window-backdrop" names the material; what the
+    /// window really gets depends on this build of Windows, see ResolveBackdropKind.
     /// </summary>
     private void ApplyBackgroundOpacity()
     {
         bool translucent = _config.BackgroundOpacity < 0.999f;
 
-        bool acrylicSupported = false;
-        if (translucent)
-        {
-            try
-            {
-                acrylicSupported =
-                    Microsoft.UI.Composition.SystemBackdrops.DesktopAcrylicController.IsSupported();
-            }
-            catch
-            {
-                acrylicSupported = false;
-            }
-        }
+        bool micaSupported = translucent &&
+            Supported(Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported);
+        bool acrylicSupported = translucent &&
+            Supported(Microsoft.UI.Composition.SystemBackdrops.DesktopAcrylicController.IsSupported);
 
-        // "background-blur" selects acrylic; without it Windows 11 can use a plain translucent
-        // brush. Windows 10 has no unblurred transparency, so it keeps acrylic there, exactly
-        // like Windows Terminal. TerminalBackdrop falls back to acrylic if the plain brush
-        // cannot be applied.
-        bool windows11 = Environment.OSVersion.Version.Build >= 22000;
-        bool acrylic = translucent && (_config.BackgroundBlur || !windows11);
-        bool plain = translucent && !acrylic;
-        bool wantBackdrop = translucent && _window is not null && (plain || acrylicSupported);
+        BackdropKind? kind = ResolveBackdropKind(translucent, micaSupported, acrylicSupported);
+        bool wantBackdrop = kind is not null && _window is not null;
 
         // Panes read this while they rebuild their surface: the backdrop owns the tint.
         _config.SingleLayerTransparency = wantBackdrop;
@@ -1059,21 +1045,34 @@ public sealed partial class Workspace
         Color tint = Theme.TermSurfaceBg();
         if (wantBackdrop)
         {
-            if (_backdrop is null || _backdropAcrylic != acrylic ||
-                _backdropOpacity != _config.BackgroundOpacity || _backdropTint != Rgba(tint))
+            if (_backdrop is not null && _backdropKind == kind!.Value)
             {
-                _backdrop = new TerminalBackdrop(tint, _config.BackgroundOpacity, acrylic);
-                _backdropTint = Rgba(tint);
-                _backdropOpacity = _config.BackgroundOpacity;
-                _backdropAcrylic = acrylic;
+                // A theme or opacity change retints the live backdrop. Replacing the instance
+                // instead leaves XAML's pending "default configuration changed" call pointing
+                // at a target that is already detached, which fails inside the backdrop base
+                // class and takes the process down with it.
+                if (_backdropOpacity != _config.BackgroundOpacity || _backdropTint != Rgba(tint))
+                {
+                    _backdrop.Retint(tint, _config.BackgroundOpacity);
+                    _backdropTint = Rgba(tint);
+                    _backdropOpacity = _config.BackgroundOpacity;
+                }
+            }
+            else
+            {
+                _backdrop = null;
+                var backdrop = new TerminalBackdrop(tint, _config.BackgroundOpacity, kind!.Value);
                 try
                 {
-                    _window!.SystemBackdrop = _backdrop;
+                    _window!.SystemBackdrop = backdrop;
+                    _backdrop = backdrop;
+                    _backdropTint = Rgba(tint);
+                    _backdropOpacity = _config.BackgroundOpacity;
+                    _backdropKind = kind.Value;
                 }
                 catch (Exception error)
                 {
                     Diag.LogException("ws.backdrop", error);
-                    _backdrop = null;
                     _config.SingleLayerTransparency = false;
                 }
             }
@@ -1103,6 +1102,58 @@ public sealed partial class Workspace
 
     private static uint Rgba(Color color) =>
         ((uint)color.A << 24) | ((uint)color.R << 16) | ((uint)color.G << 8) | color.B;
+
+    /// <summary>
+    /// "window-backdrop" against what this build of Windows offers. Null means the window gets
+    /// no material at all: it is opaque anyway, or the system cannot render the material the
+    /// configuration falls back to.
+    /// </summary>
+    private BackdropKind? ResolveBackdropKind(bool translucent, bool micaSupported, bool acrylicSupported)
+    {
+        if (!translucent) return null;
+
+        string wanted = _config.WindowBackdrop;
+
+        // Windows 11 is the only build with the other materials, and it keeps whatever the user
+        // asked for as long as the system has it.
+        if (Environment.OSVersion.Version.Build >= 22000)
+        {
+            if (wanted == "acrylic") return acrylicSupported ? BackdropKind.Acrylic : null;
+            if (micaSupported) return wanted == "micaalt" ? BackdropKind.MicaAlt : BackdropKind.Mica;
+            if (!acrylicSupported) return null;
+
+            WarnBackdropOnce($"window-backdrop = {wanted} is not available on this build of Windows; " +
+                "the window uses acrylic");
+            return BackdropKind.Acrylic;
+        }
+
+        // Windows 10 has neither Mica nor unblurred transparency, so a translucent window is
+        // always acrylic, exactly like Windows Terminal.
+        if (!acrylicSupported) return null;
+        if (wanted != "acrylic")
+            WarnBackdropOnce($"window-backdrop = {wanted} has no effect on Windows 10 with " +
+                "background-opacity below 1; the window uses acrylic");
+        return BackdropKind.Acrylic;
+    }
+
+    private void WarnBackdropOnce(string message)
+    {
+        if (_backdropWarningLogged) return;
+        _backdropWarningLogged = true;
+        Diag.Warn("backdrop", message);
+    }
+
+    private static bool Supported(Func<bool> probe)
+    {
+        try
+        {
+            return probe();
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     private SolidColorBrush ThemedBrush(Func<Color> color)
     {
