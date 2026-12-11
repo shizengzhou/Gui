@@ -468,6 +468,25 @@ public static class Strings
     public static string ReloadConfig => Pick("Reload Configuration", "重新加载配置");
     public static string OpenConfig => Pick("Open Configuration File", "打开配置文件");
     public static string OpenDiagnosticsLog => Pick("Open Diagnostics Log", "打开调试日志");
+
+    // ---- config problems ------------------------------------------------
+
+    public static string ConfigProblemsTitle => Pick("Configuration problems", "配置有问题");
+
+    public static string ConfigProblemsIntro => Pick(
+        "These lines were not used:",
+        "以下配置行没有被使用：");
+
+    /// <summary>Where a problem sits: "line 12" / "第 12 行".</summary>
+    public static string ConfigProblemLine(int line) =>
+        _language == Language.Chinese ? $"第 {line} 行" : $"line {line}";
+
+    /// <summary>The tail of the list: "…and 3 more".</summary>
+    public static string ConfigProblemMore(int count) =>
+        _language == Language.Chinese ? $"…还有 {count} 条" : $"…and {count} more";
+
+    /// <summary>Dismisses the dialog: the problems stay in the file, the notice is just an FYI.</summary>
+    public static string ConfigProblemIgnore => Pick("Ignore", "忽略");
     public static string CopyDiagnosticsLog => Pick("Copy Diagnostics Log", "复制调试日志");
     public static string EnableCrashDumps => Pick("Enable Crash Dumps", "启用崩溃转储");
 

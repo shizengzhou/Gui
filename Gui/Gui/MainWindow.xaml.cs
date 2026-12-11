@@ -101,11 +101,16 @@ public sealed partial class MainWindow : Window
             var config = Term.Config.Load();
             // Launch flags are config lines for this window, in the same grammar and with the
             // same validation: an unusable one is logged and the file's value stands.
+            var configProblems = new List<Term.ConfigDiagnostic>();
             if (_overrides is { Count: > 0 })
             {
                 foreach (Term.ConfigDiagnostic problem in config.ApplyOverrides(_overrides))
+                {
                     Diag.Warn("config", $"{problem.Key}: {problem.Message}");
+                    configProblems.Add(problem);
+                }
             }
+            configProblems.AddRange(config.Diagnostics);
             if (_inheritedDirectory is not null) config.WorkingDirectory = _inheritedDirectory;
             if (_commandOverride is not null) config.Command = _commandOverride;
             _workspace = new Term.Workspace(config, _movedTab, _restore, launchOverrides: _overrides,
@@ -117,6 +122,8 @@ public sealed partial class MainWindow : Window
             _workspace.Attach(RootGrid, this);
             ApplyStartupWindow(config, _workspace);
             Cloak(false);
+            // The window puts them on screen from its first activation, when it has a XamlRoot.
+            _workspace.ReportConfigProblems(configProblems);
         }
         catch (Exception error)
         {

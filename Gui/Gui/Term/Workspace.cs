@@ -670,7 +670,9 @@ public sealed partial class Workspace
         _applyingConfig = true;
         try
         {
-            ReloadConfigCore();
+            // A reload the user asked for reports its problems again, even when they are the
+            // same lines the startup notice already listed.
+            ReloadConfigCore(reportProblemsAgain: true);
         }
         finally
         {
@@ -702,7 +704,9 @@ public sealed partial class Workspace
         Diag.Log("config", "reloaded (peer)");
     }
 
-    private void ReloadConfigCore()
+    private void ReloadConfigCore() => ReloadConfigCore(reportProblemsAgain: false);
+
+    private void ReloadConfigCore(bool reportProblemsAgain)
     {
         // A reload is how a newly installed font reaches the app: drop the shared font set so
         // the next face lookup and the next Settings open re-enumerate, like WT's FontCache
@@ -801,6 +805,10 @@ public sealed partial class Workspace
         // left every action the palette names untranslated until a restart.
         if (languageChanged && _settingsActive)
             Diag.Guard("ws.settings.language", BuildSettings);
+
+        // A reload can bring its own mistyped lines, so they are reported the way the launch
+        // reports them instead of only reaching the log.
+        ReportConfigProblems(fresh.Diagnostics, reportProblemsAgain);
     }
 
     /// <summary>
