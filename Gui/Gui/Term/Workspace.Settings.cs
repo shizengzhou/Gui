@@ -8,7 +8,6 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 using Windows.System;
@@ -92,6 +91,9 @@ public sealed partial class Workspace
 
     /// <summary>True while the settings page covers the window body.</summary>
     private bool _settingsActive;
+
+    /// <summary>Another window changed the config while something on this page was being edited.</summary>
+    private bool _settingsPageStale;
 
     private readonly List<SettingsNavEntry> _settingsNavEntries = new();
     private readonly List<(string Title, FrameworkElement View)> _settingsPagesList = new();
@@ -342,33 +344,6 @@ public sealed partial class Workspace
         };
 
         var panel = new StackPanel { Spacing = 2 };
-
-        var backRow = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 9,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        backRow.Children.Add(Glyph('\uE72B', 16, SurfaceIconFaintBrush()));
-        backRow.Children.Add(StyledLabel(Strings.SettingsBack, BodyStyle, TextBodyBrush()));
-
-        // The page closes on release, not on press: collapsing it under the pointer would
-        // leave the release to hit-test whatever the page covered. A button already works
-        // that way, so Click carries the whole rule.
-        var back = new ChromeButton(backRow, double.NaN, 32, new CornerRadius(Theme.RadiusControl))
-        {
-            Padding = new Thickness(10, 0, 10, 0),
-            Margin = new Thickness(0, 0, 0, 6),
-            // The row owns the whole column, like every other row in the nav: a button
-            // sized to its content would leave the hover fill hugging the label.
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Left,
-        };
-        back.SetColors(Theme.PaneIconFaint, hoverFill: Theme.ChipHover);
-        back.SetAccessibleName(Strings.SettingsBack);
-        back.Click += (_, _) => HideSettings();
-        AddSettingsChromeButton(back);
-        panel.Children.Add(back);
 
         panel.Children.Add(new TextBlock
         {
@@ -859,11 +834,17 @@ public sealed partial class Workspace
     }
 
     /// <summary>
-    /// Opens the settings page over the window body. Esc or the header's close button
-    /// returns to the terminal.
+    /// Opens the settings window. Inside that window it builds the page instead, which is
+    /// the whole window there; a terminal window only ever asks for the window.
     /// </summary>
     private async void ShowSettings()
     {
+        if (!_settingsOnly)
+        {
+            SettingsWindow.Open();
+            return;
+        }
+
         if (_body is null) return;
         if (_paletteLayer is not null && _paletteLayer.Visibility == Visibility.Visible)
             HideCommandPalette();
@@ -894,9 +875,14 @@ public sealed partial class Workspace
         if (_body is null) return;
 
         // The first open, or a config change since the layer was built: rebuild from the
-        // live config. An unchanged reopen returned above and never gets here.
-        BuildSettings();
-        ActivateSettingsTab();
+        // live config. An unchanged reopen returned above and never gets here. Guarded: the
+        // page builds after an await, so a failure here would otherwise leave the process
+        // with an exception nobody can catch.
+        Diag.Guard("ws.settings.build", () =>
+        {
+            BuildSettings();
+            ActivateSettingsTab();
+        });
     }
 
     /// <summary>
@@ -926,20 +912,11 @@ public sealed partial class Workspace
         return true;
     }
 
-    private void HideSettings()
-    {
-        CancelKeybindCapture(restore: false);
-        // A reopened page must not come back on the old query: the layer is now kept, so the
-        // search view would otherwise still be the visible one.
-        ClearSettingsSearch();
-        DeactivateSettings();
-        if (_tabs.Count > 0) FocusKeyboardAnchor();
-    }
-
     private void ActivateSettingsTab()
     {
         if (_settingsLayer is null) return;
         _settingsActive = true;
+        _shell.Visibility = Visibility.Visible;
         _settingsLayer.Visibility = Visibility.Visible;
         UpdateHeaders();
         // The page takes over the caption: its nav column and title band drag the window and
@@ -955,24 +932,31 @@ public sealed partial class Workspace
         InvalidateNonClientRegions();
     }
 
-    private bool OnSettingsKey(KeyRoutedEventArgs args)
+    /// <summary>True while a dialog, a flyout or a shortcut capture owns the page.</summary>
+    private bool IsSettingsPageBusy() =>
+        _profileDialogOpen || _textPromptOpen || _keybindCaptureAction is not null;
+
+    /// <summary>
+    /// Rebuilds a page another window left stale, once nothing on it is being edited. The
+    /// settings window asks for this when it is activated again and after a dialog closes.
+    /// </summary>
+    internal void RefreshSettingsPageIfStale()
     {
-        // Esc stays inside the page: it closes an open drop-down, it never leaves settings.
-        // Keys pressed inside a setting belong to that control (text box, combo box, slider);
-        // with any other focus the page swallows them so nothing leaks to the shell.
-        return !IsSettingsFocused();
+        if (!_settingsPageStale || IsSettingsPageBusy()) return;
+        _settingsPageStale = false;
+        DeferSettingsChange(BuildSettings);
     }
 
-    private bool IsSettingsFocused()
+    /// <summary>
+    /// Another window changed something this page displays (a theme, a process-wide
+    /// setting). The rebuild waits while a dialog, a flyout or a shortcut capture owns the
+    /// page, so an edit in progress is never thrown away.
+    /// </summary>
+    private void RefreshSettingsPageAfterPeerChange()
     {
-        if (_root.XamlRoot is null || _settingsLayer is null) return false;
-        object? focused = FocusManager.GetFocusedElement(_root.XamlRoot);
-        for (DependencyObject? node = focused as DependencyObject; node is not null;
-             node = VisualTreeHelper.GetParent(node))
-        {
-            if (ReferenceEquals(node, _settingsLayer)) return true;
-        }
-        return false;
+        if (!_settingsOnly || !_settingsActive) return;
+        if (IsSettingsPageBusy()) _settingsPageStale = true;
+        else DeferSettingsChange(BuildSettings);
     }
 
 

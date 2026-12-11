@@ -1,0 +1,272 @@
+﻿<#
+.SYNOPSIS
+    Settings opens in a window of its own, and a second request reuses that window.
+
+.DESCRIPTION
+    Settings used to be a layer over the terminal window. It now opens a separate window,
+    so the checks here are about the window rather than the page: Ctrl+, must add a second
+    top-level window titled "Settings" while the terminal keeps its tabs, a second Ctrl+,
+    must not open a third window, and closing the settings window must leave the terminal
+    window (and its shells) alone.
+
+    It starts its own Gui with the default config files dropped, so the user's keybinds
+    cannot change the scenario.
+
+    Exit code 0 = pass, 1 = the window did not behave as described, 2 = the automation tree
+    could not be driven here.
+
+.EXAMPLE
+    ./tests/settings-window.ps1
+#>
+[CmdletBinding()]
+param(
+    [string]$Exe = ''
+)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+if ([string]::IsNullOrEmpty($Exe)) {
+    $Exe = Join-Path $root 'Gui/Gui/bin/x64/Release/net10.0-windows10.0.19041.0/win-x64/Gui.exe'
+}
+if (-not (Test-Path $Exe)) { throw "Gui.exe not found at $Exe; build x64 first." }
+if (Get-Process -Name Gui -ErrorAction SilentlyContinue) {
+    throw 'Gui.exe is already running; close it before running this check.'
+}
+
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -AssemblyName System.Windows.Forms
+
+if (-not ('SettingsWindowProbe' -as [type])) {
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class SettingsWindowProbe {
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr handle);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr handle, int command);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr handle, IntPtr after,
+        int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll")] public static extern void SwitchToThisWindow(IntPtr handle, bool alt);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint flag, uint dx, uint dy,
+        uint data, UIntPtr extra);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr handle, out RECT rect);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr handle, uint message,
+        IntPtr wParam, IntPtr lParam);
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+    public static void ClickAt(int x, int y) {
+        SetCursorPos(x, y);
+        mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+    }
+    public static void Click(IntPtr handle) {
+        RECT rect;
+        GetWindowRect(handle, out rect);
+        ClickAt((rect.Left + rect.Right) / 2, (rect.Top + rect.Bottom) / 2);
+    }
+    public static void Close(IntPtr handle) { PostMessage(handle, 0x0010, IntPtr.Zero, IntPtr.Zero); }
+}
+'@
+}
+
+# UIA and user32 must agree on physical pixels for the click to land.
+[SettingsWindowProbe]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null
+
+function Get-AutomationRoot([IntPtr]$handle) {
+    return [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+}
+
+# Every top-level window this process owns, with its title and handle.
+function Get-ProcessWindows([int]$processId) {
+    $condition = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $processId)
+    $found = [System.Windows.Automation.AutomationElement]::RootElement.FindAll(
+        [System.Windows.Automation.TreeScope]::Children, $condition)
+    $windows = @()
+    foreach ($element in $found) {
+        $windows += [pscustomobject]@{
+            Name = $element.Current.Name
+            Handle = [IntPtr]$element.Current.NativeWindowHandle
+        }
+    }
+    return $windows
+}
+
+function Get-SettingsWindows([int]$processId) {
+    return @(Get-ProcessWindows $processId | Where-Object { $_.Name -eq 'Settings' })
+}
+
+# What the check saw instead, so a failure names the window rather than just its absence.
+function Write-WindowDump([int]$processId) {
+    $names = @(Get-ProcessWindows $processId | ForEach-Object { "'$($_.Name)'" })
+    Write-Host "      top-level windows: $($names -join ', ')"
+}
+
+function Get-TabCount([IntPtr]$handle) {
+    $root = Get-AutomationRoot $handle
+    $byName = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::NameProperty, 'Close Tab')
+    $byType = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [System.Windows.Automation.ControlType]::Button)
+    $both = New-Object System.Windows.Automation.AndCondition($byName, $byType)
+    return $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $both).Count
+}
+
+function Focus-Window([IntPtr]$handle) {
+    $topmost = New-Object IntPtr(-1)
+    $flags = 0x0001 -bor 0x0002 -bor 0x0040 # no size, no move, show
+    [SettingsWindowProbe]::ShowWindow($handle, 9) | Out-Null # SW_RESTORE
+    [SettingsWindowProbe]::SetWindowPos($handle, $topmost, 0, 0, 0, 0, $flags) | Out-Null
+    [SettingsWindowProbe]::SwitchToThisWindow($handle, $true)
+    [SettingsWindowProbe]::SetForegroundWindow($handle) | Out-Null
+}
+
+# Synthetic keys only reach an activated window here, and the first chord after launch can
+# miss while the pane is still wiring its shell. Every step re-activates and retries.
+function Open-Settings([IntPtr]$handle, [int]$processId) {
+    for ($attempt = 1; $attempt -le 5; $attempt++) {
+        Focus-Window $handle
+        # The foreground switch lands a moment after the call; a chord sent in that gap goes
+        # to whatever still owns the keyboard.
+        Start-Sleep -Milliseconds 500
+        [System.Windows.Forms.SendKeys]::SendWait('^,')
+        for ($wait = 0; $wait -lt 12; $wait++) {
+            Start-Sleep -Milliseconds 300
+            if (@(Get-SettingsWindows $processId).Count -gt 0) { return $true }
+        }
+    }
+    return $false
+}
+
+function Wait-SettingsWindowCount([int]$processId, [int]$expected) {
+    for ($attempt = 1; $attempt -le 8; $attempt++) {
+        if (@(Get-SettingsWindows $processId).Count -eq $expected) { return $true }
+        Start-Sleep -Milliseconds 400
+    }
+    return $false
+}
+
+$scratch = Join-Path $env:TEMP ("gui-settings-window-" + $PID)
+New-Item -ItemType Directory -Force -Path $scratch | Out-Null
+$scratchConfig = Join-Path $scratch 'config'
+# No close prompt: the check closes the terminal window on purpose, and the shell it runs
+# is sitting at a prompt rather than running a command.
+[IO.File]::WriteAllText($scratchConfig, "confirm-close-surface = false`n")
+
+$launch = @(
+    '--config-default-files=false',
+    "--config-file=$scratchConfig",
+    '--language=en',
+    '--no-session-save',
+    '-e', 'cmd.exe'
+)
+$process = Start-Process -FilePath $Exe -ArgumentList $launch -PassThru
+$failed = $false
+try {
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $process.Refresh()
+    while ($process.MainWindowHandle -eq 0 -and $watch.Elapsed.TotalSeconds -lt 30) {
+        Start-Sleep -Milliseconds 25
+        $process.Refresh()
+    }
+    if ($process.MainWindowHandle -eq 0) { throw 'the window did not appear' }
+    $handle = $process.MainWindowHandle
+    Start-Sleep -Seconds 6
+    Focus-Window $handle
+    [SettingsWindowProbe]::Click($handle)
+    Start-Sleep -Milliseconds 600
+
+    $tabsBefore = Get-TabCount $handle
+    if ($tabsBefore -lt 1) {
+        Write-Host 'SKIP: the tab chips are not exposed by UI Automation here'
+        exit 2
+    }
+
+    if (-not (Open-Settings $handle $process.Id)) {
+        Write-Host 'FAIL: Ctrl+, did not open a settings window'
+        Write-WindowDump $process.Id
+        $failed = $true
+    }
+    else {
+        # @(): a single match comes back as one object, whose .Count is empty in this shell.
+        $settings = @(Get-SettingsWindows $process.Id)
+        if ($settings.Count -ne 1) {
+            Write-Host "FAIL: Ctrl+, opened $($settings.Count) settings windows, expected 1"
+            $failed = $true
+        }
+        elseif ($settings[0].Handle -eq $handle) {
+            Write-Host 'FAIL: the settings window is the terminal window itself'
+            $failed = $true
+        }
+        if ((Get-TabCount $handle) -ne $tabsBefore) {
+            Write-Host "FAIL: opening settings left $(Get-TabCount $handle) tabs, expected $tabsBefore"
+            $failed = $true
+        }
+
+        # A setting is not toggled here on purpose: every save goes to %APPDATA%\gui\config
+        # (Config.SaveValue always writes ConfigFile(), whatever --config-file named), so a
+        # switch would edit the user's own config to prove a path this check does not own.
+
+        # A second request reuses the window instead of opening another one.
+        Focus-Window $handle
+        Start-Sleep -Milliseconds 500
+        [System.Windows.Forms.SendKeys]::SendWait('^,')
+        if (-not (Wait-SettingsWindowCount $process.Id 1)) {
+            $remaining = @(Get-SettingsWindows $process.Id).Count
+            Write-Host "FAIL: a second Ctrl+, left $remaining settings windows, expected 1"
+            $failed = $true
+        }
+
+        # Closing the settings window leaves the terminal window and its shells alone.
+        if ($settings.Count -eq 1) { [SettingsWindowProbe]::Close($settings[0].Handle) }
+        if (-not (Wait-SettingsWindowCount $process.Id 0)) {
+            Write-Host 'FAIL: the settings window did not close'
+            $failed = $true
+        }
+        if ((Get-TabCount $handle) -ne $tabsBefore) {
+            Write-Host "FAIL: closing settings left $(Get-TabCount $handle) tabs, expected $tabsBefore"
+            $failed = $true
+        }
+        $process.Refresh()
+        if ($process.HasExited) {
+            Write-Host 'FAIL: closing the settings window took the process down'
+            $failed = $true
+        }
+
+        # The last terminal window closing takes the settings window with it: otherwise the
+        # process would stay alive with nothing but a settings window on screen.
+        if (Open-Settings $handle $process.Id) {
+            [SettingsWindowProbe]::Close($handle)
+            $exited = $false
+            try { $process.WaitForExit(10000) | Out-Null; $exited = $process.HasExited }
+            catch { $exited = $false }
+            if (-not $exited) {
+                Write-Host 'FAIL: the process stayed alive after the last terminal window closed'
+                $failed = $true
+            }
+            elseif (@(Get-SettingsWindows $process.Id).Count -ne 0) {
+                Write-Host 'FAIL: the settings window outlived the last terminal window'
+                $failed = $true
+            }
+        }
+        else {
+            Write-Host 'FAIL: settings could not be reopened for the shutdown check'
+            $failed = $true
+        }
+    }
+
+    if (-not $failed) {
+        Write-Host 'PASS: settings opens in its own window, reuses it, and leaves the terminal alone'
+    }
+}
+finally {
+    # CloseMainWindow asks for confirmation while a shell runs, so stop only the instance
+    # this run launched.
+    $process.Refresh()
+    if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+    Remove-Item -Recurse -Force $scratch -ErrorAction SilentlyContinue
+}
+
+if ($failed) { exit 1 }
+exit 0

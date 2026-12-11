@@ -1125,16 +1125,15 @@ public sealed partial class Workspace
         if (_window is null) return;
 
         // A title set through "Change Window Title" wins; "title" pins it from config;
-        // otherwise it follows the focused surface.
-        string title = _windowTitleOverride ?? _config.WindowTitle;
+        // otherwise it follows the focused surface. The settings window is always "Settings",
+        // whatever the config calls the terminal windows.
+        string title = _settingsOnly
+            ? Strings.SettingsTitle
+            : _windowTitleOverride ?? _config.WindowTitle;
         if (title.Length == 0)
         {
             title = "Terminal";
-            if (_settingsActive)
-            {
-                title = Strings.SettingsTitle;
-            }
-            else if (_tabs.Count > 0)
+            if (_tabs.Count > 0)
             {
                 Tab tab = _tabs[_active];
                 if (tab.Focused is not null && tab.Focused.Title.Length > 0) title = tab.Focused.Title;

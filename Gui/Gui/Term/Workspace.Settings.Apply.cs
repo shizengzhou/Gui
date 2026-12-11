@@ -14,6 +14,7 @@ public sealed partial class Workspace
     {
         _config.WindowSaveState = save ? "always" : "never";
         Config.SaveValue("window-save-state", _config.WindowSaveState);
+        BroadcastSettingsChange();
     }
 
     private void ApplyConfirmCloseSurfaceChoice(int index)
@@ -26,18 +27,21 @@ public sealed partial class Workspace
         };
         _config.ConfirmCloseSurface = value;
         Config.SaveValue("confirm-close-surface", value);
+        BroadcastSettingsChange();
     }
 
     private void ApplyAutoUpdateChoice(bool check)
     {
         _config.AutoUpdate = check ? "check" : "off";
         Config.SaveValue("auto-update", _config.AutoUpdate);
+        BroadcastSettingsChange();
     }
 
     private void ApplyLanguageChoice(string value)
     {
         Config.SaveValue("language", value);
         DeferSettingsChange(ReloadConfigCore);
+        BroadcastSettingsChange();
     }
 
     private void ApplyWindowThemeChoice(string mode)
@@ -241,18 +245,21 @@ public sealed partial class Workspace
     {
         _config.NewTabPosition = position;
         Config.SaveValue("window-new-tab-position", position);
+        BroadcastSettingsChange();
     }
 
     private void ApplyTabInheritWorkingDirectoryChoice(bool inherit)
     {
         _config.TabInheritWorkingDirectory = inherit;
         Config.SaveValue("tab-inherit-working-directory", inherit ? "true" : "false");
+        BroadcastSettingsChange();
     }
 
     private void ApplySplitInheritWorkingDirectoryChoice(bool inherit)
     {
         _config.SplitInheritWorkingDirectory = inherit;
         Config.SaveValue("split-inherit-working-directory", inherit ? "true" : "false");
+        BroadcastSettingsChange();
     }
 
     /// <summary>
@@ -285,6 +292,7 @@ public sealed partial class Workspace
     {
         _config.NewTabProfile = profile.Id;
         Config.SaveValue("new-tab-profile", profile.Id);
+        BroadcastSettingsChange();
     }
 
     private void ApplyCursorStyle(string style)
@@ -310,6 +318,7 @@ public sealed partial class Workspace
         // reads it at copy time, so it just has to be pushed across.
         foreach (Tab tab in _tabs)
             ForEachPane(tab, pane => pane.SyncConfig(_config));
+        BroadcastSettingsChange();
     }
 
     private void ApplyScrollbarChoice(string value)
@@ -318,6 +327,7 @@ public sealed partial class Workspace
         Config.SaveValue("scrollbar", value);
         foreach (Tab tab in _tabs)
             ForEachPane(tab, pane => pane.ApplyScrollSettings());
+        BroadcastSettingsChange();
     }
 
     private void ApplyRightClickActionChoice(int index)
@@ -336,6 +346,7 @@ public sealed partial class Workspace
         // Panes read the action from their own config snapshot on right-click.
         foreach (Tab tab in _tabs)
             ForEachPane(tab, pane => pane.SyncConfig(_config));
+        BroadcastSettingsChange();
     }
 
     private void RefreshPaneFonts()
@@ -348,6 +359,7 @@ public sealed partial class Workspace
                 pane.ApplyFont();
             });
         }
+        BroadcastSettingsChange();
     }
 
     private void RefreshPaneVisuals()
@@ -361,6 +373,7 @@ public sealed partial class Workspace
                 pane.ApplyTheme();
             });
         }
+        BroadcastSettingsChange();
     }
 
     /// <summary>
@@ -375,5 +388,46 @@ public sealed partial class Workspace
             return;
         }
         _dispatcher.TryEnqueue(() => Diag.Guard("ws.settings", action));
+    }
+
+    // ---------------- broadcast to the terminal windows ----------------
+
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _settingsBroadcastTimer;
+
+    /// <summary>
+    /// Tells the terminal windows to pick up a setting this page just saved. The settings
+    /// window has no panes of its own to refresh, so without this the change would only live
+    /// in the file until the next restart. Slider and number fields fire on every step, so
+    /// the reload is debounced instead of running once per value.
+    /// </summary>
+    private void BroadcastSettingsChange()
+    {
+        if (!_settingsOnly) return;
+
+        if (_dispatcher is null)
+        {
+            App.ReloadOtherWindows(this);
+            return;
+        }
+
+        if (_settingsBroadcastTimer is null)
+        {
+            _settingsBroadcastTimer = _dispatcher.CreateTimer();
+            _settingsBroadcastTimer.Interval = TimeSpan.FromMilliseconds(250);
+            _settingsBroadcastTimer.IsRepeating = false;
+            _settingsBroadcastTimer.Tick += (_, _) =>
+                Diag.Guard("ws.settings.broadcast", () => App.ReloadOtherWindows(this));
+        }
+
+        _settingsBroadcastTimer.Stop();
+        _settingsBroadcastTimer.Start();
+    }
+
+    /// <summary>Sends a change still waiting on the debounce; a closing window must not lose it.</summary>
+    internal void FlushSettingsBroadcast()
+    {
+        if (_settingsBroadcastTimer is null || !_settingsBroadcastTimer.IsRunning) return;
+        _settingsBroadcastTimer.Stop();
+        Diag.Guard("ws.settings.broadcast", () => App.ReloadOtherWindows(this));
     }
 }

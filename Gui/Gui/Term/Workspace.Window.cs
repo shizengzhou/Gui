@@ -1397,6 +1397,14 @@ public sealed partial class Workspace
             CancelKeybindCapture();
         }
 
+        // A settings window has no terminal behind the page: no chord may open a tab, a
+        // window or the palette in it, so the key belongs to the control that has the focus.
+        if (_settingsOnly)
+        {
+            ClearPendingSequence();
+            return false;
+        }
+
         // Esc aborts a split drag before any other shortcut or the shell sees the key.
         if (_dragPane is not null && args.Key == VirtualKey.Escape)
         {
@@ -1409,14 +1417,6 @@ public sealed partial class Workspace
         {
             ClearPendingSequence();
             return OnPaletteKey(args);
-        }
-
-        // The settings page closes on Esc; every other key goes to the focused setting instead
-        // of the shell or a window shortcut.
-        if (_settingsLayer is not null && _settingsLayer.Visibility == Visibility.Visible)
-        {
-            ClearPendingSequence();
-            return OnSettingsKey(args);
         }
 
         // The find bar owns typing, Enter and Esc only while focus is in it; after Esc with
@@ -1863,6 +1863,8 @@ public sealed partial class Workspace
         _sidebarTimer?.Stop();
         _updatePillTimer?.Stop();
         _updateDelayTimer?.Stop();
+        _settingsBroadcastTimer?.Stop();
+        _settingsBroadcastTimer = null;
         if (_zoomTransition is { } zoom) StopZoomAnimation(zoom);
         _zoomTransition = null;
         if (_entrance is { } entrance)

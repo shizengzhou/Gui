@@ -115,6 +115,12 @@ dotnet run --project tests/Gui.PerfTests -c Release
 # itself, so no other Gui instance may be running.
 ./tests/close-dialog-enter.ps1
 
+# Settings opens in a window of its own, from the outside: Ctrl+, adds a second top-level
+# window titled "Settings" while the terminal keeps its tabs, a second Ctrl+, reuses that
+# window, and closing it leaves the terminal window and its shells alone. Read back through
+# UI Automation; like the dialog check it needs no other Gui instance running.
+./tests/settings-window.ps1
+
 # The companion CLI, as a process: every +action with redirected output must keep its exit
 # code and text — Program's dispatch, +show-config's file selection, +new-tab's parse errors
 # before it talks to the app, and the redirected shapes of the two list commands.
@@ -281,6 +287,7 @@ resulting cell grid is drawn with Win2D.
 | `Term/TerminalPane.cs` (+ `.Search`, `.Input`, `.Mouse` partials) | One terminal surface: frame, header, session, selection, focus |
 | `Term/Win32.cs` | The user32/comctl32/dwmapi entry points more than one file needs |
 | `Term/Workspace.cs` (+ `.Split`, `.Palette`, `.Settings*`, `.Keybinds`, `.Actions`, `.Drag`, `.Window` partials) | Window chrome, tabs, split tree, command palette, settings page, IME host |
+| `Term/SettingsWindow.cs` | The settings window: a plain window hosting a settings-only workspace |
 
 Key invariants (they are easy to break and produce crashes or blank screens):
 
@@ -385,6 +392,37 @@ the target's centre dominates. Dropping lifts the leaf out of the split tree and
 beside the target, so the pane keeps its live session and the shell, scrollback and working
 directory travel with it. Esc or a lost capture cancels, hover focus is suppressed while the
 drag runs, and a zoomed tab (which paints only one pane) refuses the drag.
+
+## Settings window
+
+Settings is a window of its own, not a layer over a terminal. `Term/SettingsWindow.cs` owns it:
+a plain `Window` (not a `MainWindow`, so it stays out of "window-save-state" and out of the
+window `gui +new-tab` targets) holding a `Workspace` built with `settingsOnly: true`. That mode
+skips the tab the workspace would otherwise open, builds the settings layer as the whole window
+and never asks "confirm-close-surface" — there is no shell to interrupt. The window is a
+singleton: a second Ctrl+, restores and activates the open one instead of opening another that
+would write the same file.
+
+Two consequences are easy to break:
+
+- A settings window has no panes, so every handler that used to refresh them
+  (`RefreshPaneFonts`, `RefreshPaneVisuals`, the direct `_tabs` loops, and the ones that only
+  wrote the file) ends with `BroadcastSettingsChange()`. It reloads the terminal windows through
+  `App.ReloadOtherWindows`, debounced by 250 ms because the slider and number fields fire on
+  every step, and `SettingsWindow` flushes a pending one when the window closes. Without it a
+  setting would only live in the file until the next restart.
+- The page is built after the font list is ready, so the chrome behind it is collapsed until
+  `ActivateSettingsTab` runs, and `OnKey` returns early in a settings-only workspace: nothing may
+  open a tab, a window or the palette in a window that has no terminal. A config change from a
+  peer window rebuilds the page only while no dialog, flyout or shortcut capture owns it
+  (`RefreshSettingsPageIfStale`), so an edit in progress is never thrown away.
+
+The settings window is not a terminal, so two window settings deliberately do not reach it:
+it always uses the compact frame (`Workspace.CompactDensity` forces it for `_settingsOnly`),
+so the page fills the window edge to edge whatever the terminal windows do; and
+`ApplyBackgroundOpacity` returns early for it, so the page stays one opaque surface instead of
+showing a translucent frame around itself. Its `background-opacity` and `window-backdrop`
+choices still reach the terminal windows through the usual broadcast.
 
 ## Quick terminal
 
