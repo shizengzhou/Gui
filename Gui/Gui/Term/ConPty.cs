@@ -93,6 +93,12 @@ internal sealed partial class ConPty : IDisposable
     private readonly IntPtr _process;
     private readonly Thread _reader;
     private readonly long _startedTicks;
+    /// <summary>Set by Dispose so the reader and the exit watcher stop at once.</summary>
+    private readonly ManualResetEvent _stop = new(false);
+    private Thread? _watcher;
+    private bool _readerStarted;
+    private uint _readerThreadId;
+    private uint _watcherThreadId;
     /// <summary>
     /// 1 once Dispose has claimed the instance, 0 while it runs. Stop() on the UI thread and
     /// the orphan path on the reader thread can reach Dispose at the same time, so the flag
@@ -195,7 +201,11 @@ internal sealed partial class ConPty : IDisposable
     /// Starts pumping PTY output. Call this after subscribing to <see cref="OutputReceived"/>,
     /// otherwise the shell banner can be read (and dropped) before anyone listens.
     /// </summary>
-    public void BeginRead() => _reader.Start();
+    public void BeginRead()
+    {
+        _readerStarted = true;
+        _reader.Start();
+    }
 
     public static ConPty Start(string commandLine, short cols, short rows, string? workingDirectory = null,
         IReadOnlyList<(string Name, string Value)>? environment = null, string term = "",
@@ -391,10 +401,12 @@ internal sealed partial class ConPty : IDisposable
         var thread = new Thread(() =>
         {
             const uint WaitTimeout = 0x102;
-            while (!IsDisposed)
-            {
-                if (WaitForSingleObject(_process, 250) != WaitTimeout) break;
-            }
+            Volatile.Write(ref _watcherThreadId, GetCurrentThreadId());
+            IntPtr[] handles = { _process, _stop.SafeWaitHandle.DangerousGetHandle() };
+
+            // Index 0 is the shell, index 1 the stop event Dispose sets, so a teardown wakes this
+            // thread at once instead of at the end of its poll.
+            while (!IsDisposed && WaitForMultipleObjects(2, handles, false, 250) == WaitTimeout) { }
 
             if (IsDisposed) return;
 
@@ -404,8 +416,7 @@ internal sealed partial class ConPty : IDisposable
 
             // The pane closes as soon as this is reported, so give the reader a moment to take
             // whatever the pty flushed; otherwise a command's last lines leave with the pane.
-            Thread.Sleep(150);
-            if (IsDisposed) return;
+            if (_stop.WaitOne(150) || IsDisposed) return;
 
             ProcessExited?.Invoke();
         })
@@ -413,11 +424,16 @@ internal sealed partial class ConPty : IDisposable
             IsBackground = true,
             Name = "gui-pty-exit",
         };
+        _watcher = thread;
         thread.Start();
     }
 
     private unsafe void ReadLoop()
     {
+        // Dispose cancels this thread's read through its OS id, which a managed Thread does not
+        // expose.
+        Volatile.Write(ref _readerThreadId, GetCurrentThreadId());
+
         var buffer = new byte[64 * 1024];
         try
         {
@@ -440,8 +456,13 @@ internal sealed partial class ConPty : IDisposable
         {
             // The output pipe closes when the child goes away, but "gone" is not the same as
             // "reaped": wait for the process briefly so the code is the real one rather than
-            // STILL_ACTIVE, and stamp the runtime before anyone reacts to the exit.
-            WaitForSingleObject(_process, 2000);
+            // STILL_ACTIVE, and stamp the runtime before anyone reacts to the exit. The stop
+            // event ends that wait early, so a teardown never has this thread touch a process
+            // handle that is about to be closed.
+            IntPtr[] handles = { _process, _stop.SafeWaitHandle.DangerousGetHandle() };
+            WaitForMultipleObjects(2, handles, false, 2000);
+            if (IsDisposed) return;
+
             if (GetExitCodeProcess(_process, out uint code) && code != StillActive)
                 ExitCode = (int)code;
             Runtime = TimeSpan.FromMilliseconds(Environment.TickCount64 - _startedTicks);
@@ -493,11 +514,60 @@ internal sealed partial class ConPty : IDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
 
+        _stop.Set();
+
+        // Closing a handle another thread is blocked on is undefined behaviour, and the value may
+        // already be recycled by the time that thread wakes. The reader is blocked in ReadFile
+        // on the output pipe and the watcher on the process handle, so both are woken and joined
+        // first; a handle whose thread would not stop is left open rather than closed under it.
+        // The orphan path reaches this from the reader thread itself, where joining would throw
+        // and is pointless: that thread is running this method, not blocked on a handle.
+        uint self = GetCurrentThreadId();
+        bool readerStopped = self == Volatile.Read(ref _readerThreadId) || StopReader();
+
+        // The console host holds the far ends of both pipes: closing the pseudo console is what
+        // makes a reader that is between reads see EOF, and it touches none of our own handles.
         try { ClosePseudoConsole(_pseudoConsole); } catch { }
         try { TerminateProcess(_process, 0); } catch { }
-        if (_process != IntPtr.Zero) Win32.CloseHandle(_process);
+
+        bool watcherStopped = _watcher is null || self == Volatile.Read(ref _watcherThreadId) ||
+            _watcher.Join(500);
+
+        if (watcherStopped && _process != IntPtr.Zero) Win32.CloseHandle(_process);
         if (_inputWrite != IntPtr.Zero) Win32.CloseHandle(_inputWrite);
-        if (_outputRead != IntPtr.Zero) Win32.CloseHandle(_outputRead);
+        if (readerStopped && _outputRead != IntPtr.Zero) Win32.CloseHandle(_outputRead);
+
+        if (!readerStopped) Diag.Warn("pty.dispose", "the reader thread did not stop; its output pipe stays open");
+        if (!watcherStopped) Diag.Warn("pty.dispose", "the exit watcher did not stop; the process handle stays open");
+
+        if (readerStopped && watcherStopped) _stop.Dispose();
+    }
+
+    /// <summary>
+    /// Cancels the read the reader thread is blocked in and waits for it to end. A synchronous
+    /// ReadFile only unblocks through CancelSynchronousIo, which needs the thread's OS handle;
+    /// the reader records its own id for exactly this.
+    /// </summary>
+    private bool StopReader()
+    {
+        // A thread that was never started cannot be joined, and has nothing to stop.
+        if (!_readerStarted) return true;
+
+        for (int attempt = 0; attempt < 3 && _reader.IsAlive; attempt++)
+        {
+            IntPtr thread = OpenThread(ThreadTerminate, false, Volatile.Read(ref _readerThreadId));
+            if (thread != IntPtr.Zero)
+            {
+                try { CancelSynchronousIo(thread); } catch { }
+                Win32.CloseHandle(thread);
+            }
+
+            // The reader checks the disposed flag before every read, so once it wakes it cannot
+            // start another one; a second cancel covers a read that began in between.
+            if (_reader.Join(200)) return true;
+        }
+
+        return !_reader.IsAlive;
     }
 
     // ---------------- Win32 ----------------
@@ -628,7 +698,21 @@ internal sealed partial class ConPty : IDisposable
     private static extern bool TerminateProcess(IntPtr process, uint exitCode);
 
     [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
+    private static extern uint WaitForMultipleObjects(uint count, IntPtr[] handles,
+        [MarshalAs(UnmanagedType.Bool)] bool waitAll, uint milliseconds);
+
+    private const uint ThreadTerminate = 0x0001;
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenThread(uint access, [MarshalAs(UnmanagedType.Bool)] bool inheritHandle,
+        uint threadId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CancelSynchronousIo(IntPtr thread);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
