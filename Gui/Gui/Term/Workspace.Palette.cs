@@ -2156,16 +2156,16 @@ public sealed partial class Workspace
 
         _updatePillText = new TextBlock
         {
-            FontSize = Theme.FontBody,
+            FontSize = 14,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            MaxWidth = 420,
+            MaxWidth = 480,
         };
         _updatePillSpinTransform = new RotateTransform();
         _updatePillIcon = new FontIcon
         {
             FontFamily = new FontFamily("Segoe MDL2 Assets"),
-            FontSize = Theme.FontSmall,
+            FontSize = 14,
             VerticalAlignment = VerticalAlignment.Center,
             RenderTransform = _updatePillSpinTransform,
             RenderTransformOrigin = new Point(0.5, 0.5),
@@ -2173,7 +2173,7 @@ public sealed partial class Workspace
         var row = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 8,
+            Spacing = 10,
             VerticalAlignment = VerticalAlignment.Center,
         };
         // The close button stays available in every state, including a persistent
@@ -2182,13 +2182,13 @@ public sealed partial class Workspace
         {
             FontFamily = new FontFamily("Segoe MDL2 Assets"),
             Glyph = "\uE711",
-            FontSize = 8,
+            FontSize = 10,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        var close = new ChromeButton(_updatePillCloseIcon, 18, 18, new CornerRadius(9))
+        var close = new ChromeButton(_updatePillCloseIcon, 22, 22, new CornerRadius(11))
         {
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(2, 0, -2, 0),
+            Margin = new Thickness(4, 0, -4, 0),
         };
         close.SetColors(Theme.TextFaint, hoverFill: Theme.ChipHover);
         close.SetAccessibleName(Strings.UpdateDismiss);
@@ -2203,10 +2203,10 @@ public sealed partial class Workspace
         _updatePill = new Border
         {
             CornerRadius = new CornerRadius(Theme.RadiusSurface),
-            Padding = new Thickness(10, 4, 10, 4),
+            Padding = new Thickness(14, 8, 14, 8),
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Bottom,
-            Margin = new Thickness(0, 0, 16, 16),
+            Margin = new Thickness(0, 0, 20, 20),
             Visibility = Visibility.Collapsed,
             Child = row,
             Shadow = new ThemeShadow(),
