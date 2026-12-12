@@ -240,14 +240,15 @@ public sealed partial class Workspace
 
         // Fluent's own text and surface brushes, for the controls the page still borrows from it
         // (the hyperlink, the field popups): take the theme's values so nothing stays neutral
-        // black or white next to our tokens.
+        // black or white next to our tokens. A popup is a card over the terminal content column,
+        // so it takes the card step instead of the column's own surface.
         _settingsLayer.Resources["TextFillColorPrimaryBrush"] = TextStrongBrush();
         _settingsLayer.Resources["TextFillColorSecondaryBrush"] = TextBodyBrush();
         _settingsLayer.Resources["TextFillColorTertiaryBrush"] = TextFaintBrush();
-        _settingsLayer.Resources["CardBackgroundFillColorDefaultBrush"] = TermBgBrush();
-        _settingsLayer.Resources["CardBackgroundFillColorSecondaryBrush"] = TermBgBrush();
+        _settingsLayer.Resources["CardBackgroundFillColorDefaultBrush"] = SettingsCardFillBrush();
+        _settingsLayer.Resources["CardBackgroundFillColorSecondaryBrush"] = SettingsCardFillBrush();
         _settingsLayer.Resources["CardStrokeColorDefaultBrush"] = PanelStrokeBrush();
-        _settingsLayer.Resources["LayerFillColorDefaultBrush"] = TermBgBrush();
+        _settingsLayer.Resources["LayerFillColorDefaultBrush"] = SettingsCardFillBrush();
 
         // The About card's repository link is a HyperlinkButton, which takes the system accent.
         Brush linkAccent = AccentBrush();
@@ -255,10 +256,12 @@ public sealed partial class Workspace
         _settingsLayer.Resources["HyperlinkButtonForegroundPointerOver"] = linkAccent;
         _settingsLayer.Resources["HyperlinkButtonForegroundPressed"] = linkAccent;
 
+        // The card carries the window surface, which is what the rail shows through: the rail
+        // stays transparent and the content column paints the terminal surface on top of it.
         var card = new Border
         {
             CornerRadius = new CornerRadius(CompactDensity ? 0 : Theme.RadiusSurface),
-            Background = TermBgBrush(),
+            Background = CardFillBrush(),
             BorderBrush = PanelStrokeBrush(),
             BorderThickness = new Thickness(CompactDensity ? 0 : 1),
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -372,8 +375,8 @@ public sealed partial class Workspace
         AutomationProperties.SetName(_settingsSearchBox, Strings.SettingsSearch);
 
         // The search field sits on the rail rather than on a card, so it takes the rail's own
-        // ramp step. The page-wide field fill is derived from the content column, which would
-        // put a grey slab on the near-black dark rail.
+        // ramp step. The page-wide field fill is derived from the terminal content column,
+        // which would sink the field below the window surface the rail rests on.
         foreach (string key in new[]
                  {
                      "TextControlBackground", "TextControlBackgroundFocused",
@@ -517,12 +520,12 @@ public sealed partial class Workspace
 
     private Grid BuildSettingsMain()
     {
-        // The content column sits on the window background (the same surface the chrome and
-        // the content island use), so it reads as part of the window while the rail and the
-        // rows keep the terminal surface. Its right corners follow the card's rounding.
+        // The content column carries the terminal surface, so it reads as the terminal content
+        // of the page while the rail around it keeps the window surface. Its right corners
+        // follow the card's rounding.
         var main = new Grid
         {
-            Background = CardFillBrush(),
+            Background = TermBgBrush(),
             CornerRadius = CompactDensity
                 ? new CornerRadius(0)
                 : new CornerRadius(0, Theme.RadiusSurface, Theme.RadiusSurface, 0),
