@@ -101,8 +101,19 @@ internal static class DragBar
 
     public static void Destroy(IntPtr bar)
     {
-        if (bar != IntPtr.Zero) DestroyWindow(bar);
+        if (bar == IntPtr.Zero) return;
+
+        // Windows recycles the handle of a destroyed window, and Place() trusts these tables to
+        // say what is already on screen: a stale entry makes the next bar that lands on the same
+        // handle believe it is shown at the same rect, so it skips the very SetWindowPos and
+        // ShowWindow that would make it visible.
+        Placed.Remove(bar);
+        Shown.Remove(bar);
+        DestroyWindow(bar);
     }
+
+    /// <summary>Whether either table still has an entry for this bar.</summary>
+    internal static bool IsRemembered(IntPtr bar) => Shown.Contains(bar) || Placed.ContainsKey(bar);
 
     private static void Register()
     {
