@@ -937,7 +937,8 @@ public sealed partial class Workspace
     /// </summary>
     private void ApplyPaneInsets(Tab tab)
     {
-        if (_placement == TabPlacement.Top)
+        // Fullscreen hides the caption buttons, so nothing covers the island's corner any more.
+        if (_placement == TabPlacement.Top || _fullScreen)
         {
             ForEachPane(tab, pane =>
             {

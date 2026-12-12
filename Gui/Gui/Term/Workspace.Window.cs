@@ -60,6 +60,39 @@ public sealed partial class Workspace
     /// <summary>True while the system runs a caption move or a frame resize loop.</summary>
     private bool _inMoveLoop;
 
+    /// <summary>True while the window is a fullscreen presenter: the XAML title strip is gone.</summary>
+    private bool _fullScreen;
+
+    /// <summary>
+    /// The window's placement before it went fullscreen: its restored rect and how it was shown.
+    /// Windows keeps that for the presenter it left, so the fresh borderless presenter this
+    /// window returns to has nothing to restore and it would stay at the screen's bounds; the
+    /// placement puts it back, maximized or not.
+    /// </summary>
+    private WindowPlacement _windowedPlacement;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowPlacement
+    {
+        public int Length;
+        public int Flags;
+        public int ShowCommand;
+        public Win32.POINT MinPosition;
+        public Win32.POINT MaxPosition;
+        public int NormalLeft;
+        public int NormalTop;
+        public int NormalRight;
+        public int NormalBottom;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowPlacement(IntPtr hwnd, ref WindowPlacement placement);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPlacement(IntPtr hwnd, ref WindowPlacement placement);
+
     /// <summary>
     /// True while a split boundary is dragged by its grip. The caption regions and the window
     /// drag strips do not follow a divider, so registering them again on every pointer frame
@@ -229,7 +262,9 @@ public sealed partial class Workspace
     /// </summary>
     private void UpdateDragBar(double scale)
     {
-        if (_quickTerminal)
+        // A drop-down has no title band to drag, and a fullscreen window has no frame to move it
+        // against: both take every bar down.
+        if (_quickTerminal || _fullScreen)
         {
             _captionRects.Clear();
             foreach (IntPtr idle in _dragBars) DragBar.Hide(idle);
@@ -892,11 +927,68 @@ public sealed partial class Workspace
             // Back to the normal window: the default presenter would carry the system title
             // bar again, so the borderless one from ApplyBorderless is reapplied instead.
             ApplyBorderlessPresenter();
+            RestoreWindowedPlacement();
+            SyncFullScreenChrome();
         }
         else
         {
+            RememberWindowedPlacement();
             _appWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
+            SyncFullScreenChrome();
         }
+    }
+
+    /// <summary>The placement the window has right now, taken before it goes fullscreen.</summary>
+    private void RememberWindowedPlacement()
+    {
+        if (_hwnd == IntPtr.Zero) return;
+
+        // The frame's own coordinates, the same ones SetWindowPlacement puts back: the AppWindow
+        // size/position pair and this API disagree about DPI, and a round trip through both put
+        // the window back at twice its size on a 200% display.
+        var placement = new WindowPlacement { Length = Marshal.SizeOf<WindowPlacement>() };
+        _windowedPlacement = GetWindowPlacement(_hwnd, ref placement) ? placement : default;
+    }
+
+    /// <summary>Puts the window back where it was before fullscreen, maximized or not.</summary>
+    private void RestoreWindowedPlacement()
+    {
+        if (_hwnd == IntPtr.Zero || _windowedPlacement.Length == 0) return;
+
+        try
+        {
+            SetWindowPlacement(_hwnd, ref _windowedPlacement);
+        }
+        catch (Exception error)
+        {
+            Diag.LogException("Workspace.RestoreWindowedPlacement", error);
+        }
+    }
+
+    /// <summary>
+    /// Fullscreen has no title bar of its own, so the XAML strip that stands in for one - the
+    /// tab chips, the rail's tools and the three window buttons - goes away, together with the
+    /// native drag bands and the buttons' non-client regions. The settings page draws its own
+    /// copy of the buttons and hides those too; a drop-down has no chrome at all and is never
+    /// fullscreen.
+    /// </summary>
+    private void SyncFullScreenChrome()
+    {
+        if (_quickTerminal) return;
+
+        _fullScreen = _appWindow is not null &&
+            _appWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen;
+
+        if (_header is not null)
+            _header.Visibility = _fullScreen ? Visibility.Collapsed : Visibility.Visible;
+
+        foreach (ChromeButton button in _settingsCaptionButtons)
+            button.Visibility = _fullScreen ? Visibility.Collapsed : Visibility.Visible;
+
+        // No captions are left for the corner panes to keep clear of, and nothing on screen is
+        // left for a drag band or a non-client region to describe.
+        foreach (Tab tab in _tabs) ApplyPaneInsets(tab);
+        InvalidateNonClientRegions();
     }
 
     /// <summary>

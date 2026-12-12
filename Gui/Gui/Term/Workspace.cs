@@ -553,12 +553,19 @@ public sealed partial class Workspace
             _appWindow.Changed += (_, args) =>
             {
                 if (args.DidSizeChange) UpdateMaximizeIcon();
+                // A saved state, "fullscreen = true" and "reset_window_size" all change the
+                // presenter without going through ToggleFullscreen.
+                if (args.DidPresenterChange) SyncFullScreenChrome();
             };
         }
         catch (Exception error)
         {
             Diag.LogException("Workspace.Attach.appWindow", error);
         }
+
+        // The window may already be fullscreen (a restored state or "fullscreen = true"), which
+        // happened before the Changed handler above could see it.
+        SyncFullScreenChrome();
 
         if (_initialTab is { } moved)
         {
@@ -962,6 +969,8 @@ public sealed partial class Workspace
 
             _root.Children.Clear();
             BuildChrome();
+            // A rebuilt header is a new element and starts out visible.
+            SyncFullScreenChrome();
         });
 
         PlacementStep("ws.placement.chips", () =>

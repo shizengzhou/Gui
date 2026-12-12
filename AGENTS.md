@@ -108,6 +108,14 @@ dotnet run --project tests/Gui.PerfTests -c Release
 # and read back through UI Automation.
 ./tests/tab-rename.ps1
 
+# Fullscreen, from the outside: Ctrl+Enter has to take the strip this app draws in place of a
+# title bar (tab chips and the three window buttons) off screen and fill the monitor, and the
+# same chord has to put the window back on the exact rect it had - maximized or not. Without
+# that the window stayed at the screen's bounds and fullscreen looked impossible to leave. The
+# probe asks for per-monitor-v2 awareness before it measures, because GetWindowRect virtualizes
+# below that and the numbers mix two scales.
+./tests/fullscreen.ps1
+
 # The close-confirmation dialog, from the outside: "confirm-close-surface = always" puts a
 # ContentDialog on window close, and Enter must activate its default Close button. A window
 # root PreviewKeyDown marking Enter handled used to keep the window open. The check drives the
