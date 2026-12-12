@@ -104,6 +104,9 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
     /// </summary>
     private readonly Dictionary<(string Text, int Face), RunSegment[]?> _segments = new();
 
+    /// <summary>Scratch space for the points of one built-in glyph's path.</summary>
+    private readonly Vector2[] _builtinPath = new Vector2[8];
+
     /// <summary>"background-image": decoded once and shared by every pane that uses it.</summary>
     private CanvasBitmap? _backgroundImage;
     private BackgroundImageLease? _backgroundImageLease;
@@ -1335,6 +1338,12 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
     /// <summary>A cell whose box-drawing character is drawn as strokes instead of a glyph.</summary>
     private readonly record struct BoxCell(int Col, BoxSpec Spec, Color Fg);
 
+    /// <summary>A cell whose block element is drawn as fills instead of a glyph.</summary>
+    private readonly record struct BlockCell(int Col, BlockSpec Spec, Color Fg);
+
+    /// <summary>A cell whose built-in glyph is drawn from its own primitives.</summary>
+    private readonly record struct BuiltinCell(int Col, GlyphInstruction[] Instructions, Color Fg);
+
     /// <summary>One viewport row's resolved runs, kept for the background and text passes.</summary>
     private sealed class RowRuns
     {
@@ -1342,6 +1351,8 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
         public required List<Run> Runs;
         public required List<ShapeCell> Shapes;
         public required List<BoxCell> Boxes;
+        public required List<BlockCell> Blocks;
+        public required List<BuiltinCell> Builtins;
 
         /// <summary>
         /// Cells each column of this row spans, from the library's own width (2 for a wide
@@ -1543,6 +1554,8 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
                 var runs = new List<Run>(16);
                 var shapes = new List<ShapeCell>(0);
                 var boxes = new List<BoxCell>(0);
+                var blocks = new List<BlockCell>(0);
+                var builtins = new List<BuiltinCell>(0);
                 int col = 0;
                 bool spacer = false;
                 byte[]? widths = null;
@@ -1672,6 +1685,28 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
                         text = " ";
                     }
 
+                    // Block elements are filled from the cell geometry for the same reason: a
+                    // font's full block rarely spans the exact cell, so a bar or a shade ramp
+                    // gets a ragged edge, and one rune falling back to another face is enough
+                    // to make its height disagree with its neighbours'.
+                    if (text.Length == 1 && BlockElements.TryGet(text[0], out BlockSpec block) && !style.Invisible)
+                    {
+                        blocks.Add(new BlockCell(col, block, textFg));
+                        text = " ";
+                    }
+
+                    // The rest of the Powerline symbols and the whole legacy-computing block are
+                    // geometry too, but outside the BMP: the cell holds a surrogate pair, so the
+                    // lookup goes through the code point instead of a char.
+                    if (!style.Invisible && !wide && text.Length > 0 &&
+                        Rune.TryGetRuneAt(text, 0, out Rune cellRune) &&
+                        BuiltinGlyphs.TryGet(cellRune.Value, out GlyphInstruction[] primitives) &&
+                        BuiltinGlyphs.IsDrawable(primitives))
+                    {
+                        builtins.Add(new BuiltinCell(col, primitives, textFg));
+                        text = " ";
+                    }
+
                     // Box drawing is stroked from the cell geometry, the way Ghostty draws
                     // it: the lines land on the cell edges whatever the font's outline does,
                     // and "adjust-box-thickness" gets a thickness to change.
@@ -1742,6 +1777,8 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
                     Runs = runs,
                     Shapes = shapes,
                     Boxes = boxes,
+                    Blocks = blocks,
+                    Builtins = builtins,
                     Widths = widths,
                     HasSelection = hasSelection,
                     Selection = selection,
@@ -1835,6 +1872,15 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
         // cell's width on the grid.
         foreach (RowRuns row in rowRuns)
             DrawBoxCells(ds, row, cellW, cellH);
+
+        // Block-element fills sit in the same layer, over the (space) glyph that keeps the
+        // cell's width on the grid.
+        foreach (RowRuns row in rowRuns)
+            DrawBlockCells(ds, row, cellW, cellH);
+
+        // The built-in glyphs are drawn last, in the same layer as the other two.
+        foreach (RowRuns row in rowRuns)
+            DrawBuiltinCells(ds, row, cellW, cellH);
 
         DrawImageLayer(ds, resources, graphics, GhosttyNative.IMAGE_LAYER_ABOVE_TEXT, cellW, cellH);
         PruneImages();
@@ -2220,6 +2266,145 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
                 if (hasUp) Vertical(cx, rowTop, cy, Thickness(spec.Up));
                 if (hasDown) Vertical(cx, cy, rowBottom, Thickness(spec.Down));
             }
+        }
+    }
+
+    /// <summary>
+    /// Draws the block-element cells as fills. Every edge is snapped to the device pixel grid,
+    /// so a bar built from U+2581..U+2588 tiles without seams and a shade covers exactly the
+    /// cell the font's glyph would have spilled out of.
+    /// </summary>
+    private void DrawBlockCells(CanvasDrawingSession ds, RowRuns row, float cellW, float cellH)
+    {
+        if (row.Blocks.Count == 0) return;
+
+        float s = _rasterizationScale <= 0f ? 1f : _rasterizationScale;
+        float pixel = 1f / s;
+        float Snap(float dip) => MathF.Round(dip * s) / s;
+
+        float rowTop = Snap(row.ViewportY * cellH);
+        float rowBottom = Snap((row.ViewportY + 1) * cellH);
+
+        foreach (BlockCell cell in row.Blocks)
+        {
+            float left = Snap(cell.Col * cellW);
+            float right = Snap((cell.Col + 1) * cellW);
+            float width = right - left;
+            float height = rowBottom - rowTop;
+
+            // The three shades are the one part of the block that cannot be a plain fill: they
+            // cover a quarter, a half and three quarters of the cell, which the foreground
+            // reaches through its alpha, the way Windows Terminal's own D2D path does it.
+            Color color = cell.Fg;
+            if (cell.Spec.Shade != BlockShade.None)
+                color.A = (byte)MathF.Round(255f * cell.Spec.Coverage);
+
+            void Fill(BlockRect rect)
+            {
+                if (rect.IsEmpty) return;
+
+                float x0 = Snap(left + width * rect.Left / 8f);
+                float y0 = Snap(rowTop + height * rect.Top / 8f);
+                float x1 = Snap(left + width * rect.Right / 8f);
+                float y1 = Snap(rowTop + height * rect.Bottom / 8f);
+                ds.FillRectangle(new Rect(x0, y0,
+                    MathF.Max(pixel, x1 - x0), MathF.Max(pixel, y1 - y0)), color);
+            }
+
+            Fill(cell.Spec.First);
+            Fill(cell.Spec.Second);
+        }
+    }
+
+    /// <summary>
+    /// Draws the built-in glyph cells (the Powerline symbols U+E0B8..U+E0BF and the legacy
+    /// computing block) from their own primitives. Every path instruction of one cell feeds a
+    /// single figure, so a triangle is one fill and a separator one stroke.
+    /// </summary>
+    private void DrawBuiltinCells(CanvasDrawingSession ds, RowRuns row, float cellW, float cellH)
+    {
+        if (row.Builtins.Count == 0) return;
+
+        float s = _rasterizationScale <= 0f ? 1f : _rasterizationScale;
+        float pixel = 1f / s;
+        float Snap(float dip) => MathF.Round(dip * s) / s;
+
+        float rowTop = Snap(row.ViewportY * cellH);
+        float rowBottom = Snap((row.ViewportY + 1) * cellH);
+
+        // The same light stroke the box-drawing pass uses, so a slash separator and a box line
+        // weigh the same and "adjust-box-thickness" moves both.
+        float light = MathF.Max(pixel, Snap(MathF.Max(1f, MathF.Round(cellH * 0.0625f * s) / s)));
+        if (_config is not null)
+            light = MathF.Max(pixel, Snap(_config.BoxThicknessAdjust.Apply(light, s)));
+
+        foreach (BuiltinCell cell in row.Builtins)
+        {
+            float left = Snap(cell.Col * cellW);
+            float right = Snap((cell.Col + 1) * cellW);
+            var geometry = new GlyphCell(left, rowTop, right - left, rowBottom - rowTop, light, s);
+
+            int pathCount = 0;
+            bool pathFilled = false;
+
+            foreach (GlyphInstruction instruction in cell.Instructions)
+            {
+                GlyphEndpoints ends = geometry.Endpoints(instruction);
+
+                switch (instruction.Shape)
+                {
+                    case GlyphShape.Filled025:
+                    case GlyphShape.Filled050:
+                    case GlyphShape.Filled075:
+                    case GlyphShape.Filled100:
+                    case GlyphShape.Invert050:
+                    {
+                        Color shade = cell.Fg;
+                        shade.A = (byte)MathF.Round(255f * BuiltinGlyphs.ShadeAlpha(instruction.Shape));
+                        ds.FillRectangle(new Rect(ends.BegX, ends.BegY,
+                            MathF.Max(pixel, ends.EndX - ends.BegX),
+                            MathF.Max(pixel, ends.EndY - ends.BegY)), shade);
+                        break;
+                    }
+
+                    case GlyphShape.LightLine:
+                    case GlyphShape.HeavyLine:
+                        ds.DrawLine(new Vector2(ends.BegX, ends.BegY), new Vector2(ends.EndX, ends.EndY),
+                            cell.Fg, ends.LineWidth);
+                        break;
+
+                    case GlyphShape.EmptyRect:
+                        ds.DrawRectangle(new Rect(ends.BegX, ends.BegY,
+                            ends.EndX - ends.BegX, ends.EndY - ends.BegY), cell.Fg, ends.LineWidth);
+                        break;
+
+                    case GlyphShape.RoundRect:
+                        ds.DrawRoundedRectangle(new Rect(ends.BegX, ends.BegY,
+                            ends.EndX - ends.BegX, ends.EndY - ends.BegY),
+                            geometry.CornerRadius, geometry.CornerRadius, cell.Fg, ends.LineWidth);
+                        break;
+
+                    case GlyphShape.ClosedFilledPath:
+                    case GlyphShape.OpenLinePath:
+                        pathFilled = instruction.Shape == GlyphShape.ClosedFilledPath;
+                        if (instruction.HasBeg && pathCount < _builtinPath.Length)
+                            _builtinPath[pathCount++] = new Vector2(ends.BegX, ends.BegY);
+                        if (instruction.HasEnd && pathCount < _builtinPath.Length)
+                            _builtinPath[pathCount++] = new Vector2(ends.EndX, ends.EndY);
+                        break;
+                }
+            }
+
+            if (pathCount < 2) continue;
+
+            using var path = new CanvasPathBuilder(ds);
+            path.BeginFigure(_builtinPath[0]);
+            for (int i = 1; i < pathCount; i++) path.AddLine(_builtinPath[i]);
+            path.EndFigure(pathFilled ? CanvasFigureLoop.Closed : CanvasFigureLoop.Open);
+
+            using CanvasGeometry shape = CanvasGeometry.CreatePath(path);
+            if (pathFilled) ds.FillGeometry(shape, cell.Fg);
+            else ds.DrawGeometry(shape, cell.Fg, light);
         }
     }
 

@@ -38,6 +38,9 @@
     <Compile Include="../../Gui/Gui/Term/SnapshotCache.cs" Link="SnapshotCache.cs" />
     <Compile Include="../../Gui/Gui/Term/PendingOutput.cs" Link="PendingOutput.cs" />
     <Compile Include="../../Gui/Gui/Term/BoxDrawing.cs" Link="BoxDrawing.cs" />
+    <Compile Include="../../Gui/Gui/Term/BlockElements.cs" Link="BlockElements.cs" />
+    <Compile Include="../../Gui/Gui/Term/BuiltinGlyphs.cs" Link="BuiltinGlyphs.cs" />
+    <Compile Include="../../Gui/Gui/Term/BuiltinGlyphs.Table.cs" Link="BuiltinGlyphs.Table.cs" />
     <Compile Include="../../Gui/Gui/Term/Contrast.cs" Link="Contrast.cs" />
     <Compile Include="../../Gui/Gui/Term/KeyRemap.cs" Link="KeyRemap.cs" />
     <Compile Include="../../Gui/Gui/Term/FontCatalog.cs" Link="FontCatalog.cs" />
