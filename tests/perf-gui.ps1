@@ -35,12 +35,17 @@
         ./tests/perf-gui.ps1 -Save
         ./tests/perf-gui.ps1
 
+    Both the build and the measured binary follow the host architecture: ARM64 builds and
+    measures the win-arm64 binary, x64 builds and measures win-x64. -Platform overrides the
+    detection, and -Exe overrides the binary (the platform is then read from its path).
+
     Exit code 1 means a metric moved further than the tolerance. A build is done first unless
     -NoBuild is passed; close any running Gui.exe before that.
 #>
 [CmdletBinding()]
 param(
     [string]$Exe = "",
+    [ValidateSet('x64', 'ARM64')][AllowEmptyString()][string]$Platform = "",
     [int]$Runs = 3,
     [int]$IdleSeconds = 10,
     [int]$ChurnTabs = 10,
@@ -53,10 +58,44 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-if ([string]::IsNullOrEmpty($Exe)) {
-    $Exe = Join-Path $root 'Gui/Gui/bin/x64/Release/net10.0-windows10.0.19041.0/win-x64/Gui.exe'
+
+function Get-SystemPlatform {
+    # OSArchitecture is the OS's, not this process's: a 32-bit or emulated PowerShell sees
+    # the same value, whereas PROCESSOR_ARCHITECTURE would report the process architecture.
+    # The type is missing on older Windows PowerShell, so fall back to the env variables;
+    # PROCESSOR_ARCHITEW6432, when set, holds the OS architecture behind a WOW64 process.
+    try {
+        $osArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+        if ($osArch -eq [System.Runtime.InteropServices.Architecture]::Arm64) { return 'ARM64' }
+        if ($osArch -eq [System.Runtime.InteropServices.Architecture]::X64) { return 'x64' }
+    } catch { }
+    $arch = $env:PROCESSOR_ARCHITEW6432
+    if ([string]::IsNullOrEmpty($arch)) { $arch = $env:PROCESSOR_ARCHITECTURE }
+    if ($arch -match 'ARM64') { return 'ARM64' }
+    return 'x64'
 }
-$baselinePath = if ([string]::IsNullOrEmpty($BaselinePath)) { Join-Path $PSScriptRoot 'perf-gui-baseline.json' } else { $BaselinePath }
+
+function Get-PlatformFromExe([string]$path) {
+    if ($path -match '(?:^|[\\/])(?:win-arm64|ARM64)(?:[\\/]|$)') { return 'ARM64' }
+    if ($path -match '(?:^|[\\/])win-x64(?:[\\/]|$)') { return 'x64' }
+    return ''
+}
+
+$targetPlatform = $Platform
+if ([string]::IsNullOrEmpty($targetPlatform)) { $targetPlatform = Get-PlatformFromExe $Exe }
+if ([string]::IsNullOrEmpty($targetPlatform)) { $targetPlatform = Get-SystemPlatform }
+$rid = if ($targetPlatform -eq 'ARM64') { 'win-arm64' } else { 'win-x64' }
+
+if ([string]::IsNullOrEmpty($Exe)) {
+    $Exe = Join-Path $root "Gui/Gui/bin/$targetPlatform/Release/net10.0-windows10.0.19041.0/$rid/Gui.exe"
+}
+# A machine that can run both (ARM64 with x64 emulation) must not compare one architecture
+# against a baseline recorded by the other. Keep the original name for x64 so existing
+# per-machine baselines keep working.
+$baselinePath = if ([string]::IsNullOrEmpty($BaselinePath)) {
+    if ($targetPlatform -eq 'ARM64') { Join-Path $PSScriptRoot 'perf-gui-arm64-baseline.json' }
+    else { Join-Path $PSScriptRoot 'perf-gui-baseline.json' }
+} else { $BaselinePath }
 
 $Tolerance = [ordered]@{ startup = 0.50; shell = 0.50; idleCpu = 1.00; privateMb = 0.25 }
 
@@ -91,8 +130,8 @@ if ($existing) {
 }
 
 if (-not $NoBuild) {
-    Write-Host 'building Release x64...'
-    & dotnet build (Join-Path $root 'Gui/Gui/Gui.csproj') -c Release -p:Platform=x64 -v q --nologo
+    Write-Host "building Release $targetPlatform..."
+    & dotnet build (Join-Path $root 'Gui/Gui/Gui.csproj') -c Release -p:Platform=$targetPlatform -v q --nologo
     if ($LASTEXITCODE -ne 0) { throw "build failed ($LASTEXITCODE)" }
 }
 

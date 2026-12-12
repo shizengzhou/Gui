@@ -58,7 +58,8 @@ dotnet test tests/Gui.LogicTests -c Release
 dotnet run --project tests/Gui.PerfTests -c Release
 
 # Performance regression, GUI side (start-up, shell hand-off, idle CPU, private bytes);
-# builds Release x64 unless -NoBuild, records the baseline with -Save. The churn phases ask
+# builds Release for the host architecture (x64 / ARM64, override with -Platform) unless
+# -NoBuild, records the baseline with -Save. The churn phases ask
 # the app for a "gc" on its control pipe before each reading; splitRetainedMb is the growth
 # between two equal open/close rounds, so a pane that stays alive after closing shows up
 # while GC lag and the allocator's high-water mark do not.
