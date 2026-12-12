@@ -326,12 +326,19 @@ public sealed partial class Workspace
     /// <summary>
     /// Hands keyboard focus to the page's own owner instead of the first field inside it. A
     /// page built this turn has no template yet and refuses focus, so the move is repeated
-    /// once the dispatcher has run layout.
+    /// once the dispatcher has run layout. A rebuild driven by another window's change must
+    /// not raise this one: focusing a control in a background window activates it, which is
+    /// how the settings window used to come to the front while the user kept working in a
+    /// terminal window.
     /// </summary>
     private void FocusSettingsOwner()
     {
+        if (!_windowActive) return;
         _settingsFocus?.Focus(FocusState.Programmatic);
-        _dispatcher?.TryEnqueue(() => _settingsFocus?.Focus(FocusState.Programmatic));
+        _dispatcher?.TryEnqueue(() =>
+        {
+            if (_windowActive) _settingsFocus?.Focus(FocusState.Programmatic);
+        });
     }
 
     private Border BuildSettingsNav()

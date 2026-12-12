@@ -7,7 +7,9 @@
     so the checks here are about the window rather than the page: Ctrl+, must add a second
     top-level window titled "Settings" while the terminal keeps its tabs, a second Ctrl+,
     must not open a third window, and closing the settings window must leave the terminal
-    window (and its shells) alone.
+    window (and its shells) alone. A config reload in the terminal window must keep the
+    foreground there: the settings page rebuild used to focus a control inside the settings
+    window, and focusing a background window activates it.
 
     It starts its own Gui with the default config files dropped, so the user's keybinds
     cannot change the scenario.
@@ -42,6 +44,14 @@ using System;
 using System.Runtime.InteropServices;
 public static class SettingsWindowProbe {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr handle);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr parent, EnumProc cb, IntPtr l);
+    public delegate bool EnumProc(IntPtr handle, IntPtr param);
+    public static IntPtr[] Children(IntPtr parent) {
+        var list = new System.Collections.Generic.List<IntPtr>();
+        EnumChildWindows(parent, (h, l) => { list.Add(h); return true; }, IntPtr.Zero);
+        return list.ToArray();
+    }
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr handle, int command);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr handle, IntPtr after,
         int x, int y, int width, int height, uint flags);
@@ -72,8 +82,29 @@ public static class SettingsWindowProbe {
 # UIA and user32 must agree on physical pixels for the click to land.
 [SettingsWindowProbe]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null
 
+# The XAML content lives in a child window of the top-level one, so the UIA tree is queried
+# from that child (as tests/osc7501.ps1 does); the top-level window itself exposes only a
+# handful of panes.
+function Get-ContentWindow([IntPtr]$handle) {
+    $best = $handle
+    $bestCount = 0
+    foreach ($child in [SettingsWindowProbe]::Children($handle)) {
+        try {
+            $root = [System.Windows.Automation.AutomationElement]::FromHandle($child)
+            if (-not $root) { continue }
+            $count = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                [System.Windows.Automation.Condition]::TrueCondition).Count
+            if ($count -gt $bestCount) { $bestCount = $count; $best = $child }
+        }
+        catch {
+            # A child that cannot be inspected is simply not the content window.
+        }
+    }
+    return $best
+}
+
 function Get-AutomationRoot([IntPtr]$handle) {
-    return [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+    return [System.Windows.Automation.AutomationElement]::FromHandle((Get-ContentWindow $handle))
 }
 
 # Every top-level window this process owns, with its title and handle.
@@ -216,6 +247,34 @@ try {
             $remaining = @(Get-SettingsWindows $process.Id).Count
             Write-Host "FAIL: a second Ctrl+, left $remaining settings windows, expected 1"
             $failed = $true
+        }
+
+        # A process-wide change driven from the terminal window must not raise the settings
+        # window: its page rebuild hands focus back to a control inside it, and focusing a
+        # background window activates it. Ctrl+Shift+, reloads the config and broadcasts the
+        # reload to every window, without writing anything to the file. The reload also has to
+        # keep the --language=en launch flag: a settings window that reloads without it would
+        # switch the whole process to the system language and the tab chips would lose their
+        # English automation names.
+        Focus-Window $handle
+        Start-Sleep -Milliseconds 500
+        if ([SettingsWindowProbe]::GetForegroundWindow() -ne $handle) {
+            Write-Host 'SKIP: the foreground did not move to the terminal window; reload check skipped'
+        }
+        else {
+            [System.Windows.Forms.SendKeys]::SendWait('^+,')
+            Start-Sleep -Milliseconds 1500
+            $foreground = [SettingsWindowProbe]::GetForegroundWindow()
+            if ($foreground -ne $handle) {
+                $settingsHandles = @(Get-SettingsWindows $process.Id | ForEach-Object { $_.Handle })
+                Write-Host "FAIL: a reload in the terminal window raised another window (foreground $foreground, terminal $handle, settings $settingsHandles)"
+                $failed = $true
+            }
+            $tabsAfterReload = Get-TabCount $handle
+            if ($tabsAfterReload -ne $tabsBefore) {
+                Write-Host "FAIL: a reload in the terminal window left $tabsAfterReload tabs, expected $tabsBefore (the launch overrides were dropped)"
+                $failed = $true
+            }
         }
 
         # Closing the settings window leaves the terminal window and its shells alone.

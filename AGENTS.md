@@ -117,8 +117,12 @@ dotnet run --project tests/Gui.PerfTests -c Release
 
 # Settings opens in a window of its own, from the outside: Ctrl+, adds a second top-level
 # window titled "Settings" while the terminal keeps its tabs, a second Ctrl+, reuses that
-# window, and closing it leaves the terminal window and its shells alone. Read back through
-# UI Automation; like the dialog check it needs no other Gui instance running.
+# window, and closing it leaves the terminal window and its shells alone. A config reload in
+# the terminal window must leave the foreground there (the settings page rebuild used to hand
+# focus back to its own owner, and focusing a background window activates it) and keep the
+# launch flags: a settings window that reloaded without --language flipped the whole process
+# to the system language. Read back through UI Automation, resolved from the XAML content
+# child window; like the dialog check it needs no other Gui instance running.
 ./tests/settings-window.ps1
 
 # The companion CLI, as a process: every +action with redirected output must keep its exit

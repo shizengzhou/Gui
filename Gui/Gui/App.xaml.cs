@@ -59,6 +59,14 @@ public partial class App : Application
     private readonly List<string> _launchOverrides;
 
     /// <summary>
+    /// Those flags, for the windows that build their own workspace (settings, quick terminal):
+    /// a reload has to put them back on top of the file, as the main window does, or the
+    /// process-wide language it selected here would flip to the file's on the first peer reload.
+    /// </summary>
+    internal static IReadOnlyList<string> LaunchOverrides =>
+        Current is App app ? app._launchOverrides : Array.Empty<string>();
+
+    /// <summary>
     /// Set for a second instance started by "gui --key=value" while another Gui is running:
     /// its windows are a scratch view, so they must not overwrite the saved session of the
     /// instance the user is actually working in.

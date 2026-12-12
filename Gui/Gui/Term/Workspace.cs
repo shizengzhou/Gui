@@ -455,6 +455,15 @@ public sealed partial class Workspace
     /// <summary>True once the window's presenter was replaced with the borderless one.</summary>
     private bool _borderlessApplied;
 
+    /// <summary>
+    /// Whether this window holds the foreground. A focus move into a background window
+    /// activates it, so anything that focuses from a peer-driven rebuild checks this first.
+    /// </summary>
+    private bool _windowActive = true;
+
+    private void OnWindowActivated(object sender, Microsoft.UI.Xaml.WindowActivatedEventArgs args) =>
+        _windowActive = args.WindowActivationState != WindowActivationState.Deactivated;
+
     private void OnFirstActivated(object sender, Microsoft.UI.Xaml.WindowActivatedEventArgs args)
     {
         if (_window is not Window window) return;
@@ -546,6 +555,7 @@ public sealed partial class Workspace
         // the same call runs again after the first layout pass and on first activation.
         ApplyBorderless(window);
         window.Activated += OnFirstActivated;
+        window.Activated += OnWindowActivated;
         window.DispatcherQueue.TryEnqueue(() => ApplyBorderless(window));
 
         BuildChrome();

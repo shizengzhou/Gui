@@ -97,7 +97,12 @@ internal sealed class SettingsWindow
         try
         {
             SizeAndCenter(_window);
-            _workspace = new Workspace(Config.Load(), settingsOnly: true);
+            // The settings window resolves the launch flags the terminal window did, and keeps
+            // them for its reloads: a page rebuild driven by another window re-applies them
+            // instead of falling back to the file, which would flip the process-wide language.
+            Config config = Config.Load();
+            if (App.LaunchOverrides.Count > 0) config.ApplyOverrides(App.LaunchOverrides);
+            _workspace = new Workspace(config, settingsOnly: true, launchOverrides: App.LaunchOverrides);
             _workspace.Attach(_root, _window);
 
             _window.AppWindow.Title = Strings.SettingsTitle;
