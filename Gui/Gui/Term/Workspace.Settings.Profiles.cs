@@ -151,6 +151,7 @@ public sealed partial class Workspace
         {
             _profileDialogOpen = false;
             _textPromptOpen = false;
+            RefreshSettingsPageIfStale();
         }
     }
 
@@ -187,7 +188,11 @@ public sealed partial class Workspace
         // would eat the keys that belong to its buttons.
         bool promptWasOpen = _textPromptOpen;
         _textPromptOpen = true;
-        flyout.Closed += (_, _) => _textPromptOpen = promptWasOpen;
+        flyout.Closed += (_, _) =>
+        {
+            _textPromptOpen = promptWasOpen;
+            RefreshSettingsPageIfStale();
+        };
         var buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal,

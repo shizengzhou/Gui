@@ -59,6 +59,14 @@ public partial class App : Application
     private readonly List<string> _launchOverrides;
 
     /// <summary>
+    /// Those flags, for the windows that build their own workspace (settings, quick terminal):
+    /// a reload has to put them back on top of the file, as the main window does, or the
+    /// process-wide language it selected here would flip to the file's on the first peer reload.
+    /// </summary>
+    internal static IReadOnlyList<string> LaunchOverrides =>
+        Current is App app ? app._launchOverrides : Array.Empty<string>();
+
+    /// <summary>
     /// Set for a second instance started by "gui --key=value" while another Gui is running:
     /// its windows are a scratch view, so they must not overwrite the saved session of the
     /// instance the user is actually working in.
@@ -323,6 +331,7 @@ public partial class App : Application
 
         // The drop-down is not in the window list, so it needs its own teardown.
         Term.QuickTerminal.CloseIfOpen();
+        Term.SettingsWindow.CloseIfOpen();
     }
 
     /// <summary>
@@ -509,8 +518,12 @@ public partial class App : Application
         // The drop-down is not a workspace: when the last real window goes, it goes too.
         // Leaving it alive would keep the process running with no main window at all, and
         // once it hides itself there would be nothing on screen and no way back except the
-        // global hotkey.
-        if (_windows.Count == 0) Term.QuickTerminal.CloseIfOpen();
+        // global hotkey. The settings window would keep the process alive just the same.
+        if (_windows.Count == 0)
+        {
+            Term.QuickTerminal.CloseIfOpen();
+            Term.SettingsWindow.CloseIfOpen();
+        }
 
         // A scratch instance started with launch flags leaves the saved session alone.
         if (_noSessionSave) return;
@@ -612,6 +625,7 @@ public partial class App : Application
         }
 
         Term.QuickTerminal.ApplyThemeFrom(config);
+        Term.SettingsWindow.ApplyThemeFrom(config, source);
     }
 
     /// <summary>
@@ -645,6 +659,7 @@ public partial class App : Application
         }
 
         Term.QuickTerminal.ApplySystemTheme();
+        Term.SettingsWindow.ApplySystemTheme();
     }
 
     /// <summary>
@@ -661,5 +676,6 @@ public partial class App : Application
         }
 
         Term.QuickTerminal.ReloadFromPeer();
+        Term.SettingsWindow.ReloadFromPeer(source);
     }
 }

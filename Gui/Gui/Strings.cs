@@ -318,7 +318,6 @@ public static class Strings
     public static string SettingsKeysGroupWindow => Pick("Window", "窗口");
     public static string SettingsKeysGroupApp => Pick("Application", "应用");
     public static string SettingsKeysGroupOther => Pick("Other", "其他");
-    public static string SettingsBack => Pick("Back", "返回");
     public static string SettingsOpenConfig => Pick("Open config file", "打开配置文件");
     public static string AboutRepository => Pick("Repository", "仓库地址");
     public static string AboutCopyRepository => Pick("Copy repository URL", "复制仓库地址");

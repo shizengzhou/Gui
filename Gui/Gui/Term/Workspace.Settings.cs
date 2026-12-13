@@ -8,7 +8,6 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 using Windows.System;
@@ -92,6 +91,9 @@ public sealed partial class Workspace
 
     /// <summary>True while the settings page covers the window body.</summary>
     private bool _settingsActive;
+
+    /// <summary>Another window changed the config while something on this page was being edited.</summary>
+    private bool _settingsPageStale;
 
     private readonly List<SettingsNavEntry> _settingsNavEntries = new();
     private readonly List<(string Title, FrameworkElement View)> _settingsPagesList = new();
@@ -238,14 +240,15 @@ public sealed partial class Workspace
 
         // Fluent's own text and surface brushes, for the controls the page still borrows from it
         // (the hyperlink, the field popups): take the theme's values so nothing stays neutral
-        // black or white next to our tokens.
+        // black or white next to our tokens. A popup is a card over the terminal content column,
+        // so it takes the card step instead of the column's own surface.
         _settingsLayer.Resources["TextFillColorPrimaryBrush"] = TextStrongBrush();
         _settingsLayer.Resources["TextFillColorSecondaryBrush"] = TextBodyBrush();
         _settingsLayer.Resources["TextFillColorTertiaryBrush"] = TextFaintBrush();
-        _settingsLayer.Resources["CardBackgroundFillColorDefaultBrush"] = TermBgBrush();
-        _settingsLayer.Resources["CardBackgroundFillColorSecondaryBrush"] = TermBgBrush();
+        _settingsLayer.Resources["CardBackgroundFillColorDefaultBrush"] = SettingsCardFillBrush();
+        _settingsLayer.Resources["CardBackgroundFillColorSecondaryBrush"] = SettingsCardFillBrush();
         _settingsLayer.Resources["CardStrokeColorDefaultBrush"] = PanelStrokeBrush();
-        _settingsLayer.Resources["LayerFillColorDefaultBrush"] = TermBgBrush();
+        _settingsLayer.Resources["LayerFillColorDefaultBrush"] = SettingsCardFillBrush();
 
         // The About card's repository link is a HyperlinkButton, which takes the system accent.
         Brush linkAccent = AccentBrush();
@@ -253,10 +256,12 @@ public sealed partial class Workspace
         _settingsLayer.Resources["HyperlinkButtonForegroundPointerOver"] = linkAccent;
         _settingsLayer.Resources["HyperlinkButtonForegroundPressed"] = linkAccent;
 
+        // The card carries the window surface, which is what the rail shows through: the rail
+        // stays transparent and the content column paints the terminal surface on top of it.
         var card = new Border
         {
             CornerRadius = new CornerRadius(CompactDensity ? 0 : Theme.RadiusSurface),
-            Background = TermBgBrush(),
+            Background = CardFillBrush(),
             BorderBrush = PanelStrokeBrush(),
             BorderThickness = new Thickness(CompactDensity ? 0 : 1),
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -324,12 +329,19 @@ public sealed partial class Workspace
     /// <summary>
     /// Hands keyboard focus to the page's own owner instead of the first field inside it. A
     /// page built this turn has no template yet and refuses focus, so the move is repeated
-    /// once the dispatcher has run layout.
+    /// once the dispatcher has run layout. A rebuild driven by another window's change must
+    /// not raise this one: focusing a control in a background window activates it, which is
+    /// how the settings window used to come to the front while the user kept working in a
+    /// terminal window.
     /// </summary>
     private void FocusSettingsOwner()
     {
+        if (!_windowActive) return;
         _settingsFocus?.Focus(FocusState.Programmatic);
-        _dispatcher?.TryEnqueue(() => _settingsFocus?.Focus(FocusState.Programmatic));
+        _dispatcher?.TryEnqueue(() =>
+        {
+            if (_windowActive) _settingsFocus?.Focus(FocusState.Programmatic);
+        });
     }
 
     private Border BuildSettingsNav()
@@ -342,33 +354,6 @@ public sealed partial class Workspace
         };
 
         var panel = new StackPanel { Spacing = 2 };
-
-        var backRow = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 9,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        backRow.Children.Add(Glyph('\uE72B', 16, SurfaceIconFaintBrush()));
-        backRow.Children.Add(StyledLabel(Strings.SettingsBack, BodyStyle, TextBodyBrush()));
-
-        // The page closes on release, not on press: collapsing it under the pointer would
-        // leave the release to hit-test whatever the page covered. A button already works
-        // that way, so Click carries the whole rule.
-        var back = new ChromeButton(backRow, double.NaN, 32, new CornerRadius(Theme.RadiusControl))
-        {
-            Padding = new Thickness(10, 0, 10, 0),
-            Margin = new Thickness(0, 0, 0, 6),
-            // The row owns the whole column, like every other row in the nav: a button
-            // sized to its content would leave the hover fill hugging the label.
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Left,
-        };
-        back.SetColors(Theme.PaneIconFaint, hoverFill: Theme.ChipHover);
-        back.SetAccessibleName(Strings.SettingsBack);
-        back.Click += (_, _) => HideSettings();
-        AddSettingsChromeButton(back);
-        panel.Children.Add(back);
 
         panel.Children.Add(new TextBlock
         {
@@ -390,8 +375,8 @@ public sealed partial class Workspace
         AutomationProperties.SetName(_settingsSearchBox, Strings.SettingsSearch);
 
         // The search field sits on the rail rather than on a card, so it takes the rail's own
-        // ramp step. The page-wide field fill is derived from the content column, which would
-        // put a grey slab on the near-black dark rail.
+        // ramp step. The page-wide field fill is derived from the terminal content column,
+        // which would sink the field below the window surface the rail rests on.
         foreach (string key in new[]
                  {
                      "TextControlBackground", "TextControlBackgroundFocused",
@@ -535,12 +520,12 @@ public sealed partial class Workspace
 
     private Grid BuildSettingsMain()
     {
-        // The content column sits on the window background (the same surface the chrome and
-        // the content island use), so it reads as part of the window while the rail and the
-        // rows keep the terminal surface. Its right corners follow the card's rounding.
+        // The content column carries the terminal surface, so it reads as the terminal content
+        // of the page while the rail around it keeps the window surface. Its right corners
+        // follow the card's rounding.
         var main = new Grid
         {
-            Background = CardFillBrush(),
+            Background = TermBgBrush(),
             CornerRadius = CompactDensity
                 ? new CornerRadius(0)
                 : new CornerRadius(0, Theme.RadiusSurface, Theme.RadiusSurface, 0),
@@ -859,11 +844,17 @@ public sealed partial class Workspace
     }
 
     /// <summary>
-    /// Opens the settings page over the window body. Esc or the header's close button
-    /// returns to the terminal.
+    /// Opens the settings window. Inside that window it builds the page instead, which is
+    /// the whole window there; a terminal window only ever asks for the window.
     /// </summary>
     private async void ShowSettings()
     {
+        if (!_settingsOnly)
+        {
+            SettingsWindow.Open();
+            return;
+        }
+
         if (_body is null) return;
         if (_paletteLayer is not null && _paletteLayer.Visibility == Visibility.Visible)
             HideCommandPalette();
@@ -894,9 +885,14 @@ public sealed partial class Workspace
         if (_body is null) return;
 
         // The first open, or a config change since the layer was built: rebuild from the
-        // live config. An unchanged reopen returned above and never gets here.
-        BuildSettings();
-        ActivateSettingsTab();
+        // live config. An unchanged reopen returned above and never gets here. Guarded: the
+        // page builds after an await, so a failure here would otherwise leave the process
+        // with an exception nobody can catch.
+        Diag.Guard("ws.settings.build", () =>
+        {
+            BuildSettings();
+            ActivateSettingsTab();
+        });
     }
 
     /// <summary>
@@ -926,20 +922,11 @@ public sealed partial class Workspace
         return true;
     }
 
-    private void HideSettings()
-    {
-        CancelKeybindCapture(restore: false);
-        // A reopened page must not come back on the old query: the layer is now kept, so the
-        // search view would otherwise still be the visible one.
-        ClearSettingsSearch();
-        DeactivateSettings();
-        if (_tabs.Count > 0) FocusKeyboardAnchor();
-    }
-
     private void ActivateSettingsTab()
     {
         if (_settingsLayer is null) return;
         _settingsActive = true;
+        _shell.Visibility = Visibility.Visible;
         _settingsLayer.Visibility = Visibility.Visible;
         UpdateHeaders();
         // The page takes over the caption: its nav column and title band drag the window and
@@ -955,24 +942,31 @@ public sealed partial class Workspace
         InvalidateNonClientRegions();
     }
 
-    private bool OnSettingsKey(KeyRoutedEventArgs args)
+    /// <summary>True while a dialog, a flyout or a shortcut capture owns the page.</summary>
+    private bool IsSettingsPageBusy() =>
+        _profileDialogOpen || _textPromptOpen || _keybindCaptureAction is not null;
+
+    /// <summary>
+    /// Rebuilds a page another window left stale, once nothing on it is being edited. The
+    /// settings window asks for this when it is activated again and after a dialog closes.
+    /// </summary>
+    internal void RefreshSettingsPageIfStale()
     {
-        // Esc stays inside the page: it closes an open drop-down, it never leaves settings.
-        // Keys pressed inside a setting belong to that control (text box, combo box, slider);
-        // with any other focus the page swallows them so nothing leaks to the shell.
-        return !IsSettingsFocused();
+        if (!_settingsPageStale || IsSettingsPageBusy()) return;
+        _settingsPageStale = false;
+        DeferSettingsChange(BuildSettings);
     }
 
-    private bool IsSettingsFocused()
+    /// <summary>
+    /// Another window changed something this page displays (a theme, a process-wide
+    /// setting). The rebuild waits while a dialog, a flyout or a shortcut capture owns the
+    /// page, so an edit in progress is never thrown away.
+    /// </summary>
+    private void RefreshSettingsPageAfterPeerChange()
     {
-        if (_root.XamlRoot is null || _settingsLayer is null) return false;
-        object? focused = FocusManager.GetFocusedElement(_root.XamlRoot);
-        for (DependencyObject? node = focused as DependencyObject; node is not null;
-             node = VisualTreeHelper.GetParent(node))
-        {
-            if (ReferenceEquals(node, _settingsLayer)) return true;
-        }
-        return false;
+        if (!_settingsOnly || !_settingsActive) return;
+        if (IsSettingsPageBusy()) _settingsPageStale = true;
+        else DeferSettingsChange(BuildSettings);
     }
 
 

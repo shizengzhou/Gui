@@ -379,6 +379,12 @@ public sealed partial class Workspace
     /// </summary>
     private readonly bool _quickTerminal;
 
+    /// <summary>
+    /// True for the settings window: it hosts the settings page and nothing else, so it opens
+    /// no tab and starts no shell.
+    /// </summary>
+    private readonly bool _settingsOnly;
+
     // The non-client chrome needs the chrome elements it turns into regions: the pieces it
     // hands back to XAML, and the three window buttons as the system's own regions.
     private StackPanel? _headerTopTools;
@@ -418,11 +424,12 @@ public sealed partial class Workspace
 
     internal Workspace(Config config, MovedTab? initialTab = null, WindowState? restore = null,
         bool quickTerminal = false, IReadOnlyList<string>? launchOverrides = null,
-        string? initialDirectory = null, string? initialCommand = null)
+        string? initialDirectory = null, string? initialCommand = null, bool settingsOnly = false)
     {
         _config = config;
         _launchOverrides = launchOverrides;
         _quickTerminal = quickTerminal;
+        _settingsOnly = settingsOnly;
         _initialTab = initialTab;
         _restore = restore;
         _initialDirectory = initialDirectory;
@@ -447,6 +454,15 @@ public sealed partial class Workspace
 
     /// <summary>True once the window's presenter was replaced with the borderless one.</summary>
     private bool _borderlessApplied;
+
+    /// <summary>
+    /// Whether this window holds the foreground. A focus move into a background window
+    /// activates it, so anything that focuses from a peer-driven rebuild checks this first.
+    /// </summary>
+    private bool _windowActive = true;
+
+    private void OnWindowActivated(object sender, Microsoft.UI.Xaml.WindowActivatedEventArgs args) =>
+        _windowActive = args.WindowActivationState != WindowActivationState.Deactivated;
 
     private void OnFirstActivated(object sender, Microsoft.UI.Xaml.WindowActivatedEventArgs args)
     {
@@ -522,6 +538,15 @@ public sealed partial class Workspace
     {
         _root = root;
         _window = window;
+        // Application.RequestedTheme is fixed when the process starts, so a window created after
+        // the OS appearance changed would still paint Fluent's own controls (combo text, field
+        // placeholders, scrollbars) with the launch theme while this window's surfaces follow
+        // the current palette. Pin the element theme to the palette here, before anything is
+        // built; RefreshTheme keeps it in step on later changes.
+        _root.RequestedTheme = Theme.Light ? ElementTheme.Light : ElementTheme.Dark;
+        // A settings window runs no shell, so there is nothing a close could interrupt and
+        // "confirm-close-surface" has nothing to ask about.
+        if (_settingsOnly) _allowClose = true;
         // Any layout pass can move the focused pane, so the next tick re-measures. It can also
         // move the chrome the caption regions follow, so they are re-registered from here too.
         _root.LayoutUpdated += (_, _) =>
@@ -536,9 +561,15 @@ public sealed partial class Workspace
         // the same call runs again after the first layout pass and on first activation.
         ApplyBorderless(window);
         window.Activated += OnFirstActivated;
+        window.Activated += OnWindowActivated;
         window.DispatcherQueue.TryEnqueue(() => ApplyBorderless(window));
 
         BuildChrome();
+
+        // A settings window shows nothing but the page, and the page needs the font list
+        // before it can be built: until then the chrome behind it stays out of sight and
+        // out of reach, so nothing can open a tab in a window that has no terminal.
+        if (_settingsOnly) _shell.Visibility = Visibility.Collapsed;
 
         try
         {
@@ -567,7 +598,13 @@ public sealed partial class Workspace
         // happened before the Changed handler above could see it.
         SyncFullScreenChrome();
 
-        if (_initialTab is { } moved)
+        if (_settingsOnly)
+        {
+            // The settings page is the whole window: there is no terminal behind it, so no
+            // tab is opened and the page is built straight away.
+            ShowSettings();
+        }
+        else if (_initialTab is { } moved)
         {
             _initialTab = null;
             NewTabFrom(moved);
@@ -594,7 +631,9 @@ public sealed partial class Workspace
 
         UpdateStatus();
         ApplyTabBarVisibility();
-        ScheduleStartupUpdateCheck();
+        // The launch check belongs to a terminal window; the settings window would only
+        // start a second one for the same process.
+        if (!_settingsOnly) ScheduleStartupUpdateCheck();
 
         // The font picker's family list walks every installed face (~300 ms) on first build.
         // Enumerate on a background thread so the ~600 ms walk never blocks the UI; the
@@ -708,6 +747,10 @@ public sealed partial class Workspace
         {
             _applyingConfig = false;
         }
+
+        // The settings page was built from the values this window had, so a peer's change has
+        // to reach it too — unless something on it is being edited right now.
+        RefreshSettingsPageAfterPeerChange();
         Diag.Log("config", "reloaded (peer)");
     }
 
@@ -1046,6 +1089,18 @@ public sealed partial class Workspace
     /// </summary>
     private void ApplyBackgroundOpacity()
     {
+        // The settings window is one opaque surface: the page covers the window, so a
+        // backdrop would only show in the inset around it and the opacity setting would read
+        // as a translucent frame. It keeps the plain window background instead.
+        if (_settingsOnly)
+        {
+            _config.SingleLayerTransparency = false;
+            _root.Background = WindowMicaBrush();
+            if (_shell is not null) _shell.Background = ScrimBrush();
+            if (_contentCard is not null) _contentCard.Background = CardFillBrush();
+            return;
+        }
+
         bool translucent = _config.BackgroundOpacity < 0.999f;
 
         bool micaSupported = translucent &&
@@ -2345,9 +2400,10 @@ public sealed partial class Workspace
 
     /// <summary>
     /// Compact chrome: the panes stop being islands and fill the content area, separated
-    /// only by 1 DIP dividers.
+    /// only by 1 DIP dividers. The settings window always uses this frame — it is one page
+    /// filling the window, whatever "compact" does to the terminal windows.
     /// </summary>
-    private bool CompactDensity => _config.Compact;
+    private bool CompactDensity => _settingsOnly || _config.Compact;
 
     /// <summary>"pane-header = hidden": no band is drawn above the grid.</summary>
     private bool PaneHeaderHidden => _config.PaneHeader == "hidden";

@@ -272,11 +272,12 @@ public static class Theme
     public static Color ChipHover() => ChipHoverFor(Light);
 
     /// <summary>
-    /// A settings card is the content column plus one step of the surface ramp. The fields on
-    /// it take the next step and hover one more, so the page, its cards and their controls
+    /// A settings card is the content column plus one step of the surface ramp. The content
+    /// column is the terminal surface, so the cards step away from that base; the fields on
+    /// them take the next step and hover one more, so the page, its cards and their controls
     /// stack in one direction instead of alternating between two fixed surfaces.
     /// </summary>
-    public static Color SettingsCardFill() => Wash(ContentBg(), Light ? 0.03 : 0.05);
+    public static Color SettingsCardFill() => Wash(TermSurfaceBg(), Light ? 0.03 : 0.05);
 
     /// <summary>A field rests one ramp step above its card and lifts one more under the pointer.</summary>
     public static Color SettingsFieldFill() => Wash(SettingsCardFill(), Light ? 0.04 : 0.06);
@@ -285,9 +286,9 @@ public static class Theme
 
     /// <summary>
     /// A field in the settings rail is a layer of that rail, not of the content column, so it
-    /// takes its ramp step from the terminal surface underneath it instead of the card stack.
+    /// takes its ramp step from the window surface underneath it instead of the card stack.
     /// </summary>
-    public static Color SettingsRailFieldFill() => Wash(TermSurfaceBg(), Light ? 0.05 : 0.08);
+    public static Color SettingsRailFieldFill() => Wash(ContentBg(), Light ? 0.05 : 0.08);
 
     public static Color SettingsRailFieldHover() => Wash(SettingsRailFieldFill(), Light ? 0.05 : 0.06);
 

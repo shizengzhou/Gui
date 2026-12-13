@@ -211,6 +211,9 @@ internal sealed class QuickTerminal
         if (_dispatcher is null) return;
 
         var config = Config.Load();
+        // Like the main window: the launch flags sit on top of the file, and a peer reload
+        // re-applies them rather than dropping the language the app was started in.
+        if (App.LaunchOverrides.Count > 0) config.ApplyOverrides(App.LaunchOverrides);
         // The drop-down is one surface: no tab strip, and the rail's placement does not
         // apply to it. Ghostty's quick terminal has no tab bar at all, and a rail dragged to
         // the side would otherwise decide where this window's chrome goes.
@@ -229,7 +232,8 @@ internal sealed class QuickTerminal
 
         try
         {
-            _workspace = new Workspace(config, null, null, quickTerminal: true);
+            _workspace = new Workspace(config, null, null, quickTerminal: true,
+                launchOverrides: App.LaunchOverrides);
             _workspace.Attach(_root, _window);
         }
         catch

@@ -139,8 +139,9 @@ public class ThemeTests
         WithTheme(light, light, TerminalTheme.CreateDesign(light), () =>
         {
             // AGENTS.md: a nested surface is the one under it plus a wash in the same
-            // direction, never a surface picked from the other palette.
-            double content = Theme.PerceivedLuminance(RgbOf(Theme.ContentBg()));
+            // direction, never a surface picked from the other palette. The settings content
+            // column is the terminal surface and the cards sit on top of it.
+            double content = Theme.PerceivedLuminance(RgbOf(Theme.TermSurfaceBg()));
             double card = Theme.PerceivedLuminance(RgbOf(Theme.SettingsCardFill()));
             double field = Theme.PerceivedLuminance(RgbOf(Theme.SettingsFieldFill()));
             double hover = Theme.PerceivedLuminance(RgbOf(Theme.SettingsFieldHover()));
@@ -158,9 +159,12 @@ public class ThemeTests
                 Assert.True(hover > field, $"hover {hover} vs field {field}");
             }
 
-            // The rail's field takes its step from the terminal surface underneath it.
+            // The rail is the window surface, and its field takes its step from the rail.
+            double railBase = Theme.PerceivedLuminance(RgbOf(Theme.ContentBg()));
             double rail = Theme.PerceivedLuminance(RgbOf(Theme.SettingsRailFieldFill()));
             double railHover = Theme.PerceivedLuminance(RgbOf(Theme.SettingsRailFieldHover()));
+            if (light) Assert.True(rail < railBase, $"rail {rail} vs base {railBase}");
+            else Assert.True(rail > railBase, $"rail {rail} vs base {railBase}");
             if (light) Assert.True(railHover < rail);
             else Assert.True(railHover > rail);
         });

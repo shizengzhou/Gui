@@ -520,6 +520,7 @@ public sealed partial class Workspace
         finally
         {
             _textPromptOpen = false;
+            RefreshSettingsPageIfStale();
         }
     }
 
@@ -545,6 +546,7 @@ public sealed partial class Workspace
         Config.SaveList("keybind", lines);
         _config.ReplaceValues("keybind", lines);
         RefreshKeybinds();
+        BroadcastSettingsChange();
 
         // The edited row can now match a different query (the new chord was nowhere on the
         // page before), so the filter runs again instead of leaving stale results. An

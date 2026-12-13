@@ -156,6 +156,9 @@ public sealed partial class Workspace
         _config.WindowThemeMode = source.WindowThemeMode;
         _config.TerminalTheme = source.TerminalTheme;
         RefreshTheme();
+        // The settings page draws the theme names it was built from; a peer's pick has to
+        // reach those fields, not just the brushes.
+        RefreshSettingsPageAfterPeerChange();
     }
 
     /// <summary>Theme is process-wide, so a committed change has to reach the other windows.</summary>

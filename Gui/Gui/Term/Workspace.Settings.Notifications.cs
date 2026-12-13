@@ -277,12 +277,14 @@ public sealed partial class Workspace
         Config.SaveValue("bell-audio-path", path);
         foreach (Tab tab in _tabs)
             ForEachPane(tab, pane => pane.SyncConfig(_config));
+        BroadcastSettingsChange();
     }
 
     private void ApplyNotifyMode(string mode)
     {
         _config.NotifyOnCommandFinish = mode;
         Config.SaveValue("notify-on-command-finish", mode);
+        BroadcastSettingsChange();
     }
 
     /// <summary>
@@ -294,6 +296,7 @@ public sealed partial class Workspace
         string action = (_config.NotifyOnCommandFinishBell ? "bell" : "no-bell") + "," +
                         (_config.NotifyOnCommandFinishToast ? "notify" : "no-notify");
         Config.SaveValue("notify-on-command-finish-action", action);
+        BroadcastSettingsChange();
     }
 
     /// <summary>
@@ -306,6 +309,7 @@ public sealed partial class Workspace
                         (_config.NotifyOnProgramDone ? "done" : "no-done") + "," +
                         (_config.NotifyOnProgramFail ? "fail" : "no-fail");
         Config.SaveValue("notify-on-program-status", action);
+        BroadcastSettingsChange();
     }
 
     private void ApplyNotifyAfterChoice(string value)
@@ -313,12 +317,14 @@ public sealed partial class Workspace
         Config.SaveValue("notify-on-command-finish-after", value);
         _config.NotifyOnCommandFinishAfter =
             Config.ParseDuration(value, TimeSpan.FromSeconds(5));
+        BroadcastSettingsChange();
     }
 
     private void ApplyDesktopNotificationsChoice(bool enabled)
     {
         _config.DesktopNotifications = enabled;
         Config.SaveValue("desktop-notifications", enabled ? "true" : "false");
+        BroadcastSettingsChange();
     }
 
     /// <summary>
@@ -336,6 +342,7 @@ public sealed partial class Workspace
             _config.BellBorder ? "border" : "no-border",
         };
         Config.SaveValue("bell-features", string.Join(",", parts));
+        BroadcastSettingsChange();
     }
 
     private void ApplyBellVolumeChoice(double percent)
@@ -344,5 +351,6 @@ public sealed partial class Workspace
         _config.BellAudioVolume = volume;
         Config.SaveValue("bell-audio-volume",
             volume.ToString("0.##", CultureInfo.InvariantCulture));
+        BroadcastSettingsChange();
     }
 }
