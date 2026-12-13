@@ -97,4 +97,18 @@ public static class BlockElements
 
         return !spec.IsEmpty;
     }
+
+    /// <summary>
+    /// Whether a shade's dot grid fills the dot at this row and column. The three shades are
+    /// one checkerboard counted differently, the way kitty draws them: a light shade keeps
+    /// the dots of even rows and columns, a medium one keeps the pairs of equal parity, and
+    /// a dark one is the light shade's complement, so the two tile a cell exactly.
+    /// </summary>
+    public static bool ShadeDot(BlockShade shade, int row, int column) => shade switch
+    {
+        BlockShade.Light => (row & 1) == 0 && (column & 1) == 0,
+        BlockShade.Medium => ((row ^ column) & 1) == 0,
+        BlockShade.Dark => !((row & 1) == 0 && (column & 1) == 0),
+        _ => false,
+    };
 }

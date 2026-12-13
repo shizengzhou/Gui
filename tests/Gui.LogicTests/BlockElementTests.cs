@@ -133,6 +133,53 @@ public class BlockElementTests
         Assert.Equal(new BlockRect(0, 0, 8, 8), spec.First);
     }
 
+    [Theory]
+    [InlineData('\u2591', BlockShade.Light, 0.25f)]   // LIGHT SHADE
+    [InlineData('\u2592', BlockShade.Medium, 0.5f)]   // MEDIUM SHADE
+    [InlineData('\u2593', BlockShade.Dark, 0.75f)]     // DARK SHADE
+    public void TheShadeDotsFillTheShareTheirNamesState(char rune, BlockShade shade, float coverage)
+    {
+        Assert.True(BlockElements.TryGet(rune, out BlockSpec spec));
+        Assert.Equal(shade, spec.Shade);
+
+        // The renderer draws the grid instead of a wash, so the dots themselves have to add
+        // up to the coverage the character promises, and the pattern has to repeat every two
+        // dots in both directions or a cell would not tile with its neighbours.
+        const int grid = 12;
+        int filled = 0;
+        for (int row = 0; row < grid; row++)
+        {
+            for (int column = 0; column < grid; column++)
+            {
+                bool dot = BlockElements.ShadeDot(shade, row, column);
+                Assert.Equal(dot, BlockElements.ShadeDot(shade, row + 2, column));
+                Assert.Equal(dot, BlockElements.ShadeDot(shade, row, column + 2));
+                if (dot) filled++;
+            }
+        }
+
+        Assert.Equal(coverage, (float)filled / (grid * grid));
+    }
+
+    [Fact]
+    public void TheLightAndDarkShadesAreComplements()
+    {
+        // ░ and ▓ are one checkerboard counted both ways: a cell of the two side by side
+        // covers every dot exactly once, which is what makes them read as one ramp.
+        for (int row = 0; row < 12; row++)
+        {
+            for (int column = 0; column < 12; column++)
+            {
+                bool light = BlockElements.ShadeDot(BlockShade.Light, row, column);
+                bool dark = BlockElements.ShadeDot(BlockShade.Dark, row, column);
+                Assert.True(light ^ dark, $"dot {row},{column} is not covered exactly once");
+            }
+        }
+
+        // A solid block has no grid at all.
+        Assert.False(BlockElements.ShadeDot(BlockShade.None, 0, 0));
+    }
+
     [Fact]
     public void EveryOtherCharacterOfTheBlockIsOpaque()
     {

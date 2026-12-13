@@ -8,6 +8,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Graphics.Canvas;
+using Microsoft.Graphics.Canvas.Brushes;
 using Microsoft.Graphics.Canvas.Effects;
 using Microsoft.Graphics.Canvas.Geometry;
 using Microsoft.Graphics.Canvas.Text;
@@ -162,6 +163,20 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
 
     /// <summary>Raised on the UI thread when a background build replaced the effect chain.</summary>
     public event Action? ShadersChanged;
+
+    // ---------------- shade grids ----------------
+
+    /// <summary>
+    /// One tiled brush per shade pattern: a two-by-two tile of dots in the cell's colour,
+    /// repeated across the cell. kitty bakes each box glyph into a sprite and Windows Terminal
+    /// into its glyph atlas for the same reason — the pattern is paid for once, not per frame —
+    /// and a tiled tile is that idea without an atlas: a shaded cell costs one fill however
+    /// many dots it holds.
+    /// </summary>
+    private readonly Dictionary<(BlockShade Shade, int Dot, uint Rgb), ShadeTile> _shadeTiles = new();
+
+    /// <summary>The device the tiles were built on; another one means every tile is stale.</summary>
+    private CanvasDevice? _shadeTilesDevice;
 
     private sealed class ShaderStage
     {
@@ -2292,12 +2307,15 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
             float width = right - left;
             float height = rowBottom - rowTop;
 
-            // The three shades are the one part of the block that cannot be a plain fill: they
-            // cover a quarter, a half and three quarters of the cell, which the foreground
-            // reaches through its alpha, the way Windows Terminal's own D2D path does it.
-            Color color = cell.Fg;
+            // A shade is a dot grid, not a wash: kitty draws these three as a checkerboard of
+            // squares a twelfth of the cell wide, and that pattern is what makes a rising ramp
+            // of them read as a gradient instead of three flat greys.
             if (cell.Spec.Shade != BlockShade.None)
-                color.A = (byte)MathF.Round(255f * cell.Spec.Coverage);
+            {
+                FillShadeDots(ds, cell.Spec.Shade, left, rowTop, width, height, cell.Fg, s);
+                continue;
+            }
+            Color color = cell.Fg;
 
             void Fill(BlockRect rect)
             {
@@ -2315,6 +2333,87 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
             Fill(cell.Spec.Second);
         }
     }
+
+    /// <summary>
+    /// Draws one shade cell with the tiled pattern: the tile is built in device pixels, so it
+    /// is scaled back to DIPs and anchored on the cell's corner, and Wrap repeats it over
+    /// whatever is left. At a normal cell size a dot is one pixel, and a half-pixel offset
+    /// would smear the pattern back into the flat grey it replaces.
+    /// </summary>
+    private void FillShadeDots(CanvasDrawingSession ds, BlockShade shade, float left,
+        float rowTop, float width, float height, Color fg, float s)
+    {
+        int widthPx = Math.Max(1, (int)MathF.Round(width * s));
+        int dot = Math.Max(1, widthPx / 12);
+        ShadeTile tile = ShadeTileFor(ds, shade, dot, fg);
+
+        tile.Brush.Transform =
+            Matrix3x2.CreateScale(1f / s) * Matrix3x2.CreateTranslation(left, rowTop);
+        ds.FillRectangle(new Rect(left, rowTop, width, height), tile.Brush);
+    }
+
+    /// <summary>The tile for one shade, dot size and colour, built on first use.</summary>
+    private ShadeTile ShadeTileFor(CanvasDrawingSession ds, BlockShade shade, int dot, Color fg)
+    {
+        CanvasDevice device = ds.Device;
+        if (!ReferenceEquals(device, _shadeTilesDevice))
+        {
+            ClearShadeTiles();
+            _shadeTilesDevice = device;
+        }
+
+        uint rgb = (uint)((fg.R << 16) | (fg.G << 8) | fg.B);
+        if (_shadeTiles.TryGetValue((shade, dot, rgb), out ShadeTile? tile)) return tile;
+        // A theme change walks the palette, so a bounded cache is what keeps every colour the
+        // user ever saw out of memory.
+        if (_shadeTiles.Count > 32) ClearShadeTiles();
+
+        int side = dot * 2;
+        var pixels = new byte[side * side * 4];
+        for (int row = 0; row < 2; row++)
+        {
+            for (int column = 0; column < 2; column++)
+            {
+                if (!BlockElements.ShadeDot(shade, row, column)) continue;
+                for (int y = row * dot; y < (row + 1) * dot; y++)
+                {
+                    for (int x = column * dot; x < (column + 1) * dot; x++)
+                    {
+                        int offset = (y * side + x) * 4;
+                        pixels[offset] = fg.B;
+                        pixels[offset + 1] = fg.G;
+                        pixels[offset + 2] = fg.R;
+                        pixels[offset + 3] = 255;
+                    }
+                }
+            }
+        }
+
+        CanvasBitmap bitmap = CanvasBitmap.CreateFromBytes(ds, pixels, side, side,
+            DirectXPixelFormat.B8G8R8A8UIntNormalized);
+        var brush = new CanvasImageBrush(ds, bitmap)
+        {
+            ExtendX = CanvasEdgeBehavior.Wrap,
+            ExtendY = CanvasEdgeBehavior.Wrap,
+            Interpolation = CanvasImageInterpolation.NearestNeighbor,
+        };
+        tile = new ShadeTile(brush, bitmap);
+        _shadeTiles[(shade, dot, rgb)] = tile;
+        return tile;
+    }
+
+    private void ClearShadeTiles()
+    {
+        foreach (ShadeTile tile in _shadeTiles.Values)
+        {
+            tile.Brush.Dispose();
+            tile.Bitmap.Dispose();
+        }
+        _shadeTiles.Clear();
+    }
+
+    /// <summary>One shade pattern: the tiled brush over the tile bitmap it repeats.</summary>
+    private sealed record ShadeTile(CanvasImageBrush Brush, CanvasBitmap Bitmap);
 
     /// <summary>
     /// Draws the built-in glyph cells (the Powerline symbols U+E0B8..U+E0BF and the legacy
@@ -3325,6 +3424,7 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
 
         DisposeImages();
         DisposeShaders();
+        ClearShadeTiles();
         InvalidateLayouts();
         _segments.Clear();
         _coverage.Clear();
