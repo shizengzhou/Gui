@@ -1,6 +1,7 @@
 ﻿using System;
 using Path = Microsoft.UI.Xaml.Shapes.Path;
 using DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue;
+using DispatcherQueuePriority = Microsoft.UI.Dispatching.DispatcherQueuePriority;
 using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -601,8 +602,11 @@ public sealed partial class Workspace
         if (_settingsOnly)
         {
             // The settings page is the whole window: there is no terminal behind it, so no
-            // tab is opened and the page is built straight away.
-            ShowSettings();
+            // tab is opened. It is built one turn later, at the idle end of the queue: the
+            // page is a few hundred controls, the window has not painted yet at this point,
+            // and a frame that answers the shell is what keeps the busy cursor off the
+            // pointer while it is built.
+            _dispatcher?.TryEnqueue(DispatcherQueuePriority.Low, ShowSettings);
         }
         else if (_initialTab is { } moved)
         {

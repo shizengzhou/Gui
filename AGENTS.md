@@ -436,7 +436,11 @@ Two consequences are easy to break:
   `ActivateSettingsTab` runs, and `OnKey` returns early in a settings-only workspace: nothing may
   open a tab, a window or the palette in a window that has no terminal. A config change from a
   peer window rebuilds the page only while no dialog, flyout or shortcut capture owns it
-  (`RefreshSettingsPageIfStale`), so an edit in progress is never thrown away.
+  (`RefreshSettingsPageIfStale`), so an edit in progress is never thrown away. The build runs one
+  turn after `Attach`, queued at `DispatcherQueuePriority.Low`: the page is a few hundred controls
+  and the window has not painted yet when `Attach` returns, and building it inline in the Ctrl+,
+  handler (window creation, `Workspace`, chrome and page in one turn) is what made the shell draw
+  its busy cursor over the pointer.
 
 The settings window is not a terminal, so two window settings deliberately do not reach it:
 it always uses the compact frame (`Workspace.CompactDensity` forces it for `_settingsOnly`),
