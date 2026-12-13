@@ -1792,6 +1792,7 @@ public sealed partial class Workspace
     {
         if (_textPromptOpen) return;
         if (_closePromptOpen) return;
+        if (_configDialogOpen) return;
         if (IsMenuFocused()) return;
         if (_composing || _tabs.Count == 0) return;
         if (_paletteLayer is not null && _paletteLayer.Visibility == Visibility.Visible) return;

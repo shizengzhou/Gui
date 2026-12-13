@@ -1477,6 +1477,10 @@ public sealed partial class Workspace
         // and mark it handled, so the dialog's default button could never be activated.
         if (_closePromptOpen) return false;
 
+        // The config-problems notice is a ContentDialog whose default button is "Ignore": Enter
+        // has to reach that button, not be encoded to the shell behind it.
+        if (_configDialogOpen) return false;
+
         // An open menu flyout owns Enter/arrows for navigating its items.
         if (IsMenuFocused()) return false;
 

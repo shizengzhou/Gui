@@ -132,6 +132,13 @@ dotnet run --project tests/Gui.PerfTests -c Release
 # itself, so no other Gui instance may be running.
 ./tests/close-dialog-enter.ps1
 
+# The config-problems notice, from the outside: a config with one unknown key opens the
+# ContentDialog whose default button is "Ignore", and Enter has to dismiss it. The window
+# root's PreviewKeyDown used to encode Enter to the shell and mark it handled, so the dialog's
+# default button never saw the key. The check waits for the real dialog through UI
+# Automation, sends Enter with SendInput and requires the dialog to go while the window stays.
+./tests/config-dialog-enter.ps1
+
 # Settings opens in a window of its own, from the outside: Ctrl+, adds a second top-level
 # window titled "Settings" while the terminal keeps its tabs, a second Ctrl+, reuses that
 # window, and closing it leaves the terminal window and its shells alone. A config reload in
