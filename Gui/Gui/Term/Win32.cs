@@ -50,6 +50,10 @@ internal static class Win32
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool ShowWindow(IntPtr hwnd, int command);
 
+    /// <summary>Puts the keyboard on a window of this thread; returns the window that had it.</summary>
+    [DllImport("user32.dll")]
+    internal static extern IntPtr SetFocus(IntPtr hwnd);
+
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool CloseHandle(IntPtr handle);

@@ -1933,7 +1933,7 @@ public sealed partial class Workspace
 
     public void Close()
     {
-        InputSite.Release();
+        InputSite.Release(_hwnd);
         _imeTimer?.Stop();
         _imeTimer = null;
 

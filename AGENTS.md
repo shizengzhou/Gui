@@ -92,6 +92,14 @@ dotnet run --project tests/Gui.PerfTests -c Release
 # clicks it and jumps onto the native drag band, reading the chip pixel back each time.
 ./tests/hover-clear.ps1
 
+# The keyboard after a third-party switcher: PowerToys' Alt+` (Window Hopper) raises a window
+# with BringWindowToTop + SetForegroundWindow and then SetFocus on the *frame*, which parks
+# the keyboard outside the WinUI input site and loses every key until a click. The frame's
+# WM_SETFOCUS hands the keyboard to the input site instead, the way Windows Terminal's
+# IslandWindow does. The check runs the same sequence at a real window and reads the focus
+# back with GetGUIThreadInfo: it must still be an InputSiteWindowClass window.
+./tests/activation-focus.ps1
+
 # Split layout: repeated splits in one direction, then closing the pane at the opposite
 # end, must leave every survivor laid out across the window. A stale animation clip used to
 # blank the far half; the check pins all four chords and verifies each survivor's header.
