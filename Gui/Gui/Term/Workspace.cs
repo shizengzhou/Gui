@@ -538,6 +538,12 @@ public sealed partial class Workspace
     {
         _root = root;
         _window = window;
+        // Application.RequestedTheme is fixed when the process starts, so a window created after
+        // the OS appearance changed would still paint Fluent's own controls (combo text, field
+        // placeholders, scrollbars) with the launch theme while this window's surfaces follow
+        // the current palette. Pin the element theme to the palette here, before anything is
+        // built; RefreshTheme keeps it in step on later changes.
+        _root.RequestedTheme = Theme.Light ? ElementTheme.Light : ElementTheme.Dark;
         // A settings window runs no shell, so there is nothing a close could interrupt and
         // "confirm-close-surface" has nothing to ask about.
         if (_settingsOnly) _allowClose = true;

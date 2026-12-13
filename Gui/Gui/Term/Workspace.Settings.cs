@@ -238,19 +238,6 @@ public sealed partial class Workspace
             _settingsLayer.Resources[key] = fieldFillHover;
         }
 
-        // Fluent's placeholder brush is a fixed white in this toolkit build, which disappears
-        // on the page's light surfaces (the rail's search field in particular). Point every
-        // state at the theme's faint text so the hint reads on both palettes.
-        foreach (string key in new[]
-                 {
-                     "TextControlPlaceholderForeground",
-                     "TextControlPlaceholderForegroundPointerOver",
-                     "TextControlPlaceholderForegroundFocused",
-                 })
-        {
-            _settingsLayer.Resources[key] = TextFaintBrush();
-        }
-
         // Fluent's own text and surface brushes, for the controls the page still borrows from it
         // (the hyperlink, the field popups): take the theme's values so nothing stays neutral
         // black or white next to our tokens. A popup is a card over the terminal content column,
