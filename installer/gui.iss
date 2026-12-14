@@ -113,7 +113,13 @@ WizardStyle=modern
 UninstallDisplayIcon={app}\{#AppExe}
 ; Same mark as the exe, taken from the source tree so a stale payload cannot pick an old one.
 SetupIconFile=..\Gui\Gui\Assets\app.ico
-CloseApplications=yes
+; force, not yes: the ConPTY host (OpenConsole.exe) is a headless process with no window,
+; and Restart Manager's graceful shutdown only asks windows to close (WM_QUERYENDSESSION).
+; With "yes" the "automatically close applications" option silently fails for it and the
+; install is stuck on the Preparing to Install page. "force" terminates the processes, which
+; works whether or not they have a window. RestartApplications stays off, so nothing is
+; relaunched behind the user's back.
+CloseApplications=force
 RestartApplications=no
 ; The PATH entry below is written through [Registry]; this makes Setup broadcast
 ; WM_SETTINGCHANGE at the end of an install and of an uninstall, so Explorer and new

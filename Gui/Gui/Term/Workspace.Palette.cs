@@ -2586,24 +2586,144 @@ public sealed partial class Workspace
         catch (Exception error)
         {
             Diag.LogException("Workspace.OpenConfig", error);
-            try
-            {
-                Process.Start(new ProcessStartInfo("notepad.exe", '"' + file + '"') { UseShellExecute = true });
-            }
-            catch (Exception fallback)
-            {
-                Diag.LogException("Workspace.OpenConfigNotepad", fallback);
-            }
+            OpenConfigInNotepad(file);
         }
     }
 
-    /// <summary>Opens the config in a new window whose shell runs the OS editor on it.</summary>
+    /// <summary>
+    /// Opens the config in a new terminal window when a terminal editor is configured
+    /// ($EDITOR, then $VISUAL). A GUI editor opens its own window, so a pane behind it would
+    /// be an empty window; in that case the file is opened directly instead of creating one.
+    /// </summary>
     private void OpenConfigInNewWindow()
     {
         string file = Config.ConfigFile();
         if (string.IsNullOrEmpty(file)) return;
         Config.EnsureDefault(file);
-        App.OpenWindow(null, null, "notepad.exe \"" + file + "\"");
+
+        if (EditorCommand() is not { } editor)
+        {
+            // Nothing configured: open the file in Notepad rather than handing an
+            // extensionless "config" to the OS association, which would show its "choose an
+            // app" dialog instead of an editor.
+            OpenConfigInNotepad(file);
+            return;
+        }
+
+        string path = TerminalSession.PreferredShellPath(editor);
+        bool console = RunsInConsole(path);
+        Diag.Log("editor", $"open_config: editor='{editor}' resolved='{path}' console={console}");
+        if (console)
+        {
+            // Only a console editor needs a terminal behind it.
+            App.OpenWindow(null, null, editor + " \"" + file + "\"");
+            return;
+        }
+
+        // A GUI editor (including a launcher such as qodercn.cmd) opens its own window, so a
+        // pane behind it would only be an empty window. Resolve the real executable first: a
+        // bare word like "qodercn" can sit next to an extensionless POSIX script of the same
+        // name, which ShellExecute would try (and fail) to open instead of qodercn.cmd.
+        string? target = ResolveEditorExecutable(editor);
+        Diag.Log("editor", $"open_config: gui target='{target ?? "(not found)"}'");
+        if (target is not null && TryStartEditor(target, file)) return;
+        OpenConfigInNotepad(file);
+    }
+
+    /// <summary>
+    /// The executable an editor command names, resolved through PATH and PATHEXT. A bare word
+    /// such as "qodercn" may coexist with an extensionless shell script of the same name, so
+    /// the command is completed with .EXE/.CMD/... instead of being handed to ShellExecute as
+    /// is. Returns null when nothing on PATH matches.
+    /// </summary>
+    private static string? ResolveEditorExecutable(string editor)
+    {
+        string token = TerminalSession.FirstToken(editor);
+        if (token.Length == 0) return null;
+        if (File.Exists(token)) return token;
+
+        string[] extensions = (Environment.GetEnvironmentVariable("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD")
+            .Split(';', StringSplitOptions.RemoveEmptyEntries);
+        string[] directories = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        foreach (string directory in directories)
+        {
+            foreach (string extension in extensions)
+            {
+                string candidate = Path.Combine(directory.Trim(), token + extension);
+                if (File.Exists(candidate)) return candidate;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Opens the config in Notepad, the editor the app falls back to on Windows. Notepad takes
+    /// the extensionless file directly, so this avoids the OS "choose an app" dialog.
+    /// </summary>
+    private static void OpenConfigInNotepad(string file)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("notepad.exe", '"' + file + '"') { UseShellExecute = true });
+        }
+        catch (Exception error)
+        {
+            Diag.LogException("Workspace.OpenConfigNotepad", error);
+        }
+    }
+
+    /// <summary>
+    /// The editor named by $EDITOR, then $VISUAL, or null when neither is set. EDITOR is the
+    /// variable a terminal editor is conventionally named in; VISUAL is accepted as a fallback.
+    /// </summary>
+    private static string? EditorCommand()
+    {
+        string editor = Environment.GetEnvironmentVariable("EDITOR")?.Trim() ?? string.Empty;
+        string visual = Environment.GetEnvironmentVariable("VISUAL")?.Trim() ?? string.Empty;
+        string command = editor.Length > 0 ? editor : visual;
+        Diag.Log("editor", $"open_config: EDITOR='{editor}' VISUAL='{visual}'");
+        return command.Length == 0 ? null : command;
+    }
+
+    /// <summary>
+    /// Starts a GUI editor on the file. <paramref name="path"/> is the resolved command: a full
+    /// path, or the command word a launcher such as "qodercn" resolves through PATH. ShellExecute
+    /// handles both, including .cmd/.bat launchers.
+    /// </summary>
+    private static bool TryStartEditor(string path, string file)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(path, '"' + file + '"') { UseShellExecute = true });
+            return true;
+        }
+        catch (Exception error)
+        {
+            Diag.LogException("Workspace.OpenConfigEditor", error);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Whether the executable is a console (CUI) program that needs a terminal. A GUI program
+    /// draws its own window, so running it in a pane leaves the pane empty. A path that cannot
+    /// be read, or is not a PE image, is treated as not-console.
+    /// </summary>
+    private static bool RunsInConsole(string path)
+    {
+        if (path.Length == 0 || !File.Exists(path)) return false;
+        try
+        {
+            using FileStream stream = File.OpenRead(path);
+            using var reader = new System.Reflection.PortableExecutable.PEReader(stream);
+            return reader.PEHeaders.PEHeader?.Subsystem
+                == System.Reflection.PortableExecutable.Subsystem.WindowsCui;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     /// <summary>Blocks keyboard, IME and paste input for the focused pane.</summary>
