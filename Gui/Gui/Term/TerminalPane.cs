@@ -150,6 +150,8 @@ public sealed partial class TerminalPane
     private string _shellIconPath = string.Empty;
     private ImageSource? _shellIconSource;
     private bool _cursorOn = true;
+    /// <summary>Raised from the reader thread when the buffer mutates; consumed by Redraw.</summary>
+    private volatile bool _blinkPhaseReset;
     private bool _redrawPending;
     private bool _loaded;
     private bool _ready;
@@ -1756,6 +1758,8 @@ public sealed partial class TerminalPane
         _session.OnUpdate = ScheduleRedraw;
         _session.OnOutput = () =>
         {
+            // New content is a buffer mutation, so the caret gets a fresh blink cycle.
+            _blinkPhaseReset = true;
             if (_config.ScrollToBottomOutput) _session.ScrollToBottom();
             // New output can add or remove matches; let the incremental scan catch up.
             if (_searchActive) _searchTimer?.Start();
@@ -2342,6 +2346,10 @@ public sealed partial class TerminalPane
     public void Redraw()
     {
         if (!_ready) return;
+        // Windows Terminal turns the cursor on and restarts the blink interval whenever the
+        // buffer or cursor changed, so fast typing or printing reads as a steady block rather
+        // than a flicker (Renderer::_SetCursorOptions). Session output always lands here.
+        if (_blinkPhaseReset) ResetBlinkPhase();
         // Output, scrolling and resizes all end here, so this is where the thumb follows the
         // viewport.
         UpdateScrollbar();
@@ -2506,6 +2514,20 @@ public sealed partial class TerminalPane
         _cursorOn = true;
         if (_focused && _config.CursorBlink != false) _blinkTimer.Start();
         else _blinkTimer.Stop();
+    }
+
+    /// <summary>
+    /// Restarts the blink cycle with the caret visible, so it stays on for a whole interval
+    /// after a change instead of possibly vanishing the moment it moves. Runs on the
+    /// dispatcher, the thread the blink timer ticks on, so a restart cannot race a tick.
+    /// </summary>
+    private void ResetBlinkPhase()
+    {
+        _blinkPhaseReset = false;
+        _cursorOn = true;
+        if (_blinkTimer is null || !_blinkTimer.IsRunning) return;
+        _blinkTimer.Stop();
+        _blinkTimer.Start();
     }
 
     /// <summary>
