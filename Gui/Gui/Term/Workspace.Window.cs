@@ -1701,14 +1701,28 @@ public sealed partial class Workspace
         if (shift && !ctrl && !alt)
         {
             TerminalPane? scrollPane = ActivePane();
-            bool passSelectionKeys = KeyboardSelection.PassSelectionKeyToProgram(
-                scrollPane?.HasSelection() == true, scrollPane?.ProgramManagesSelection == true);
-            if (passSelectionKeys && args.Key is VirtualKey.Home or VirtualKey.End or
-                VirtualKey.PageUp or VirtualKey.PageDown or VirtualKey.Left or
-                VirtualKey.Right or VirtualKey.Up or VirtualKey.Down)
+            bool hasSelection = scrollPane?.HasSelection() == true;
+
+            // Shift+arrows only edit a selection that already exists. Windows Terminal gates
+            // the same keys on IsSelectionActive (ConvertKeyEventToUpdateSelectionParams), so
+            // with no selection they reach the running program: at a shell prompt the line
+            // editor stays in charge instead of the terminal painting the prompt as selected
+            // text, and a full-screen app does its own selection and wrapping.
+            if (!hasSelection && args.Key is VirtualKey.Left or VirtualKey.Right or
+                VirtualKey.Up or VirtualKey.Down)
             {
                 return false;
             }
+
+            // Home/End/PageUp/PageDown scroll the viewport, except in a full-screen app that
+            // owns them for its own selection and wrapping.
+            if (!hasSelection && scrollPane?.ProgramManagesSelection == true &&
+                args.Key is VirtualKey.Home or VirtualKey.End or VirtualKey.PageUp or
+                VirtualKey.PageDown)
+            {
+                return false;
+            }
+
             switch (args.Key)
             {
                 case VirtualKey.Home:

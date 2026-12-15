@@ -11,16 +11,6 @@ namespace Gui.Term;
 internal static class KeyboardSelection
 {
     /// <summary>
-    /// True when a Shift+arrow / Shift+Home / Shift+End key must reach the running program
-    /// instead of being consumed by the terminal. Windows Terminal only turns these into
-    /// selection edits while a terminal selection is already active; when there is none,
-    /// full-screen apps (Microsoft Edit, vim, ...) need the key for their own selection and
-    /// line-wrapping behavior.
-    /// </summary>
-    public static bool PassSelectionKeyToProgram(bool hasSelection, bool programManagesSelection) =>
-        !hasSelection && programManagesSelection;
-
-    /// <summary>
     /// The unmodified arrow key forwarded to the running program while a keyboard selection
     /// started at the terminal cursor moves horizontally, so the real cursor stays on the
     /// selection's moving endpoint and later plain arrow keys continue from there. Vertical

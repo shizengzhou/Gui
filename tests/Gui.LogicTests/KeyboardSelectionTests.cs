@@ -100,21 +100,6 @@ public class KeyboardSelectionTests
     }
 
     [Fact]
-    public void SelectionKeysReachFullScreenProgramWithoutTerminalSelection()
-    {
-        Assert.True(KeyboardSelection.PassSelectionKeyToProgram(hasSelection: false,
-            programManagesSelection: true));
-        // With a terminal selection already active Gui adjusts it, matching Windows Terminal.
-        Assert.False(KeyboardSelection.PassSelectionKeyToProgram(hasSelection: true,
-            programManagesSelection: true));
-        // A normal shell prompt has no full-screen program owning selection keys.
-        Assert.False(KeyboardSelection.PassSelectionKeyToProgram(hasSelection: false,
-            programManagesSelection: false));
-        Assert.False(KeyboardSelection.PassSelectionKeyToProgram(hasSelection: true,
-            programManagesSelection: false));
-    }
-
-    [Fact]
     public void CursorSyncKeyFollowsHorizontalSelectionStartedFromTheCursor()
     {
         // A selection anchored at the terminal cursor forwards the same plain arrow key, so
