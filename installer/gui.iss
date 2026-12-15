@@ -201,7 +201,10 @@ Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; AppUserModelID: 
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon; AppUserModelID: "{#AppUserModelId}"
 
 [Run]
-Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchGui}"; Flags: nowait postinstall skipifsilent
+; runasoriginaluser: the post-install launch must not inherit an elevated installer's token.
+; An elevated Gui passes High IL to every pane shell, and Windows refuses (448, untrusted
+; mount point) to run their binaries through the symlinks winget and pnpm create.
+Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchGui}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [Code]
 // Read one ";"-separated list entry by entry instead of searching for ";dir;": the entry may
