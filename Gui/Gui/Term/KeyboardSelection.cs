@@ -11,6 +11,16 @@ namespace Gui.Term;
 internal static class KeyboardSelection
 {
     /// <summary>
+    /// True when a Shift+arrow / Shift+Home / Shift+End key must reach the running program
+    /// instead of being consumed by the terminal. Windows Terminal only turns these into
+    /// selection edits while a terminal selection is already active; when there is none,
+    /// full-screen apps (Microsoft Edit, vim, ...) need the key for their own selection and
+    /// line-wrapping behavior.
+    /// </summary>
+    public static bool PassSelectionKeyToProgram(bool hasSelection, bool programManagesSelection) =>
+        !hasSelection && programManagesSelection;
+
+    /// <summary>
     /// The unmodified arrow key forwarded to the running program while a keyboard selection
     /// started at the terminal cursor moves horizontally, so the real cursor stays on the
     /// selection's moving endpoint and later plain arrow keys continue from there. Vertical
@@ -88,6 +98,20 @@ internal static class KeyboardSelection
         long row = boundary / cols;
         int x = (int)(boundary % cols);
         return ((ushort)Math.Clamp(x, 0, cols - 1), (uint)Math.Max(0, row));
+    }
+
+    /// <summary>
+    /// The new viewport top needed to make the selection endpoint at
+    /// <paramref name="endScreenRow"/> visible, or null when it already is. Matches Windows
+    /// Terminal's keyboard selection, which scrolls the moving endpoint into view as it
+    /// crosses the viewport edge.
+    /// </summary>
+    public static ulong? ScrollTarget(ulong endScreenRow, ulong offset, ulong viewportLen)
+    {
+        if (viewportLen == 0) return null;
+        if (endScreenRow < offset) return endScreenRow;
+        if (endScreenRow >= offset + viewportLen) return endScreenRow - viewportLen + 1;
+        return null;
     }
 
     /// <summary>

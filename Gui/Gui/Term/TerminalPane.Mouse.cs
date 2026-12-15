@@ -704,32 +704,37 @@ public sealed partial class TerminalPane
 
         // The last frame may have painted before the most recent output arrived.
         _session.UpdateRenderState();
-        string[]? row = _session.RowCells(y);
-        if (row is null) return;
+        List<(int Y, string[] Cells)>? line = _session.WrappedLineAt(y);
+        if (line is null || line.Count == 0) return;
+        int clickRow = line.FindIndex(row => row.Y == y);
+        if (clickRow < 0) return;
 
-        // Ghostty's own cell widths, so a click on the empty second cell of a wide glyph is
-        // treated as a click on the glyph and a word ending on one keeps its second cell.
-        int[]? kinds = _session.RowCellKinds(y);
-        bool IsHead(int cell) => kinds is not null && cell >= 0 && cell < kinds.Length &&
-            kinds[cell] is GhosttyNative.WIDE_WIDE or GhosttyNative.WIDE_SPACER_HEAD;
-        bool IsTail(int cell) => kinds is not null && cell >= 0 && cell < kinds.Length &&
-            kinds[cell] == GhosttyNative.WIDE_SPACER_TAIL;
+        string[][] rows = new string[line.Count][];
+        int[]?[] kinds = new int[]?[line.Count];
+        for (int i = 0; i < line.Count; i++)
+        {
+            rows[i] = line[i].Cells;
+            kinds[i] = _session.RowCellKinds(line[i].Y);
+        }
 
-        int click = x;
-        if (IsTail(click)) click--;
-
-        if (!WordSelection.TryExpand(row, click, _config.SelectionWordChars, out int start, out int end))
+        // A soft-wrapped logical line is one word scope: double-clicking near the wrap
+        // selects across the continuation rows, while a hard line break still stops it.
+        if (!WrappedSelection.TryExpandWord(rows, kinds, clickRow, x,
+                _config.SelectionWordChars, out int startRow, out int startCol,
+                out int endRow, out int endCol))
         {
             _session.ClearSelection();
             Redraw();
             return;
         }
 
-        if (end + 1 < row.Length && IsHead(end)) end++;
-
-        _anchorX = (ushort)start;
-        _anchorY = y;
-        if (!_session.SetSelection((ushort)start, y, (ushort)end, y)) return;
+        _anchorX = (ushort)startCol;
+        _anchorY = (ushort)line[startRow].Y;
+        if (!_session.SetSelection((ushort)startCol, (ushort)line[startRow].Y,
+                (ushort)endCol, (ushort)line[endRow].Y))
+        {
+            return;
+        }
 
         Redraw();
         if (_config.CopyOnSelect) CopySelection();
@@ -741,26 +746,30 @@ public sealed partial class TerminalPane
         if (!_ready) return;
 
         _session.UpdateRenderState();
-        string[]? row = _session.RowCells(y);
-        if (row is null) return;
+        List<(int Y, string[] Cells)>? line = _session.WrappedLineAt(y);
+        if (line is null || line.Count == 0) return;
 
-        int end = row.Length - 1;
-        while (end >= 0 && string.IsNullOrWhiteSpace(row[end])) end--;
-        if (end < 0)
+        string[][] rows = new string[line.Count][];
+        int[]?[] kinds = new int[]?[line.Count];
+        for (int i = 0; i < line.Count; i++)
+        {
+            rows[i] = line[i].Cells;
+            kinds[i] = _session.RowCellKinds(line[i].Y);
+        }
+
+        // A soft-wrapped line occupies several viewport rows and all of them belong to the
+        // selected line; the last row still trims trailing blanks.
+        if (!WrappedSelection.TryExpandLine(rows, kinds, out int endRow, out int endCol))
         {
             _session.ClearSelection();
             Redraw();
             return;
         }
 
-        // Trailing blank detection stops on a wide glyph's head; add its second cell back.
-        int[]? kinds = _session.RowCellKinds(y);
-        if (end + 1 < row.Length && kinds is not null && end < kinds.Length &&
-            kinds[end] is GhosttyNative.WIDE_WIDE or GhosttyNative.WIDE_SPACER_HEAD) end++;
-
         _anchorX = 0;
-        _anchorY = y;
-        if (!_session.SetSelection(0, y, (ushort)end, y)) return;
+        _anchorY = (ushort)line[0].Y;
+        if (!_session.SetSelection(0, (ushort)line[0].Y, (ushort)endCol, (ushort)line[endRow].Y))
+            return;
 
         Redraw();
         if (_config.CopyOnSelect) CopySelection();

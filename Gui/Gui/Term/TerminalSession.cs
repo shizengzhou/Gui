@@ -1645,6 +1645,16 @@ public sealed unsafe partial class TerminalSession : IDisposable
     /// </summary>
     public bool CursorKeysApplication => ModeEnabled(1);
 
+    /// <summary>True while the running program is on the alternate screen.</summary>
+    public bool AlternateScreenActive => ModeEnabled(1049) || ModeEnabled(1047) || ModeEnabled(47);
+
+    /// <summary>
+    /// True when the running program is a full-screen / mouse-aware application that owns
+    /// keyboard selection itself (Microsoft Edit, vim, less, ...). Shift+arrows and
+    /// Shift+Home/End must reach it instead of being turned into a terminal selection.
+    /// </summary>
+    public bool ProgramManagesSelection => AlternateScreenActive || MouseTrackingActive();
+
     /// <summary>One DEC private mode (or ANSI mode with <paramref name="ansi"/>) as a bool.</summary>
     private bool ModeEnabled(int mode, bool ansi = false)
     {

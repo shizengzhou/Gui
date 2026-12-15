@@ -1701,6 +1701,14 @@ public sealed partial class Workspace
         if (shift && !ctrl && !alt)
         {
             TerminalPane? scrollPane = ActivePane();
+            bool passSelectionKeys = KeyboardSelection.PassSelectionKeyToProgram(
+                scrollPane?.HasSelection() == true, scrollPane?.ProgramManagesSelection == true);
+            if (passSelectionKeys && args.Key is VirtualKey.Home or VirtualKey.End or
+                VirtualKey.PageUp or VirtualKey.PageDown or VirtualKey.Left or
+                VirtualKey.Right or VirtualKey.Up or VirtualKey.Down)
+            {
+                return false;
+            }
             switch (args.Key)
             {
                 case VirtualKey.Home:

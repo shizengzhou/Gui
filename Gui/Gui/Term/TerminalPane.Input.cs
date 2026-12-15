@@ -540,6 +540,7 @@ public sealed partial class TerminalPane
                 SnapWideSelection(offset, (uint)selFirstRow, (uint)selLastRow, ref selStartX, ref selEndX);
                 if (!_session.SetSelectionScreen(selStartX, (uint)selFirstRow, selEndX, (uint)selLastRow))
                     return false;
+                ScrollSelectionEndpointIntoView(offset, len);
             }
             else
             {
@@ -581,6 +582,7 @@ public sealed partial class TerminalPane
         {
             return false;
         }
+        ScrollSelectionEndpointIntoView(offset, len);
 
         if (KeyboardSelection.CursorSyncKey(dx, dy, _keyboardSelectingFromCursor) is { } syncKey)
             SendSelectionCursorKey(syncKey);
@@ -589,6 +591,12 @@ public sealed partial class TerminalPane
         UpdateScrollbar();
         Redraw();
         return true;
+    }
+
+    private void ScrollSelectionEndpointIntoView(ulong offset, ulong len)
+    {
+        if (KeyboardSelection.ScrollTarget(_selectEndY, offset, len) is ulong target)
+            _session.ScrollTo(target);
     }
 
     private void SendSelectionCursorKey(Windows.System.VirtualKey key)
@@ -638,6 +646,9 @@ public sealed partial class TerminalPane
     public byte[] FormatTerminal(bool selectionOnly, int emit) => _session.Format(selectionOnly, emit);
 
     public bool HasSelection() => _session.HasSelection();
+
+    /// <summary>True while the running program owns selection keys (full-screen app).</summary>
+    public bool ProgramManagesSelection => _ready && _session is not null && _session.ProgramManagesSelection;
 
     /// <summary>Pastes a string as terminal input, honouring bracketed paste.</summary>
     public void PasteString(string text)
