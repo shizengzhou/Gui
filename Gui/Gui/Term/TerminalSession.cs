@@ -1400,6 +1400,43 @@ public sealed unsafe partial class TerminalSession : IDisposable
         OnUpdate?.Invoke();
     }
 
+    /// <summary>
+    /// The current selection's start and end cells in screen (scrollback-absolute) rows, in
+    /// the order they were set: Start is the anchor, End is the moving endpoint that
+    /// "adjust_selection" extends.
+    /// </summary>
+    public bool SelectionScreenCells(out ushort startX, out uint startY, out ushort endX, out uint endY)
+    {
+        startX = 0;
+        startY = 0;
+        endX = 0;
+        endY = 0;
+        if (_terminal == IntPtr.Zero) return false;
+
+        var selection = new GhosttyNative.GhosttySelection();
+        if (GhosttyNative.ghostty_terminal_get(_terminal, GhosttyNative.TDATA_SELECTION, &selection) != GhosttyNative.SUCCESS)
+            return false;
+
+        GhosttyNative.GhosttyPointCoordinate start;
+        GhosttyNative.GhosttyPointCoordinate end;
+        if (GhosttyNative.ghostty_terminal_point_from_grid_ref(
+                _terminal, in selection.Start, GhosttyNative.POINT_SCREEN, &start) != GhosttyNative.SUCCESS)
+        {
+            return false;
+        }
+        if (GhosttyNative.ghostty_terminal_point_from_grid_ref(
+                _terminal, in selection.End, GhosttyNative.POINT_SCREEN, &end) != GhosttyNative.SUCCESS)
+        {
+            return false;
+        }
+
+        startX = start.X;
+        startY = start.Y;
+        endX = end.X;
+        endY = end.Y;
+        return true;
+    }
+
     /// <summary>The absolute screen row where the current selection starts.</summary>
     public bool SelectedRow(out ulong row)
     {

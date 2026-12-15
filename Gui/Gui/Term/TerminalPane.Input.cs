@@ -342,6 +342,7 @@ public sealed partial class TerminalPane
         if (!_session.HasSelection()) return;
         StopSelectionScroll();
         _keyboardSelecting = false;
+        _keyboardSelectingFromCursor = false;
         _session.ClearSelection();
         Redraw();
     }
@@ -412,6 +413,7 @@ public sealed partial class TerminalPane
     {
         if (!_config.SelectionClearOnCopy || !_session.HasSelection()) return;
         _keyboardSelecting = false;
+        _keyboardSelectingFromCursor = false;
         _session.ClearSelection();
         Redraw();
     }
@@ -455,29 +457,102 @@ public sealed partial class TerminalPane
         if (!_session.SetSelection(0, 0, (ushort)(_cols - 1), (ushort)(_rows - 1))) return;
 
         _keyboardSelecting = false;
+        _keyboardSelectingFromCursor = false;
         _session.UpdateRenderState();
         Redraw();
     }
 
     /// <summary>
-    /// Extends the selection from the text cursor by one cell ("adjust_selection"). The
-    /// anchor is kept in screen coordinates so scrolling does not move it.
+    /// Extends the selection from the text cursor by one cell ("adjust_selection"). When a
+    /// terminal selection already exists it grows from that selection's moving endpoint;
+    /// otherwise it starts at the text cursor. A selection started from the cursor forwards
+    /// the same unmodified arrow key to the running program so its real cursor moves with
+    /// the endpoint and later plain arrow keys continue from the same place.
+    /// The anchor is kept in screen coordinates so scrolling does not move it.
     /// </summary>
-    public void AdjustSelection(int dx, int dy)
+    public bool AdjustSelection(int dx, int dy)
     {
-        if (!_ready) return;
-        if (!_session.CursorCell(out ushort cursorX, out ushort cursorY)) return;
-        if (!_session.Scrollbar(out ulong total, out ulong offset, out ulong len)) return;
-        if (total == 0 || _cols == 0) return;
+        if (!_ready) return false;
+        if (!_session.Scrollbar(out ulong total, out ulong offset, out ulong len)) return false;
+        if (total == 0 || _cols == 0) return false;
 
-        long cursorRow = (long)offset + cursorY;
-        if (!_keyboardSelecting || !_session.HasSelection())
+        bool hasSelection = _session.HasSelection();
+        if (!_keyboardSelecting || !hasSelection)
         {
-            _keyboardSelecting = true;
-            _selectAnchorX = cursorX;
-            _selectAnchorY = (uint)Math.Clamp(cursorRow, 0, (long)total - 1);
-            _selectEndX = cursorX;
-            _selectEndY = _selectAnchorY;
+            if (hasSelection)
+            {
+                if (!_session.SelectionScreenCells(out ushort selStartX, out uint selStartY,
+                        out ushort selEndX, out uint selEndY))
+                {
+                    return false;
+                }
+                _keyboardSelecting = true;
+                _keyboardSelectingFromCursor = false;
+                _selectAnchorX = selStartX;
+                _selectAnchorY = selStartY;
+                _selectEndX = selEndX;
+                _selectEndY = selEndY;
+            }
+            else
+            {
+                if (!_session.CursorCell(out ushort cursorX, out ushort cursorY)) return false;
+                long cursorRow = (long)offset + cursorY;
+                _keyboardSelecting = true;
+                _keyboardSelectingFromCursor = true;
+                _selectAnchorBoundary = Math.Clamp(cursorRow, 0, (long)total - 1) * _cols + cursorX;
+                _selectEndBoundary = _selectAnchorBoundary;
+                _selectAnchorX = cursorX;
+                _selectAnchorY = (uint)Math.Clamp(cursorRow, 0, (long)total - 1);
+                _selectEndX = cursorX;
+                _selectEndY = _selectAnchorY;
+            }
+        }
+
+        if (_keyboardSelectingFromCursor)
+        {
+            long boundary = _selectEndBoundary;
+            if (dy != 0)
+            {
+                long row = Math.Clamp(boundary / _cols + dy, 0, (long)total - 1);
+                int col = (int)(boundary % _cols);
+                boundary = row * _cols + col;
+            }
+            if (dx != 0)
+            {
+                boundary = KeyboardSelection.MoveBoundaryHorizontal(boundary, dx, _cols,
+                    (long)total, CellKindAtScreenRow);
+            }
+            _selectEndBoundary = boundary;
+
+            (ushort cursorCellX, uint cursorCellRow) = KeyboardSelection.BoundaryCell(boundary, _cols);
+            _selectEndX = cursorCellX;
+            _selectEndY = cursorCellRow;
+
+            if (KeyboardSelection.TrySelectionCells(_selectAnchorBoundary, boundary,
+                    out long startCell, out long endCell))
+            {
+                long selFirstRow = startCell / _cols;
+                int selFirstX = (int)(startCell % _cols);
+                long selLastRow = endCell / _cols;
+                int selLastX = (int)(endCell % _cols);
+                ushort selStartX = (ushort)selFirstX;
+                ushort selEndX = (ushort)selLastX;
+                SnapWideSelection(offset, (uint)selFirstRow, (uint)selLastRow, ref selStartX, ref selEndX);
+                if (!_session.SetSelectionScreen(selStartX, (uint)selFirstRow, selEndX, (uint)selLastRow))
+                    return false;
+            }
+            else
+            {
+                _session.ClearSelection();
+            }
+
+            if (KeyboardSelection.CursorSyncKey(dx, dy, true) is { } cursorSyncKey)
+                SendSelectionCursorKey(cursorSyncKey);
+
+            _session.UpdateRenderState();
+            UpdateScrollbar();
+            Redraw();
+            return true;
         }
 
         long maxRow = (long)total - 1;
@@ -487,19 +562,13 @@ public sealed partial class TerminalPane
         if (dy != 0) endRow = Math.Clamp(endRow + dy, 0, maxRow);
         if (dx != 0)
         {
-            int direction = Math.Sign(dx);
-            for (int i = 0; i < Math.Abs(dx); i++)
-            {
-                // Move across the row, wrapping so the selection can span line breaks. A wide
-                // glyph owns both of its cells, so the endpoint steps over the whole glyph
-                // instead of stopping on either half of it.
-                int kind = CellKindAtScreenRow(endRow, (int)endX);
-                long next = WideText.Step(kind, (int)endX, direction);
-                long flat = endRow * _cols + next;
-                flat = Math.Clamp(flat, 0, Math.Max(0, (long)total * _cols - 1));
-                endRow = flat / _cols;
-                endX = flat % _cols;
-            }
+            // Move across the row, wrapping so the selection can span line breaks. A wide
+            // glyph owns both of its cells, so the endpoint steps over the whole glyph
+            // instead of stopping on either half of it.
+            long flat = KeyboardSelection.MoveHorizontal(endRow * _cols + endX, dx, _cols, (long)total,
+                CellKindAtScreenRow);
+            endRow = flat / _cols;
+            endX = flat % _cols;
         }
 
         _selectEndX = (ushort)Math.Clamp(endX, 0, _cols - 1);
@@ -510,12 +579,25 @@ public sealed partial class TerminalPane
         SnapWideSelection(offset, _selectAnchorY, _selectEndY, ref anchor, ref cursor);
         if (!_session.SetSelectionScreen(anchor, _selectAnchorY, cursor, _selectEndY))
         {
-            return;
+            return false;
         }
+
+        if (KeyboardSelection.CursorSyncKey(dx, dy, _keyboardSelectingFromCursor) is { } syncKey)
+            SendSelectionCursorKey(syncKey);
 
         _session.UpdateRenderState();
         UpdateScrollbar();
         Redraw();
+        return true;
+    }
+
+    private void SendSelectionCursorKey(Windows.System.VirtualKey key)
+    {
+        if (!_ready || ReadOnly || KamBlocksKeyboard()) return;
+        int mapped = KeyMap.FromVirtualKey(key);
+        if (mapped == KeyMap.Unidentified) return;
+        _session.SendKey(mapped, 0, null, GhosttyNative.KEY_ACTION_PRESS, 0);
+        if (_config.ScrollToBottomKeystroke) _session.ScrollToBottom();
     }
 
     private int CellKindAtScreenRow(long screenRow, int x)
@@ -799,6 +881,7 @@ public sealed partial class TerminalPane
         }
 
         _keyboardSelecting = false;
+        _keyboardSelectingFromCursor = false;
         ShowPointer();
         ClearBellState();
         OnFocus?.Invoke(this);

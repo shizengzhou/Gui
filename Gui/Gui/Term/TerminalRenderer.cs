@@ -1379,9 +1379,14 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
         public GhosttyNative.GhosttyRenderStateRowSelection Selection;
     }
 
-    /// <summary>Redraws the whole viewport. <paramref name="cursorOn"/> controls the blink phase.</summary>
+    /// <summary>
+    /// Redraws the whole viewport. <paramref name="cursorOn"/> controls the blink phase.
+    /// <paramref name="cursorOverride"/> draws the cursor at a cell other than the terminal's
+    /// own, which is how keyboard selection keeps the cursor on its moving endpoint.
+    /// </summary>
     public bool Render(CanvasDrawingSession ds, TerminalSession session, bool cursorOn, bool force,
-        float viewportWidth, float viewportHeight, ICanvasResourceCreator resources)
+        float viewportWidth, float viewportHeight, ICanvasResourceCreator resources,
+        (ushort X, ushort Y)? cursorOverride = null)
     {
         IntPtr state = session.RenderState;
         if (state == IntPtr.Zero || session.Terminal == IntPtr.Zero) return false;
@@ -1395,7 +1400,8 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
         if (_shaderEffects.Count == 0)
         {
             using (AttachText(ds))
-                RenderScene(ds, state, session, cursorOn, viewportWidth, viewportHeight, resources, changed);
+                RenderScene(ds, state, session, cursorOn, viewportWidth, viewportHeight, resources, changed,
+                    cursorOverride);
             return true;
         }
 
@@ -1403,14 +1409,16 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
         if (_shaderTarget is null)
         {
             using (AttachText(ds))
-                RenderScene(ds, state, session, cursorOn, viewportWidth, viewportHeight, resources, changed);
+                RenderScene(ds, state, session, cursorOn, viewportWidth, viewportHeight, resources, changed,
+                    cursorOverride);
             return true;
         }
 
         // The scene is drawn into the shader target, so the text has to follow it there.
         using (CanvasDrawingSession inner = _shaderTarget.CreateDrawingSession())
         using (AttachText(inner))
-            RenderScene(inner, state, session, cursorOn, viewportWidth, viewportHeight, resources, changed);
+            RenderScene(inner, state, session, cursorOn, viewportWidth, viewportHeight, resources, changed,
+                cursorOverride);
 
         DrawShaderChain(ds, _shaderTarget, viewportWidth, viewportHeight);
         return true;
@@ -1451,7 +1459,7 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
     /// <summary>Draws the terminal itself, either directly or into the shader scene target.</summary>
     private void RenderScene(CanvasDrawingSession ds, IntPtr state, TerminalSession session,
         bool cursorOn, float viewportWidth, float viewportHeight, ICanvasResourceCreator resources,
-        bool changed)
+        bool changed, (ushort X, ushort Y)? cursorOverride)
     {
         // Colors.
         Rgb themeBg = default;
@@ -1494,6 +1502,14 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
             Size = (nuint)sizeof(GhosttyNative.GhosttyRenderStateCursor),
         };
         bool haveCursor = GhosttyNative.ghostty_render_state_get(state, GhosttyNative.RS_CURSOR, &cursor) == GhosttyNative.SUCCESS;
+        bool cursorOverridden = false;
+        if (haveCursor && cursorOverride is { } overrideCell)
+        {
+            cursor.ViewportHasValue = 1;
+            cursor.ViewportX = overrideCell.X;
+            cursor.ViewportY = overrideCell.Y;
+            cursorOverridden = true;
+        }
 
         _cursorValid = haveCursor && cursor.ViewportHasValue != 0;
         if (_cursorValid)
@@ -1532,6 +1548,9 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
         bool cursorWide = false;
         // The cursor is on the trailing half of that glyph, so it has to start one cell left.
         bool cursorWideTail = false;
+        // The cursor cell is inside the selection, where the cursor colours can collide with
+        // the selection colours and hide the cursor.
+        bool cursorSelected = false;
 
         // Debug aid: a cheap signature of what this frame painted. Two frames with the same
         // signature must look identical, so a screen that alternates points outside the renderer.
@@ -1616,6 +1635,7 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
                     int kind = IsAsciiCell(text) ? -1 : CellWide(cells);
                     bool wide = false;
                     int advance = 1;
+                    bool tailCell = spacer;
                     if (spacer)
                     {
                         spacer = false;
@@ -1747,21 +1767,22 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
                         Wide = wide,
                     };
 
+                    // The tail spacer of a wide glyph carries no text of its own: a cursor
+                    // reporting that column is captured from the head cell on the previous
+                    // iteration (the trailing-half case), and this cell must not overwrite it.
                     if (haveCursor && cursor.ViewportHasValue != 0 && viewportY == cursor.ViewportY)
                     {
-                        if (col == cursor.ViewportX)
+                        CursorCellMatch match = CursorOverlay.MatchCell(col, cursor.ViewportX,
+                            tailCell, wide, cursor.WideTail != 0 || cursorOverridden);
+                        if (match != CursorCellMatch.None)
                         {
                             cursorText = text;
                             cursorFg = fg;
-                            cursorWide = wide;
-                            cursorWideTail = false;
-                        }
-                        else if (wide && cursor.WideTail != 0 && col + 1 == cursor.ViewportX)
-                        {
-                            cursorText = text;
-                            cursorFg = fg;
-                            cursorWide = true;
-                            cursorWideTail = true;
+                            cursorWide = match == CursorCellMatch.WideTail || wide;
+                            cursorWideTail = match == CursorCellMatch.WideTail;
+                            int cursorEnd = cursorWide ? col + 1 : col;
+                            cursorSelected = hasSelection && cursorEnd >= selection.StartX &&
+                                col <= selection.EndX;
                         }
                     }
 
@@ -1923,6 +1944,15 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
             Color color = cursorHasValue ? Color.FromArgb(255, cursorRgb.R, cursorRgb.G, cursorRgb.B) : defaultFg;
             float opacity = _config?.CursorOpacity ?? 1.0f;
             color.A = (byte)Math.Clamp(Math.Round(255.0 * opacity), 0, 255);
+            Color cursorTextPaint = CursorTextColor(defaultBg);
+            if (cursorSelected)
+            {
+                Rgb fillRgb = cursorHasValue ? cursorRgb : themeFg;
+                Rgb textRgb = _config is { HasCursorText: true } ? _config.CursorText : themeBg;
+                (Rgb fill, Rgb text) = CursorOverlay.SelectionColors(fillRgb, textRgb, SelectionFillRgb());
+                color = Color.FromArgb(color.A, fill.R, fill.G, fill.B);
+                cursorTextPaint = Color.FromArgb(255, text.R, text.G, text.B);
+            }
 
             string style = CursorStyle(cursor.VisualStyle);
             float height = _config?.CursorHeightAdjust.Apply(cellH, _rasterizationScale) ?? cellH;
@@ -1949,8 +1979,7 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
                     ds.FillRectangle(new Rect(rect.X, rect.Y, rect.Width, height), color);
                     if (cursorText.Length > 0)
                     {
-                        Color text = CursorTextColor(defaultBg);
-                        DrawTextRun(ds, cursorText, (float)rect.X, top + _textOffsetY, text, false, false,
+                        DrawTextRun(ds, cursorText, (float)rect.X, top + _textOffsetY, cursorTextPaint, false, false,
                             FamilyForGrapheme(cursorText, 0));
                     }
                     break;
@@ -3673,21 +3702,22 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
         };
     }
 
-    private Color SelectionFillColor()
+    private Rgb? SelectionFillRgb()
     {
-        if (_config is { HasSelectionBackground: true })
-        {
-            Rgb rgb = _config.SelectionBackground;
-            return Color.FromArgb(255, rgb.R, rgb.G, rgb.B);
-        }
+        if (_config is { HasSelectionBackground: true }) return _config.SelectionBackground;
 
         // A bundled theme can carry its own selection color; the design palettes fall back
         // to the translucent veil below.
         if (Theme.Terminal is { Custom: true, SelectionBackgroundSet: true } terminal)
-        {
-            Rgb rgb = terminal.SelectionBackground;
+            return terminal.SelectionBackground;
+
+        return null;
+    }
+
+    private Color SelectionFillColor()
+    {
+        if (SelectionFillRgb() is { } rgb)
             return Color.FromArgb(255, rgb.R, rgb.G, rgb.B);
-        }
 
         return Theme.Light
             ? Color.FromArgb(31, 0, 0, 0)

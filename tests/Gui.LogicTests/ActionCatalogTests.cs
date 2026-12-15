@@ -38,6 +38,19 @@ public class ActionCatalogTests
     }
 
     [Fact]
+    public void AdjustSelectionActionsRequireAnExistingSelection()
+    {
+        // Ghostty's adjust_selection declines without a terminal selection so the chord goes
+        // to the running program; the catalog must advertise the same precondition.
+        foreach (string direction in new[] { "left", "right", "up", "down" })
+        {
+            ActionInfo? info = ActionCatalog.Find("adjust_selection:" + direction);
+            Assert.NotNull(info);
+            Assert.Equal(ActionPrecondition.Selection, info!.Precondition);
+        }
+    }
+
+    [Fact]
     public void FindIsOrdinalAndMissesUnknownActions()
     {
         Assert.NotNull(ActionCatalog.Find("new_tab"));

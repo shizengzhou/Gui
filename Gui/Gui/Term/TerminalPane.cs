@@ -291,6 +291,18 @@ public sealed partial class TerminalPane
 
     /// <summary>True while Shift+arrows extend a keyboard selection.</summary>
     private bool _keyboardSelecting;
+    /// <summary>
+    /// True while the keyboard selection started at the terminal cursor and the plain arrow
+    /// key is forwarded so the program's real cursor moves along with the selection endpoint.
+    /// </summary>
+    private bool _keyboardSelectingFromCursor;
+    /// <summary>
+    /// Cursor-boundary positions (flat screen cell boundaries) for a selection started from
+    /// the cursor: the anchor boundary is where selection began and the end boundary follows
+    /// the moving cursor. Selected cells lie between them, excluding the cell under the anchor.
+    /// </summary>
+    private long _selectAnchorBoundary;
+    private long _selectEndBoundary;
     private ushort _selectAnchorX;
     private uint _selectAnchorY;
     private ushort _selectEndX;
@@ -2004,8 +2016,14 @@ public sealed partial class TerminalPane
         {
             // Advancing the animation has to happen before the render state is read.
             ScheduleImageFrame(_session.TickKittyAnimation());
+            (ushort X, ushort Y)? cursorOverride = null;
+            if (_session.Scrollbar(out _, out ulong offset, out _))
+            {
+                cursorOverride = CursorOverlay.OverrideCell(_keyboardSelecting,
+                    _session.HasSelection(), _selectEndX, _selectEndY, (long)offset, _rows);
+            }
             _renderer.Render(args.DrawingSession, _session, _cursorOn, true,
-                (float)sender.ActualWidth, (float)sender.ActualHeight, sender);
+                (float)sender.ActualWidth, (float)sender.ActualHeight, sender, cursorOverride);
         });
     }
 

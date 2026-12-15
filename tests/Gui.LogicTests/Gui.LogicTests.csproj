@@ -72,6 +72,8 @@
     <Compile Include="../../Gui/Gui/Term/TerminalTheme.cs" Link="TerminalTheme.cs" />
     <Compile Include="../../Gui/Gui/Term/Theme.cs" Link="Theme.cs" />
     <Compile Include="../../Gui/Gui/Term/WideText.cs" Link="WideText.cs" />
+    <Compile Include="../../Gui/Gui/Term/CursorOverlay.cs" Link="CursorOverlay.cs" />
+    <Compile Include="../../Gui/Gui/Term/KeyboardSelection.cs" Link="KeyboardSelection.cs" />
     <Compile Include="../../Gui/Gui/Term/FontLocale.cs" Link="FontLocale.cs" />
     <Compile Include="../../Gui/Gui/Term/Surrogates.cs" Link="Surrogates.cs" />
     <Compile Include="../../Gui/Gui/Term/EmojiPresentation.cs" Link="EmojiPresentation.cs" />
