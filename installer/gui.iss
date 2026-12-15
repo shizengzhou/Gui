@@ -201,10 +201,15 @@ Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; AppUserModelID: 
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon; AppUserModelID: "{#AppUserModelId}"
 
 [Run]
-; runasoriginaluser: the post-install launch must not inherit an elevated installer's token.
-; An elevated Gui passes High IL to every pane shell, and Windows refuses (448, untrusted
-; mount point) to run their binaries through the symlinks winget and pnpm create.
-Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchGui}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+; Started through Explorer rather than as a child of setup.exe. A child inherits two things
+; from the installer that break every pane: its elevated token (shells would run at High IL)
+; and the RedirectionGuard process mitigation. RedirectionGuard refuses to traverse reparse
+; points, so anything reached through a symlink or junction - the shims winget and pnpm
+; create, uv's junctions - dies with ERROR_UNTRUSTED_MOUNT_POINT (448), which PowerShell and
+; cmd then disguise as an encoding error or "the system cannot execute the specified program".
+; A mitigation cannot be relaxed once it is set, so the parent chain has to be broken: Explorer
+; runs at medium integrity, without the mitigation, and starts Gui as its own child.
+Filename: "{win}\explorer.exe"; Parameters: """{app}\{#AppExe}"""; Description: "{cm:LaunchGui}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 // Read one ";"-separated list entry by entry instead of searching for ";dir;": the entry may
