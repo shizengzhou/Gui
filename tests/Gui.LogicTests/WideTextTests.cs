@@ -74,4 +74,36 @@ public class WideTextTests
     {
         Assert.Equal((0, 0), WideText.SpanOf(GhosttyNative.WIDE_SPACER_TAIL, 0));
     }
+
+    [Theory]
+    [InlineData(GhosttyNative.WIDE_NARROW, 3, 1, 4)]
+    [InlineData(GhosttyNative.WIDE_NARROW, 3, -1, 2)]
+    [InlineData(GhosttyNative.WIDE_WIDE, 3, 1, 5)]
+    [InlineData(GhosttyNative.WIDE_WIDE, 3, -1, 2)]
+    [InlineData(GhosttyNative.WIDE_SPACER_HEAD, 3, 1, 5)]
+    [InlineData(GhosttyNative.WIDE_SPACER_HEAD, 3, -1, 2)]
+    public void KeyboardStepSkipsAWholeWideGlyph(int kind, int x, int direction, int expected)
+    {
+        Assert.Equal(expected, WideText.Step(kind, x, direction));
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void KeyboardStepCrossesBothHalvesTheSameWay(int x)
+    {
+        int kind = x == 3 ? GhosttyNative.WIDE_WIDE : GhosttyNative.WIDE_SPACER_TAIL;
+        // A wide glyph at columns 3 and 4: moving right lands on 5, moving left on 2,
+        // whether the endpoint rested on the head or the tail.
+        Assert.Equal(5, WideText.Step(kind, x, 1));
+        Assert.Equal(2, WideText.Step(kind, x, -1));
+    }
+
+    [Fact]
+    public void KeyboardStepOnANarrowCellMovesOneCell()
+    {
+        Assert.Equal(4, WideText.Step(GhosttyNative.WIDE_NARROW, 3, 1));
+        Assert.Equal(2, WideText.Step(GhosttyNative.WIDE_NARROW, 3, -1));
+        Assert.Equal(3, WideText.Step(GhosttyNative.WIDE_NARROW, 3, 0));
+    }
 }

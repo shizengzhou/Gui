@@ -487,18 +487,28 @@ public sealed partial class TerminalPane
         if (dy != 0) endRow = Math.Clamp(endRow + dy, 0, maxRow);
         if (dx != 0)
         {
-            // Move across the row, wrapping so the selection can span line breaks.
-            long flat = endRow * _cols + endX + dx;
-            flat = Math.Clamp(flat, 0, Math.Max(0, (long)total * _cols - 1));
-            endRow = flat / _cols;
-            endX = flat % _cols;
+            int direction = Math.Sign(dx);
+            for (int i = 0; i < Math.Abs(dx); i++)
+            {
+                // Move across the row, wrapping so the selection can span line breaks. A wide
+                // glyph owns both of its cells, so the endpoint steps over the whole glyph
+                // instead of stopping on either half of it.
+                int kind = CellKindAtScreenRow(endRow, (int)endX);
+                long next = WideText.Step(kind, (int)endX, direction);
+                long flat = endRow * _cols + next;
+                flat = Math.Clamp(flat, 0, Math.Max(0, (long)total * _cols - 1));
+                endRow = flat / _cols;
+                endX = flat % _cols;
+            }
         }
 
         _selectEndX = (ushort)Math.Clamp(endX, 0, _cols - 1);
         _selectEndY = (uint)endRow;
 
-        if (!_session.SetSelectionScreen(_selectAnchorX, _selectAnchorY,
-                _selectEndX, _selectEndY))
+        ushort anchor = _selectAnchorX;
+        ushort cursor = _selectEndX;
+        SnapWideSelection(offset, _selectAnchorY, _selectEndY, ref anchor, ref cursor);
+        if (!_session.SetSelectionScreen(anchor, _selectAnchorY, cursor, _selectEndY))
         {
             return;
         }
@@ -506,6 +516,14 @@ public sealed partial class TerminalPane
         _session.UpdateRenderState();
         UpdateScrollbar();
         Redraw();
+    }
+
+    private int CellKindAtScreenRow(long screenRow, int x)
+    {
+        if (!_session.Scrollbar(out _, out ulong offset, out _)) return GhosttyNative.WIDE_NARROW;
+        long viewportY = screenRow - (long)offset;
+        if (viewportY < 0 || viewportY >= _rows) return GhosttyNative.WIDE_NARROW;
+        return _session.CellKind((int)viewportY, x);
     }
 
     /// <summary>Clears the screen and the scrollback ("clear_screen").</summary>

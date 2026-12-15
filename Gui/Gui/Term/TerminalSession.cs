@@ -1126,6 +1126,17 @@ public sealed unsafe partial class TerminalSession : IDisposable
     }
 
     /// <summary>
+    /// One viewport cell's GhosttyCellWide value, or narrow when the cell is unavailable
+    /// (off screen or no render state) so callers step it as an ordinary single cell.
+    /// </summary>
+    public int CellKind(int viewportY, int x)
+    {
+        int[]? kinds = RowCellKinds(viewportY);
+        if (kinds is null || x < 0 || x >= kinds.Length) return GhosttyNative.WIDE_NARROW;
+        return kinds[x];
+    }
+
+    /// <summary>
     /// The viewport rows that make up the soft-wrapped logical line containing
     /// <paramref name="viewportY"/>, top to bottom, with each row's cell text. A URL or a
     /// path that wraps across rows has to be matched as one string, which is what this

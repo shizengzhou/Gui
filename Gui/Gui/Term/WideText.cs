@@ -48,4 +48,16 @@ internal static class WideText
         if (kind == GhosttyNative.WIDE_SPACER_TAIL && x > 0) return (x - 1, x);
         return (x, x);
     }
+
+    /// <summary>
+    /// One horizontal step over a glyph for keyboard selection: from either half of a wide
+    /// glyph the endpoint lands just past the whole glyph, so it never stops on half a
+    /// character. Narrow cells move by one cell.
+    /// </summary>
+    public static int Step(int kind, int x, int direction)
+    {
+        if (direction == 0) return x;
+        (int start, int end) = SpanOf(kind, x);
+        return direction > 0 ? end + 1 : start - 1;
+    }
 }
