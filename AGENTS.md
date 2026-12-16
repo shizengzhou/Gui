@@ -236,10 +236,12 @@ that child (`Get-ContentWindow`), and it is resolved on every probe because the 
 moment after the window.
 
 `.editorconfig` pins formatting (space indent, CRLF, UTF-8 BOM, four spaces in `.cs`) and a
-small set of IDE style suggestions; code-style enforcement is off in the build. CI gates the
-one style rule that would otherwise only live in the editor — IDE0005 through `dotnet format`
-on the solution. `.github/workflows/ci.yml` builds the solution and runs both test suites on
-Windows.
+small set of IDE style suggestions; code-style enforcement is off in the build. IDE0005 is the
+one rule that would otherwise only live in the editor, so `.githooks/pre-commit` runs
+`dotnet format` over the staged C# files, re-stages what it fixed and stops the commit on
+anything it cannot fix; enable it once per clone with `git config core.hooksPath .githooks`.
+CI repeats the check with `--verify-no-changes` as the backstop for commits made without the
+hook. `.github/workflows/ci.yml` builds the solution and runs both test suites on Windows.
 
 The `Gui` folder names contain spaces and parentheses — quote paths in shell commands
 (`cd "Gui/Gui (Package)"`).

@@ -1,0 +1,44 @@
+#!/bin/sh
+# IDE0005 (an unnecessary using) is a suggestion in .editorconfig, so a build never fails on
+# it and CI would otherwise be the first place it shows up. Format the staged C# files here
+# with the same diagnostic, stage whatever the formatter rewrote, and let the commit through;
+# a diagnostic it cannot fix aborts the commit instead of reaching the remote.
+set -eu
+
+cd "$(git rev-parse --show-toplevel)"
+
+staged=$(git diff --cached --name-only --diff-filter=ACM -- '*.cs')
+[ -n "$staged" ] || exit 0
+
+# Folder names in this repository contain spaces ("Gui/Gui (Package)"), so the list is split
+# on newlines only.
+IFS='
+'
+
+set --
+for file in $staged; do
+    set -- "$@" --include "$file"
+done
+
+if ! dotnet format Gui.slnx style --diagnostics IDE0005 --severity info "$@" >/dev/null; then
+    echo "pre-commit: dotnet format could not run; is the solution built?" >&2
+    exit 1
+fi
+
+set --
+for file in $staged; do
+    set -- "$@" "$file"
+done
+git add -- "$@"
+
+# The formatter only rewrites what it knows how to fix, so anything still reported is the
+# developer's to resolve.
+set --
+for file in $staged; do
+    set -- "$@" --include "$file"
+done
+
+if ! dotnet format Gui.slnx style --diagnostics IDE0005 --severity info --verify-no-changes "$@"; then
+    echo "pre-commit: IDE0005 remains in the files above; commit aborted." >&2
+    exit 1
+fi
