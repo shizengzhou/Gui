@@ -619,8 +619,9 @@ public sealed partial class Workspace
             // brush still hit-tests the empty area so clicking outside closes it.
             Background = ClearBrush(),
             // The layer spans the whole body, so the card is centered on the window rather
-            // than on the pane area the tab rail leaves over.
-            Padding = new Thickness(16),
+            // than on the pane area the tab rail leaves over. The top edge clears the pane
+            // header instead of resting on it.
+            Padding = new Thickness(16, SideHeaderHeight, 16, 16),
         };
         _paletteLayer.PointerPressed += (_, args) =>
         {
@@ -647,12 +648,7 @@ public sealed partial class Workspace
             Shadow = new ThemeShadow(),
             Translation = new System.Numerics.Vector3(0, 0, 32),
         };
-        _paletteLayer.SizeChanged += (_, _) =>
-        {
-            double availableWidth = Math.Max(0.0, _paletteLayer.ActualWidth - 32.0);
-            _palettePanel.Width = Math.Min(520.0, availableWidth);
-            _palettePanel.MaxHeight = Math.Max(0.0, _paletteLayer.ActualHeight - 32.0);
-        };
+        _paletteLayer.SizeChanged += (_, _) => LayoutPalette();
         _palettePanel.PointerPressed += (_, args) => args.Handled = true;
 
         var layout = new Grid();
@@ -1242,6 +1238,7 @@ public sealed partial class Workspace
         _palettePanel.Opacity = 0.0;
         _palettePanel.Translation = new System.Numerics.Vector3(0, -6, 32);
         _paletteLayer.Visibility = Visibility.Visible;
+        LayoutPalette();
 
         // The IME sink sits above the whole shell at the cursor cell. The card can be drawn
         // over that cell, and the sink would then swallow presses meant for the card, so it
@@ -1255,6 +1252,20 @@ public sealed partial class Workspace
             _palettePanel.Translation = new System.Numerics.Vector3(0, 0, 32);
             _paletteInput.Focus(FocusState.Programmatic);
         });
+    }
+
+    /// <summary>
+    /// Sizes the palette card for the layer; the top padding keeps it below the pane header.
+    /// </summary>
+    private void LayoutPalette()
+    {
+        if (_palettePanel is null || _paletteLayer is null) return;
+        double top = SideHeaderHeight;
+        _paletteLayer.Padding = new Thickness(16, top, 16, 16);
+        if (_paletteLayer.ActualWidth > 0)
+            _palettePanel.Width = Math.Min(520.0, Math.Max(0.0, _paletteLayer.ActualWidth - 32.0));
+        if (_paletteLayer.ActualHeight > 0)
+            _palettePanel.MaxHeight = Math.Max(0.0, _paletteLayer.ActualHeight - top - 16.0);
     }
 
     private void HideCommandPalette()
