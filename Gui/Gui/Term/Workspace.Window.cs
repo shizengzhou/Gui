@@ -257,8 +257,11 @@ public sealed partial class Workspace
 
     /// <summary>
     /// Positions the native drag bar over the empty part of the caption band (see DragBar):
-    /// the strip right of the chips in the top layout, the rail's header row and the pane header's
-    /// gap in the side ones, and the settings page's window-button band while it is open.
+    /// the strip right of the chips in the top layout, the rail's header row in the side ones,
+    /// and the settings page's window-button band while it is open.
+    /// Pane headers in the topmost row keep a bar too; a pane below them in a horizontal split
+    /// does not, because its header sits where a centred ContentDialog is drawn and a native
+    /// bar above the XAML island cannot be covered by the dialog or its smoke layer.
     /// </summary>
     private void UpdateDragBar(double scale)
     {
@@ -324,22 +327,31 @@ public sealed partial class Workspace
 
         }
 
-        // Every visible pane's header gap drags the window, not just the focused one: the
-        // unfocused header hides its action buttons, so its gap reaches the header's edge.
+        // Every pane header in the topmost row drags the window: the strip right of the split
+        // grab, up to the pane's action buttons. The unfocused header hides its action buttons,
+        // so its gap reaches the header's edge. Lower panes of a horizontal split get no bar;
+        // their header is where a ContentDialog opens.
         if (!_settingsActive && _tabs.Count > 0 && _active >= 0 && _active < _tabs.Count)
         {
+            var strips = new List<(RectInt32 Box, Rect Gap)>();
+            int top = int.MaxValue;
             ForEachPane(_tabs[_active], pane =>
             {
                 if (pane.HeaderElement is not { } header) return;
                 if (Bounds(header, scale) is not { Height: > 0 } box) return;
                 if (pane.HeaderDragGap() is not { Width: > 0 } gap) return;
-
+                strips.Add((box, gap));
+                top = Math.Min(top, box.Y);
+            });
+            foreach ((RectInt32 box, Rect gap) in strips)
+            {
+                if (Math.Abs(box.Y - top) > 1) continue;
                 rects.Add(new RectInt32(
                     box.X + (int)Math.Round(gap.X * scale),
                     box.Y,
                     (int)Math.Round(gap.Width * scale),
                     (int)Math.Round(gap.Height * scale)));
-            });
+            }
         }
 
         EnsureDragBars(rects.Count);

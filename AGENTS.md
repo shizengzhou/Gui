@@ -367,10 +367,12 @@ drag-to-restore, double-click maximize, the system menu, and the pointer followe
 caption region or a press forwarded from XAML is served by WinUI, whose drag steps in DIPs at the
 pointer's frame rate and trails the cursor at a high DPI). `Workspace.UpdateDragBar` places two
 bars while the chrome moves: the strip right of the chips in the top layout, the rail's header row
-right of its buttons, and the gap in the pane header between the split grab and the pane's action
-buttons, and the settings title band while the page is open. Each bar stops short of the chips and
-the buttons, so those keep their own input, and the bars are re-placed from every layout pass, tab
-scroll and page switch. The
+right of its buttons, and the settings title band while the page is open. Each bar stops short of
+the chips and the buttons, so those keep their own input, and the bars are re-placed from every
+layout pass, tab scroll and page switch. Pane headers in the topmost row also get a bar over the
+gap between the split grab and the action buttons, but panes below them in a horizontal split do
+not: a lower pane's header is where a centred ContentDialog opens, and a native bar above the XAML
+island cannot be covered by the dialog or its smoke layer. The
 three window buttons stay `Close`/`Maximize`/`Minimize` regions: they keep their painted hover and
 give the Windows 11 snap-layouts flyout. While the system runs a move loop the bars are hidden
 (`WM_ENTERSIZEMOVE`; `WM_EXITSIZEMOVE` puts them back): a layered child window is one more surface for DWM to
