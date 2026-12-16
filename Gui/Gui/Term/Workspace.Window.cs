@@ -161,6 +161,8 @@ public sealed partial class Workspace
         // subclassed; this rides along that chain instead of replacing it.
         _nonClientProc ??= OnNonClientMessage;
         Win32.SetWindowSubclass(_hwnd, _nonClientProc, NonClientSubclass, IntPtr.Zero);
+        DragBar.PointerOverChanged -= OnDragBarPointerChanged;
+        DragBar.PointerOverChanged += OnDragBarPointerChanged;
         EnsureDragBars(2);
         UpdateNonClientRegions();
     }
@@ -170,6 +172,7 @@ public sealed partial class Workspace
     {
         if (_nonClientProc is not null && Win32.IsWindow(_hwnd))
             Win32.RemoveWindowSubclass(_hwnd, _nonClientProc, NonClientSubclass);
+        DragBar.PointerOverChanged -= OnDragBarPointerChanged;
         foreach (IntPtr bar in _dragBars) DragBar.Destroy(bar);
         _dragBars = Array.Empty<IntPtr>();
         _nonClient = null;
@@ -764,11 +767,35 @@ public sealed partial class Workspace
     /// </summary>
     private void ClearStaleHover()
     {
-        if (_hwnd == IntPtr.Zero) return;
+        if (CursorInRootDip() is not { } at) return;
+        ClearHoverOutside(at);
+    }
+
+    /// <summary>The real cursor in root DIPs, or null when the window or scale is not ready.</summary>
+    private Point? CursorInRootDip()
+    {
+        if (_hwnd == IntPtr.Zero) return null;
         double scale = _root.XamlRoot?.RasterizationScale ?? 0;
-        if (scale <= 0) return;
-        if (!Win32.GetCursorPos(out Win32.POINT point) || !ScreenToClient(_hwnd, ref point)) return;
-        ClearHoverOutside(new Point(point.X / scale, point.Y / scale));
+        if (scale <= 0) return null;
+        if (!Win32.GetCursorPos(out Win32.POINT point) || !ScreenToClient(_hwnd, ref point)) return null;
+        return new Point(point.X / scale, point.Y / scale);
+    }
+
+    /// <summary>
+    /// The pane hover follows the real cursor while a caption drag bar covers its header:
+    /// the bar is a native window above the XAML island, so XAML gets no pointer events there.
+    /// </summary>
+    private void OnDragBarPointerChanged(IntPtr bar, bool over)
+    {
+        if (Array.IndexOf(_dragBars, bar) < 0) return;
+        _dispatcher?.TryEnqueue(() => Diag.Guard("ws.paneHover", SyncPaneHover));
+    }
+
+    private void SyncPaneHover()
+    {
+        if (_settingsActive || _tabs.Count == 0 || _active < 0 || _active >= _tabs.Count) return;
+        Point? point = CursorInRootDip();
+        ForEachPane(_tabs[_active], pane => pane.SyncHover(point));
     }
 
     private void ClearHoverOutside(Point at)

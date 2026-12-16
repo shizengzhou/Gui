@@ -408,6 +408,10 @@ public sealed partial class TerminalPane
     /// while it is up, so the workspace lets its buttons see Enter/Cancel instead of the shell.</summary>
     public Action<bool>? OnModalDialog;
 
+    /// <summary>The real pointer in root DIPs, for checking hover after a native drag bar
+    /// above the XAML island takes the pointer away from the pane.</summary>
+    public Func<Point?>? PointerInRoot;
+
     private sealed class ActionVisual
     {
         public ChromeButton Button = null!;

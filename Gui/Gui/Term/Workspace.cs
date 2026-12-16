@@ -4614,6 +4614,7 @@ public sealed partial class Workspace
             CloseNewTabMenu();
         };
         pane.OnModalDialog = open => _textPromptOpen = open;
+        pane.PointerInRoot = CursorInRootDip;
         pane.OnTitle = p =>
         {
             if (p.Title.Length == 0) return;

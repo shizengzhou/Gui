@@ -372,7 +372,10 @@ the chips and the buttons, so those keep their own input, and the bars are re-pl
 layout pass, tab scroll and page switch. Pane headers in the topmost row also get a bar over the
 gap between the split grab and the action buttons, but panes below them in a horizontal split do
 not: a lower pane's header is where a centred ContentDialog opens, and a native bar above the XAML
-island cannot be covered by the dialog or its smoke layer. The
+island cannot be covered by the dialog or its smoke layer. XAML gets no pointer events while the
+cursor is over a bar, so `DragBar.PointerOverChanged` makes the workspace reconcile the pane
+hover against the real cursor (`TerminalPane.SyncHover`), and `PointerExited` keeps the hover
+when the cursor is still inside the pane. The
 three window buttons stay `Close`/`Maximize`/`Minimize` regions: they keep their painted hover and
 give the Windows 11 snap-layouts flyout. While the system runs a move loop the bars are hidden
 (`WM_ENTERSIZEMOVE`; `WM_EXITSIZEMOVE` puts them back): a layered child window is one more surface for DWM to

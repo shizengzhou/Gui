@@ -300,9 +300,15 @@ public sealed partial class TerminalPane
     private void OnFramePointerExited(object sender, PointerRoutedEventArgs e)
     {
         if (!_hovered) return;
-        _hovered = false;
-        UpdateFrameBorder();
-        ApplyFocusState();
+        // A native caption drag bar over the pane header is not part of the XAML island:
+        // hopping onto it raises PointerExited even though the real cursor is still inside
+        // the pane, so keep the hover when the cursor says it never left.
+        if (PointerInRoot?.Invoke() is { } point && FrameBoundsInRoot() is { Width: > 0 } bounds &&
+            bounds.Contains(point))
+        {
+            return;
+        }
+        SetHover(false);
     }
 
     // PointerEntered does not always reach the frame when the pointer first lands on the
@@ -315,6 +321,33 @@ public sealed partial class TerminalPane
         ApplyFocusState();
 
         if (value && _config.FocusFollowsMouse) OnFocus?.Invoke(this);
+    }
+
+    /// <summary>
+    /// Reconciles the frame hover with the real cursor. XAML gets no pointer moves while the
+    /// cursor is over a native drag bar, so the workspace calls this as the bar takes and
+    /// gives up the pointer.
+    /// </summary>
+    internal void SyncHover(Point? rootPoint)
+    {
+        Rect bounds = FrameBoundsInRoot();
+        SetHover(rootPoint is { } point && bounds.Width > 0 && bounds.Height > 0 &&
+                 bounds.Contains(point));
+    }
+
+    private Rect FrameBoundsInRoot()
+    {
+        if (!(_frame.ActualWidth > 0) || !(_frame.ActualHeight > 0)) return Rect.Empty;
+        try
+        {
+            return _frame.TransformToVisual(null)
+                .TransformBounds(new Rect(0, 0, _frame.ActualWidth, _frame.ActualHeight));
+        }
+        catch
+        {
+            // Out of the visual tree while the chrome rebuilds; no bounds to test against.
+            return Rect.Empty;
+        }
     }
 
     /// <summary>

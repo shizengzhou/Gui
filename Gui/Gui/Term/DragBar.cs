@@ -29,6 +29,12 @@ internal static class DragBar
     private const int SwShowNoActivate = 4;
 
     private const int WmNcHitTest = 0x0084;
+    private const int WmNcMouseMove = 0x00A0;
+    private const int WmNcMouseLeave = 0x02A2;
+    private const int WmMouseMove = 0x0200;
+    private const int WmMouseLeave = 0x02A3;
+    private const int WmDestroy = 0x0002;
+    private const uint TmeLeave = 0x00000002;
     private const int WmNcLButtonDown = 0x00A1;
     private const int WmNcLButtonUp = 0x00A2;
     private const int WmNcLButtonDblClk = 0x00A3;
@@ -45,6 +51,22 @@ internal static class DragBar
     // adds up over a few drags.
     private static readonly Dictionary<IntPtr, RectInt32> Placed = new();
     private static readonly HashSet<IntPtr> Shown = new();
+
+    // Which bars the pointer is over, and which asked for WM_MOUSELEAVE tracking.
+    private static readonly HashSet<IntPtr> Hovered = new();
+    private static readonly HashSet<IntPtr> Tracked = new();
+
+    private static Action<IntPtr, bool>? _pointerOverChanged;
+
+    /// <summary>
+    /// Raised when the pointer enters or leaves a bar. The bar is a native window above the
+    /// XAML island, so XAML stops seeing the pointer while it is over the bar.
+    /// </summary>
+    public static event Action<IntPtr, bool>? PointerOverChanged
+    {
+        add => _pointerOverChanged += value;
+        remove => _pointerOverChanged -= value;
+    }
 
     // The delegate has to outlive the class registration.
     private static readonly WndProc Proc = OnMessage;
@@ -96,7 +118,14 @@ internal static class DragBar
     {
         if (bar == IntPtr.Zero || !Shown.Remove(bar)) return;
         Placed.Remove(bar);
+        ClearHover(bar);
         ShowWindow(bar, SwHide);
+    }
+
+    private static void ClearHover(IntPtr bar)
+    {
+        Tracked.Remove(bar);
+        if (Hovered.Remove(bar)) _pointerOverChanged?.Invoke(bar, false);
     }
 
     public static void Destroy(IntPtr bar)
@@ -109,6 +138,7 @@ internal static class DragBar
         // ShowWindow that would make it visible.
         Placed.Remove(bar);
         Shown.Remove(bar);
+        ClearHover(bar);
         DestroyWindow(bar);
     }
 
@@ -140,6 +170,30 @@ internal static class DragBar
                 // snap-layouts flyout itself.
                 return new IntPtr(HtCaption);
 
+            case WmMouseMove:
+            case WmNcMouseMove:
+                if (Tracked.Add(hwnd))
+                {
+                    var track = new TrackMouseEventData
+                    {
+                        cbSize = (uint)Marshal.SizeOf<TrackMouseEventData>(),
+                        dwFlags = TmeLeave,
+                        hwndTrack = hwnd,
+                    };
+                    TrackMouseEvent(ref track);
+                }
+                if (Hovered.Add(hwnd)) _pointerOverChanged?.Invoke(hwnd, true);
+                break;
+
+            case WmMouseLeave:
+            case WmNcMouseLeave:
+                ClearHover(hwnd);
+                break;
+
+            case WmDestroy:
+                ClearHover(hwnd);
+                break;
+
             case WmNcLButtonDown:
             case WmNcLButtonUp:
             case WmNcLButtonDblClk:
@@ -157,6 +211,19 @@ internal static class DragBar
     }
 
     private delegate IntPtr WndProc(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TrackMouseEventData
+    {
+        public uint cbSize;
+        public uint dwFlags;
+        public IntPtr hwndTrack;
+        public uint dwHoverTime;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool TrackMouseEvent(ref TrackMouseEventData data);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct WndClassEx
