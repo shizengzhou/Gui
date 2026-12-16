@@ -162,6 +162,8 @@ public sealed partial class TerminalPane
     /// <summary>True once the pane stopped its shell; Close is idempotent.</summary>
     private bool _closed;
     private bool _focused;
+    /// <summary>True while the owning window holds the foreground; a background window keeps a steady caret.</summary>
+    private bool _windowActive = true;
     private bool _hovered;
     private bool _selecting;
     private bool _updatingScrollbar;
@@ -2405,6 +2407,19 @@ public sealed partial class TerminalPane
 
     public bool Focused => _focused;
 
+    /// <summary>
+    /// The owning window gained or lost the foreground. Only the foreground window blinks:
+    /// a background window keeps the caret solid instead of repainting twice a second while
+    /// the user works elsewhere.
+    /// </summary>
+    public void SetWindowActive(bool active)
+    {
+        if (_windowActive == active) return;
+        _windowActive = active;
+        UpdateBlinkAnimation();
+        if (_focused) Redraw();
+    }
+
     public void SetFocused(bool focused)
     {
         if (_focused == focused) return;
@@ -2512,7 +2527,7 @@ public sealed partial class TerminalPane
     {
         if (_blinkTimer is null) return;
         _cursorOn = true;
-        if (_focused && _config.CursorBlink != false) _blinkTimer.Start();
+        if (_focused && _windowActive && _config.CursorBlink != false) _blinkTimer.Start();
         else _blinkTimer.Stop();
     }
 

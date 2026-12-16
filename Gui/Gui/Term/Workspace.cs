@@ -462,8 +462,12 @@ public sealed partial class Workspace
     /// </summary>
     private bool _windowActive = true;
 
-    private void OnWindowActivated(object sender, Microsoft.UI.Xaml.WindowActivatedEventArgs args) =>
+    private void OnWindowActivated(object sender, Microsoft.UI.Xaml.WindowActivatedEventArgs args)
+    {
         _windowActive = args.WindowActivationState != WindowActivationState.Deactivated;
+        foreach (Tab tab in _tabs)
+            ForEachPane(tab, pane => pane.SetWindowActive(_windowActive));
+    }
 
     private void OnFirstActivated(object sender, Microsoft.UI.Xaml.WindowActivatedEventArgs args)
     {
@@ -4576,6 +4580,7 @@ public sealed partial class Workspace
 
     private void WirePane(TerminalPane pane)
     {
+        pane.SetWindowActive(_windowActive);
         pane.OnFocus = p =>
         {
             // Hovering must not move the focus while a split is being dragged across panes.
