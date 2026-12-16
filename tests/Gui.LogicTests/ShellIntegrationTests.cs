@@ -134,7 +134,10 @@ public class ShellIntegrationTests
         (int Exit, TimeSpan Duration)? finished = null;
         parser.CommandFinished = (exit, duration) => finished = (exit, duration);
 
+        Assert.False(parser.Engaged);
+
         Feed(parser, "\u001b]133;A\u0007prompt\u001b]133;B\u0007");
+        Assert.True(parser.Engaged);
         Assert.False(parser.CommandRunning);
         Assert.True(parser.AtPrompt);
 
@@ -179,7 +182,20 @@ public class ShellIntegrationTests
         Feed(parser, "\u001b]0;title\u0007");
 
         Assert.False(parser.CommandRunning);
+        Assert.False(parser.Engaged);
         Assert.False(finished);
+    }
+
+    [Fact]
+    public void ResetDropsEngagementSoTheShellStartsOver()
+    {
+        var parser = new ShellMarkParser();
+        Feed(parser, "\u001b]133;A\u0007");
+        Assert.True(parser.Engaged);
+
+        parser.Reset();
+        Assert.False(parser.Engaged);
+        Assert.False(parser.CommandRunning);
     }
 
     [Fact]

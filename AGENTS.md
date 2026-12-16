@@ -688,9 +688,13 @@ dragged, 120..480), `window-backdrop`, `debug-tap` and `crash-dumps`.
   but have no Windows behavior. Command finish feeds `notify-on-command-finish` (bell via
   `bell-features`, notify via the Windows app notification, with a taskbar-flash fallback) and
   the running state feeds `confirm-close-surface` at window close. `TerminalSession.CommandRunning`
-  is the marks or, so `shell-integration = none` still prompts, a live child process
-  of the shell (`ConPty.HasChildProcesses`, a Toolhelp32 parent scan, as Windows Terminal and
-  otty decide theirs).
+  trusts the marks once the parser has seen any OSC 133 mark (`ShellMarkParser.Engaged`), because
+  a shell at an idle prompt can keep background children (the bash wrapper's real shell, a
+  background app) alive under it. Only without integration, e.g. `shell-integration = none`,
+  does it fall back to a live child process of the shell (`ConPty.HasChildProcesses`, a
+  Toolhelp32 parent scan, as Windows Terminal and otty decide theirs). The scan only counts
+  a candidate created no earlier than the shell itself, because Windows keeps an orphan's
+  parent id and a recycled shell pid otherwise matches a long-lived background process.
 - 1.4 additions such as `link` (upstream is itself a TODO),
   `scrollback-compression`, `clipboard-write-limit-bytes`,
   and the new `gtk-*` keys are parsed without warnings, but this build has

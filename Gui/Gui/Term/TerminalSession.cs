@@ -160,11 +160,13 @@ public sealed unsafe partial class TerminalSession : IDisposable
     public Action<int, int>? OnResizeWindow;
 
     /// <summary>
-    /// True between the command's output start (C) and its finish (D), or while the shell has
-    /// a live child process. Shell integration reports the marks; without them the
-    /// process tree is the only sign that a program is still running.
+    /// True between the command's output start (C) and its finish (D). Once the shell
+    /// integration has reported a mark its state is authoritative: a shell may keep
+    /// background children alive while sitting at an idle prompt. Without integration
+    /// the process tree is the only sign that a program is still running.
     /// </summary>
-    public bool CommandRunning => _marks.CommandRunning || (_pty?.HasChildProcesses ?? false);
+    public bool CommandRunning =>
+        _marks.Engaged ? _marks.CommandRunning : (_pty?.HasChildProcesses ?? false);
 
     /// <summary>The OSC 7501 report to show, or null when the program reported nothing.</summary>
     public ProgramStatusInfo? ProgramStatus => _programStatus.Current;

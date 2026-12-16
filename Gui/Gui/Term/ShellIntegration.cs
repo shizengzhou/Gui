@@ -289,6 +289,13 @@ internal sealed class ShellMarkParser
     public bool CommandRunning { get; private set; }
 
     /// <summary>
+    /// True once an OSC 133 mark has been seen, i.e. the shell integration is running in
+    /// this session. From then on the marks are authoritative for whether a command runs;
+    /// the process tree cannot tell a background child of the shell from a command.
+    /// </summary>
+    public bool Engaged { get; private set; }
+
+    /// <summary>
     /// True once an OSC 133 A mark said the shell is showing its prompt and no command has
     /// started since. It is what a "clear screen" needs: whether the cursor belongs to an
     /// idle prompt (which the shell can repaint) or to a running program.
@@ -319,6 +326,7 @@ internal sealed class ShellMarkParser
         _collect = false;
         _started = false;
         CommandRunning = false;
+        Engaged = false;
         AtPrompt = false;
         ProgressState = 0;
         ProgressValue = 0;
@@ -434,6 +442,7 @@ internal sealed class ShellMarkParser
     {
         string body = _payload.ToString(4, _payload.Length - 4);
         if (body.Length == 0) return;
+        Engaged = true;
 
         switch (body[0])
         {

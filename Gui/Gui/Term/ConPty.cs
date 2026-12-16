@@ -18,6 +18,8 @@ internal sealed partial class ConPty : IDisposable
     private const uint CREATE_UNICODE_ENVIRONMENT = 0x00000400;
     private const int PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE = 0x00020016;
     private const uint TH32CS_SNAPPROCESS = 0x00000002;
+    private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    private const int ErrorAccessDenied = 5;
 
     /// <summary>
     /// CreatePseudoConsole flag: the console asks the terminal where its cursor is (DSR) and
@@ -93,6 +95,8 @@ internal sealed partial class ConPty : IDisposable
     private readonly IntPtr _process;
     private readonly Thread _reader;
     private readonly long _startedTicks;
+    /// <summary>The shell's creation FILETIME, used to reject stale parent ids; 0 if unknown.</summary>
+    private readonly long _createdAtFileTime;
     /// <summary>Set by Dispose so the reader and the exit watcher stop at once.</summary>
     private readonly ManualResetEvent _stop = new(false);
     private Thread? _watcher;
@@ -142,6 +146,9 @@ internal sealed partial class ConPty : IDisposable
     /// True while a process other than the shell itself still runs under it. Shell integration
     /// reports a running command over OSC 133; without it the process tree
     /// is the only signal, which is what Windows Terminal and otty use for their close prompt.
+    /// A process whose parent id matches the shell only counts when it started no earlier
+    /// than the shell: Windows leaves an orphan's parent id in place, so a recycled id would
+    /// otherwise make a long-lived background process look like a child of the new shell.
     /// </summary>
     public bool HasChildProcesses
     {
@@ -149,12 +156,12 @@ internal sealed partial class ConPty : IDisposable
         {
             if (IsDisposed || ProcessId <= 0) return false;
             if (!GetExitCodeProcess(_process, out uint code) || code != StillActive) return false;
-            return HasLiveChild(ProcessId);
+            return HasLiveChild(ProcessId, _createdAtFileTime);
         }
     }
 
     /// <summary>Enumerates every process in the system to find one parented by the shell.</summary>
-    private static bool HasLiveChild(int parentProcessId)
+    private static bool HasLiveChild(int parentProcessId, long parentCreatedAt)
     {
         IntPtr snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if (snapshot == new IntPtr(-1)) return false;
@@ -168,13 +175,38 @@ internal sealed partial class ConPty : IDisposable
             if (!Process32First(snapshot, ref entry)) return false;
             do
             {
-                if ((int)entry.th32ParentProcessID == parentProcessId) return true;
+                if ((int)entry.th32ParentProcessID != parentProcessId) continue;
+                if (entry.th32ProcessID == (uint)parentProcessId) continue;
+                if (parentCreatedAt == 0 || StartedNoEarlierThan((int)entry.th32ProcessID, parentCreatedAt))
+                    return true;
             } while (Process32Next(snapshot, ref entry));
             return false;
         }
         finally
         {
             Win32.CloseHandle(snapshot);
+        }
+    }
+
+    /// <summary>
+    /// Whether process <paramref name="processId"/> started at or after the given FILETIME.
+    /// A process that cannot be opened is only assumed to be a child when access was denied;
+    /// a vanished id simply is not running any more.
+    /// </summary>
+    private static bool StartedNoEarlierThan(int processId, long createdAtFileTime)
+    {
+        IntPtr process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)processId);
+        if (process == IntPtr.Zero)
+            return Marshal.GetLastWin32Error() == ErrorAccessDenied;
+        try
+        {
+            if (!GetProcessTimes(process, out FILETIME created, out _, out _, out _)) return true;
+            long ticks = ((long)created.dwHighDateTime << 32) | created.dwLowDateTime;
+            return ticks >= createdAtFileTime;
+        }
+        finally
+        {
+            Win32.CloseHandle(process);
         }
     }
 
@@ -185,6 +217,8 @@ internal sealed partial class ConPty : IDisposable
         _outputRead = outputRead;
         _process = process;
         ProcessId = pid;
+        if (GetProcessTimes(_process, out FILETIME created, out _, out _, out _))
+            _createdAtFileTime = ((long)created.dwHighDateTime << 32) | created.dwLowDateTime;
         // The shell starts a few instructions before this constructor runs; the difference is
         // far below the resolution "abnormal-command-exit-runtime" cares about.
         _startedTicks = Environment.TickCount64;
@@ -645,8 +679,23 @@ internal sealed partial class ConPty : IDisposable
         public string szExeFile;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FILETIME
+    {
+        public uint dwLowDateTime;
+        public uint dwHighDateTime;
+    }
+
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint processId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inheritHandle, uint processId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetProcessTimes(IntPtr process, out FILETIME creationTime, out FILETIME exitTime,
+        out FILETIME kernelTime, out FILETIME userTime);
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     [return: MarshalAs(UnmanagedType.Bool)]
