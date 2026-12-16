@@ -2910,19 +2910,24 @@ public sealed partial class Workspace
             Verb = "runas",
             Arguments = arguments.ToString(),
         };
-        try
+        // Started off the UI thread: the elevation prompt holds Process.Start until it is
+        // answered, and a blocked UI thread would turn the palette's Enter into repeats.
+        _ = Task.Run(() =>
         {
-            Process.Start(info);
-        }
-        catch (System.ComponentModel.Win32Exception error) when (error.NativeErrorCode == 1223)
-        {
-            // The user declined the elevation prompt; the window simply does not open.
-            Diag.Debug("profile.elevate", "cancelled");
-        }
-        catch (Exception error)
-        {
-            Diag.Warn("profile.elevate", error.Message);
-        }
+            try
+            {
+                Process.Start(info);
+            }
+            catch (System.ComponentModel.Win32Exception error) when (error.NativeErrorCode == 1223)
+            {
+                // The user declined the elevation prompt; the window simply does not open.
+                Diag.Debug("profile.elevate", "cancelled");
+            }
+            catch (Exception error)
+            {
+                Diag.Warn("profile.elevate", error.Message);
+            }
+        });
     }
 
     /// <summary>The profile's starting directory with "~" and "%VAR%" expanded, or null.</summary>

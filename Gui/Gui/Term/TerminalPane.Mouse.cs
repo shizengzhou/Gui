@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Collections.Generic;
 using Microsoft.UI.Input;
@@ -639,17 +638,7 @@ public sealed partial class TerminalPane
         return text;
     }
 
-    private static void OpenLink(string url)
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-        }
-        catch (Exception error)
-        {
-            Diag.LogException("pane.openLink", error);
-        }
-    }
+    private static void OpenLink(string url) => ShellLaunch.Open(url, "pane.openLink");
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern int ShowCursor(bool show);

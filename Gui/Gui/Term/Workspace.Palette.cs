@@ -2697,17 +2697,7 @@ public sealed partial class Workspace
     }
 
     /// <summary>Opens a public link in the default browser.</summary>
-    private static void LaunchUrl(string url)
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-        }
-        catch (Exception error)
-        {
-            Diag.LogException("workspace.launchUrl", error);
-        }
-    }
+    private static void LaunchUrl(string url) => ShellLaunch.Open(url, "workspace.launchUrl");
 
     /// <summary>Lets the user pick a folder and opens a new tab started in it.</summary>
     private async Task OpenDirectoryAsync()
@@ -2742,16 +2732,8 @@ public sealed partial class Workspace
         string file = Config.ConfigFile();
         if (string.IsNullOrEmpty(file)) return;
         Config.EnsureDefault(file);
-        try
-        {
-            // Hand the file to whatever the OS has associated with it.
-            Process.Start(new ProcessStartInfo(file) { UseShellExecute = true });
-        }
-        catch (Exception error)
-        {
-            Diag.LogException("Workspace.OpenConfig", error);
-            OpenConfigInNotepad(file);
-        }
+        // Hand the file to whatever the OS has associated with it.
+        ShellLaunch.Open(file, "Workspace.OpenConfig", () => OpenConfigInNotepad(file));
     }
 
     /// <summary>
@@ -2790,7 +2772,11 @@ public sealed partial class Workspace
         // name, which ShellExecute would try (and fail) to open instead of qodercn.cmd.
         string? target = ResolveEditorExecutable(editor);
         Diag.Log("editor", $"open_config: gui target='{target ?? "(not found)"}'");
-        if (target is not null && TryStartEditor(target, file)) return;
+        if (target is not null)
+        {
+            TryStartEditor(target, file);
+            return;
+        }
         OpenConfigInNotepad(file);
     }
 
@@ -2825,17 +2811,8 @@ public sealed partial class Workspace
     /// Opens the config in Notepad, the editor the app falls back to on Windows. Notepad takes
     /// the extensionless file directly, so this avoids the OS "choose an app" dialog.
     /// </summary>
-    private static void OpenConfigInNotepad(string file)
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo("notepad.exe", '"' + file + '"') { UseShellExecute = true });
-        }
-        catch (Exception error)
-        {
-            Diag.LogException("Workspace.OpenConfigNotepad", error);
-        }
-    }
+    private static void OpenConfigInNotepad(string file) =>
+        ShellLaunch.Start("notepad.exe", '"' + file + '"', "Workspace.OpenConfigNotepad");
 
     /// <summary>
     /// The editor named by $EDITOR, then $VISUAL, or null when neither is set. EDITOR is the
@@ -2855,19 +2832,9 @@ public sealed partial class Workspace
     /// path, or the command word a launcher such as "qodercn" resolves through PATH. ShellExecute
     /// handles both, including .cmd/.bat launchers.
     /// </summary>
-    private static bool TryStartEditor(string path, string file)
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo(path, '"' + file + '"') { UseShellExecute = true });
-            return true;
-        }
-        catch (Exception error)
-        {
-            Diag.LogException("Workspace.OpenConfigEditor", error);
-            return false;
-        }
-    }
+    private static void TryStartEditor(string path, string file) =>
+        ShellLaunch.Start(new ProcessStartInfo(path, '"' + file + '"') { UseShellExecute = true },
+            "Workspace.OpenConfigEditor", () => OpenConfigInNotepad(file));
 
     /// <summary>
     /// Whether the executable is a console (CUI) program that needs a terminal. A GUI program
@@ -3057,32 +3024,18 @@ public sealed partial class Workspace
                 pane.PasteString(path);
                 break;
             default:
-                try
-                {
-                    Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
-                }
-                catch (Exception error)
-                {
-                    Diag.LogException("Workspace.OpenTerminalFile", error);
-                }
+                ShellLaunch.Open(path, "Workspace.OpenTerminalFile");
                 break;
         }
     }
 
     private static string TapLabel() => Tap.Enabled ? Strings.TapOn : Strings.TapOff;
 
-    private void OpenDiagnosticsLog()
+    private static void OpenDiagnosticsLog()
     {
         string path = Diag.LogPath;
         if (string.IsNullOrEmpty(path)) return;
-        try
-        {
-            Process.Start(new ProcessStartInfo("notepad.exe", '"' + path + '"') { UseShellExecute = true });
-        }
-        catch (Exception error)
-        {
-            Diag.LogException("Workspace.OpenDiagnosticsLog", error);
-        }
+        ShellLaunch.Start("notepad.exe", '"' + path + '"', "Workspace.OpenDiagnosticsLog");
     }
 
     private void CopyDiagnosticsLog()

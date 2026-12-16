@@ -219,31 +219,24 @@ public sealed partial class Workspace
     /// <summary>Selects the file in Explorer, or opens its folder when the file is gone.</summary>
     private static void RevealPath(string path)
     {
-        try
+        // Explorer only accepts /select when the quote starts after the comma, which is
+        // why the command line is spelled out instead of using ArgumentList.
+        if (File.Exists(path))
         {
-            // Explorer only accepts /select when the quote starts after the comma, which is
-            // why the command line is spelled out instead of using ArgumentList.
-            if (File.Exists(path))
-            {
-                Process.Start(new ProcessStartInfo("explorer.exe")
-                {
-                    UseShellExecute = true,
-                    Arguments = "/select,\"" + path.Replace("\"", string.Empty) + "\"",
-                });
-                return;
-            }
-            string? folder = Path.GetDirectoryName(path);
-            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return;
-            Process.Start(new ProcessStartInfo("explorer.exe")
+            ShellLaunch.Start(new ProcessStartInfo("explorer.exe")
             {
                 UseShellExecute = true,
-                Arguments = "\"" + folder.Replace("\"", string.Empty) + "\"",
-            });
+                Arguments = "/select,\"" + path.Replace("\"", string.Empty) + "\"",
+            }, "Workspace.RevealPath");
+            return;
         }
-        catch (Exception error)
+        string? folder = Path.GetDirectoryName(path);
+        if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return;
+        ShellLaunch.Start(new ProcessStartInfo("explorer.exe")
         {
-            Diag.LogException("Workspace.RevealPath", error);
-        }
+            UseShellExecute = true,
+            Arguments = "\"" + folder.Replace("\"", string.Empty) + "\"",
+        }, "Workspace.RevealPath");
     }
 
     private async System.Threading.Tasks.Task<string?> PickBellAudioAsync()
