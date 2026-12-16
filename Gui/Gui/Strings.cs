@@ -180,6 +180,7 @@ public static class Strings
     public static string SettingsUpdates => Pick("Updates", "更新");
     public static string SettingsAutoUpdate => Pick("Check for updates automatically", "自动检查更新");
     public static string SettingsLanguage => Pick("Language", "语言");
+    public static string ChooseLanguage => Pick("Choose Language\u2026", "选择语言\u2026");
     public static string SettingsWindowAppearance => Pick("Window theme", "窗口外观");
     public static string SettingsTabPosition => Pick("Tabs position", "标签栏位置");
     public static string SettingsTabTop => Pick("Top", "顶部");

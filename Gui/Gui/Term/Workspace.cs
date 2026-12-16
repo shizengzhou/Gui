@@ -299,6 +299,7 @@ public sealed partial class Workspace
     private readonly List<PaletteItem> _paletteItems = new();
     private readonly List<PaletteItem> _paletteTabItems = new();
     private readonly List<PaletteItem> _paletteThemeItems = new();
+    private readonly List<PaletteItem> _paletteLanguageItems = new();
     private List<PaletteItem>? _paletteActiveSub;
     private bool _paletteSubmenu;
     private bool _themePreviewActive;
@@ -312,8 +313,10 @@ public sealed partial class Workspace
     private int _paletteSelected;
     private List<PaletteItem>? _paletteSelectedList;
     private TextBlock? _paletteThemeValue;
+    private TextBlock? _paletteLanguageValue;
     private readonly List<(string Value, FontIcon Check)> _paletteWindowThemeChecks = new();
     private readonly List<(string Value, FontIcon Check)> _paletteTabPlacementChecks = new();
+    private readonly List<(string Value, FontIcon Check)> _paletteLanguageChecks = new();
 
     private TextBox _imeSink = null!;
     private bool _composing;

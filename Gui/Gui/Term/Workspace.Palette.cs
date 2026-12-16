@@ -528,6 +528,7 @@ public sealed partial class Workspace
         _paletteItems.Clear();
         _paletteTabItems.Clear();
         _paletteThemeItems.Clear();
+        _paletteLanguageItems.Clear();
         _paletteThemeOptions.Clear();
         _paletteThemeMatches.Clear();
         _paletteThemeHost = null;
@@ -537,6 +538,7 @@ public sealed partial class Workspace
         _paletteThemeHovered = -1;
         _paletteWindowThemeChecks.Clear();
         _paletteTabPlacementChecks.Clear();
+        _paletteLanguageChecks.Clear();
 
         _paletteSubmenu = false;
         _paletteActiveSub = null;
@@ -544,6 +546,7 @@ public sealed partial class Workspace
         _paletteSelectedList = null;
 
         _paletteThemeValue = null;
+        _paletteLanguageValue = null;
         _paletteChip = null;
         _paletteChipText = null;
         _paletteBackRow = null;
@@ -855,6 +858,36 @@ public sealed partial class Workspace
         (string densityLabel, string densityEnglish) = PaletteLabel(DensityLabel);
         _densityRow = MakeRow(densityLabel, densityEnglish, string.Empty, _paletteItems,
             () => SetDensity(!CompactDensity));
+
+        // Language is a second level with its own option list; the parent row opens it and
+        // carries the active language in its chip.
+        string chineseName = Strings.Current == Language.Chinese ? "简体中文" : "Chinese (Simplified)";
+        (string Display, string English, string Value)[] languageOptions =
+        {
+            ("English", "English", "en"),
+            (chineseName, "Chinese (Simplified)", "zh-CN"),
+            (Strings.FollowSystem, "System", string.Empty),
+        };
+        foreach ((string optionDisplay, string optionEnglish, string optionValue) in languageOptions)
+        {
+            string option = optionValue;
+            PaletteItem item = MakeRow(optionDisplay, optionEnglish, string.Empty, _paletteLanguageItems,
+                () => ApplyLanguageChoice(option));
+
+            FontIcon check = Glyph('\uE73E', 12, AccentBrush());
+            check.Visibility = Visibility.Collapsed;
+            check.HorizontalAlignment = HorizontalAlignment.Right;
+            check.VerticalAlignment = VerticalAlignment.Center;
+            check.Margin = new Thickness(6, 0, 0, 0);
+            Grid.SetColumn(check, 1);
+            if (item.Row.Child is Grid grid) grid.Children.Add(check);
+            _paletteLanguageChecks.Add((option, check));
+        }
+        (string languageLabel, string languageEnglish) = PaletteLabel(() => Strings.SettingsLanguage);
+        AddSubmenuRow(_paletteItems, languageLabel, languageEnglish,
+            () => EnterPaletteSubmenu(Strings.SettingsLanguage, Strings.ChooseLanguage, _paletteLanguageItems),
+            out TextBlock languageValue);
+        _paletteLanguageValue = languageValue;
 
         // Ghostty sorts the root command list alphabetically.
         SortPaletteLevel(_paletteItems);
@@ -1259,6 +1292,23 @@ public sealed partial class Workspace
         foreach ((string value, FontIcon check) in _paletteTabPlacementChecks)
             check.Visibility = value == placement ? Visibility.Visible : Visibility.Collapsed;
 
+        // Mark the configured language; an unset option follows the system language.
+        bool languageConfigured = _config.Values.ContainsKey("language");
+        string languageValue = !languageConfigured
+            ? string.Empty
+            : _config.Language == Language.Chinese ? "zh-CN" : "en";
+        foreach ((string value, FontIcon check) in _paletteLanguageChecks)
+            check.Visibility = value == languageValue ? Visibility.Visible : Visibility.Collapsed;
+        if (_paletteLanguageValue is not null)
+        {
+            _paletteLanguageValue.Text = languageValue switch
+            {
+                "zh-CN" => Strings.Current == Language.Chinese ? "简体中文" : "Chinese (Simplified)",
+                "en" => "English",
+                _ => Strings.FollowSystem,
+            };
+        }
+
         // Only the theme used by the current appearance is marked; the other half stays in
         // the config but is not offered by the list.
         foreach (PaletteThemeOption option in _paletteThemeOptions)
@@ -1387,6 +1437,10 @@ public sealed partial class Workspace
             EnsurePaletteThemeOptions();
             RefreshPaletteValues();
         }
+        else if (ReferenceEquals(items, _paletteLanguageItems))
+        {
+            RefreshPaletteValues();
+        }
 
         if (_paletteChipText is not null) _paletteChipText.Text = title;
         if (_paletteChip is not null) _paletteChip.Visibility = Visibility.Visible;
@@ -1400,10 +1454,13 @@ public sealed partial class Workspace
         FilterPalette();
         _suppressPalettePreview = false;
 
-        // Clear the command level's highlight even when the theme ListView owns the
-        // selection now; otherwise its old row stays filled after coming back.
-        SelectPalette(items.Count);
-        if (IsPaletteThemeLevel) SelectFirstTheme();
+        if (IsPaletteThemeLevel)
+        {
+            // Clear the command level's highlight even when the theme ListView owns the
+            // selection now; otherwise its old row stays filled after coming back.
+            SelectPalette(items.Count);
+            SelectFirstTheme();
+        }
 
         // No row is selected yet, so the queued scroll-into-view above would skip; the list
         // still carries the offset of the level we came from.
@@ -1432,6 +1489,7 @@ public sealed partial class Workspace
 
         // Rows from the other levels never participate in the current filter.
         foreach (PaletteItem item in _paletteItems) item.Row.Visibility = Visibility.Collapsed;
+        foreach (PaletteItem item in _paletteLanguageItems) item.Row.Visibility = Visibility.Collapsed;
 
         if (IsPaletteThemeLevel)
         {
