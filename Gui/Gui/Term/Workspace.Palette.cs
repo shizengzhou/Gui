@@ -361,19 +361,55 @@ public sealed partial class Workspace
     {
         return new Border
         {
-            Height = RowHeight,
+            MinHeight = RowHeight,
             CornerRadius = new CornerRadius(Theme.RadiusControl),
-            Padding = new Thickness(10, 0, 10, 0),
+            Padding = new Thickness(10, 2, 10, 2),
             BorderThickness = new Thickness(0),
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
         };
     }
 
-    private PaletteItem MakeActionRow(ActionInfo info, List<PaletteItem> owner) =>
-        MakeRow(info.Label(LabelContext), _keybinds.Label(info.Id, info.Hint), owner,
-            _keybindActions[info.Id]);
+    /// <summary>
+    /// Stacks a row's title and, when the UI is translated, its English text underneath: the
+    /// translated line is what the user reads, the English one keeps the command recognisable
+    /// and searchable.
+    /// </summary>
+    private StackPanel PaletteLabelStack(TextBlock title, string text, string english, out TextBlock? subtitle)
+    {
+        var stack = new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Spacing = 1,
+        };
+        stack.Children.Add(title);
+        subtitle = null;
+        if (!string.Equals(english, text, StringComparison.Ordinal))
+        {
+            subtitle = Label(english, Theme.FontSmall, TextFaintBrush());
+            stack.Children.Add(subtitle);
+        }
+        return stack;
+    }
 
-    private PaletteItem MakeRow(string text, string shortcut, List<PaletteItem> owner, Action? action)
+    /// <summary>
+    /// Resolves a palette label in the active language and keeps its English text alongside,
+    /// so an English query still finds the row while the UI is in Chinese.
+    /// </summary>
+    private static (string Label, string English) PaletteLabel(Func<string> read)
+    {
+        string label = read();
+        return (label, Strings.InEnglish(read));
+    }
+
+    private PaletteItem MakeActionRow(ActionInfo info, List<PaletteItem> owner)
+    {
+        (string label, string english) = PaletteLabel(() => info.Label(LabelContext));
+        return MakeRow(label, english, _keybinds.Label(info.Id, info.Hint), owner,
+            _keybindActions[info.Id]);
+    }
+
+    private PaletteItem MakeRow(string text, string english, string shortcut, List<PaletteItem> owner,
+        Action? action)
     {
         Border row = PaletteRowBorder();
         row.BorderBrush = ClearBrush();
@@ -384,7 +420,7 @@ public sealed partial class Workspace
         AddAutoColumn(grid);
 
         TextBlock title = Label(text, Theme.FontBody, TextBodyBrush());
-        grid.Children.Add(title);
+        grid.Children.Add(PaletteLabelStack(title, text, english, out TextBlock? subtitle));
 
         if (shortcut.Length > 0)
         {
@@ -404,7 +440,11 @@ public sealed partial class Workspace
         }
         row.Child = grid;
 
-        var item = new PaletteItem { Row = row, Title = title, Label = text, Action = action };
+        var item = new PaletteItem
+        {
+            Row = row, Title = title, Subtitle = subtitle, DisplayLabel = text, Label = english,
+            Action = action,
+        };
         WirePaletteRow(row, title, owner, item);
         _paletteRows.Children.Add(row);
         owner.Add(item);
@@ -437,7 +477,8 @@ public sealed partial class Workspace
         };
     }
 
-    private void AddSubmenuRow(List<PaletteItem> items, string text, Action action, out TextBlock valueOut)
+    private void AddSubmenuRow(List<PaletteItem> items, string text, string english, Action action,
+        out TextBlock valueOut)
     {
         Border row = PaletteRowBorder();
         row.BorderBrush = ClearBrush();
@@ -449,7 +490,7 @@ public sealed partial class Workspace
         AddAutoColumn(grid);
 
         TextBlock title = Label(text, Theme.FontBody, TextBodyBrush());
-        grid.Children.Add(title);
+        grid.Children.Add(PaletteLabelStack(title, text, english, out TextBlock? subtitle));
 
         var valueChip = new Border
         {
@@ -471,7 +512,11 @@ public sealed partial class Workspace
         grid.Children.Add(chevron);
         row.Child = grid;
 
-        var item = new PaletteItem { Row = row, Title = title, Label = text, Action = action, Submenu = true };
+        var item = new PaletteItem
+        {
+            Row = row, Title = title, Subtitle = subtitle, DisplayLabel = text, Label = english,
+            Action = action, Submenu = true,
+        };
         WirePaletteRow(row, title, items, item);
         _paletteRows.Children.Add(row);
         items.Add(item);
@@ -519,7 +564,7 @@ public sealed partial class Workspace
         for (int i = 0; i < order.Length; i++) order[i] = i;
         Array.Sort(order, (left, right) =>
         {
-            int result = ComparePaletteLabels(items[left].Label, items[right].Label);
+            int result = ComparePaletteLabels(items[left].DisplayLabel, items[right].DisplayLabel);
             return result != 0 ? result : left.CompareTo(right);
         });
 
@@ -692,7 +737,9 @@ public sealed partial class Workspace
             {
                 string emitValue = emit;
                 string actionValue = action;
-                MakeRow(Strings.WriteScreenFile(actionValue, emitValue), string.Empty, _paletteItems,
+                (string label, string english) = PaletteLabel(
+                    () => Strings.WriteScreenFile(actionValue, emitValue));
+                MakeRow(label, english, string.Empty, _paletteItems,
                     () => WriteTerminalFile(false, emitValue, actionValue));
             }
         }
@@ -702,7 +749,9 @@ public sealed partial class Workspace
             {
                 string emitValue = emit;
                 string actionValue = action;
-                MakeRow(Strings.WriteSelectionFile(actionValue, emitValue), string.Empty, _paletteItems,
+                (string label, string english) = PaletteLabel(
+                    () => Strings.WriteSelectionFile(actionValue, emitValue));
+                MakeRow(label, english, string.Empty, _paletteItems,
                     () => WriteTerminalFile(true, emitValue, actionValue));
             }
         }
@@ -712,23 +761,28 @@ public sealed partial class Workspace
         foreach (TerminalProfile profile in _config.Profiles)
         {
             TerminalProfile captured = profile;
-            MakeRow(Strings.NewTabWithProfile(profile.Name), string.Empty, _paletteItems,
-                () => OpenProfile(captured));
+            (string label, string english) = PaletteLabel(() => Strings.NewTabWithProfile(profile.Name));
+            MakeRow(label, english, string.Empty, _paletteItems, () => OpenProfile(captured));
         }
-        MakeRow(Strings.HelpCheckForUpdates, string.Empty, _paletteItems,
+        (string updatesLabel, string updatesEnglish) = PaletteLabel(() => Strings.HelpCheckForUpdates);
+        MakeRow(updatesLabel, updatesEnglish, string.Empty, _paletteItems,
             () => _ = RunUpdateCheckAsync(userInitiated: true));
 
         // The debug tap mirrors the raw VT byte stream into the log; the row shows its state.
+        (string tapLabel, string tapEnglish) = PaletteLabel(TapLabel);
         PaletteItem? tapRow = null;
-        tapRow = MakeRow(TapLabel(), string.Empty, _paletteItems, () =>
+        tapRow = MakeRow(tapLabel, tapEnglish, string.Empty, _paletteItems, () =>
         {
             Tap.Enabled = !Tap.Enabled;
             if (tapRow is not null) tapRow.Title.Text = TapLabel();
         });
 
-        MakeRow(Strings.OpenDiagnosticsLog, string.Empty, _paletteItems, OpenDiagnosticsLog);
-        MakeRow(Strings.CopyDiagnosticsLog, string.Empty, _paletteItems, CopyDiagnosticsLog);
-        MakeRow(Strings.EnableCrashDumps, string.Empty, _paletteItems, EnableCrashDumps);
+        (string openLogLabel, string openLogEnglish) = PaletteLabel(() => Strings.OpenDiagnosticsLog);
+        MakeRow(openLogLabel, openLogEnglish, string.Empty, _paletteItems, OpenDiagnosticsLog);
+        (string copyLogLabel, string copyLogEnglish) = PaletteLabel(() => Strings.CopyDiagnosticsLog);
+        MakeRow(copyLogLabel, copyLogEnglish, string.Empty, _paletteItems, CopyDiagnosticsLog);
+        (string dumpLabel, string dumpEnglish) = PaletteLabel(() => Strings.EnableCrashDumps);
+        MakeRow(dumpLabel, dumpEnglish, string.Empty, _paletteItems, EnableCrashDumps);
 
         // Window theme is three flat commands: like every other command, they only take
         // effect on Enter, with no live preview while the selection moves over them.
@@ -739,7 +793,13 @@ public sealed partial class Workspace
         foreach ((string label, string value) in windowOptions)
         {
             string optionValue = value;
-            PaletteItem item = MakeRow(Strings.WindowThemeOption(label), string.Empty, _paletteItems, () =>
+            string englishOption = Strings.InEnglish(() => Strings.WindowThemeOption(optionValue switch
+            {
+                "system" => Strings.FollowSystem,
+                "light" => Strings.Light,
+                _ => Strings.Dark,
+            }));
+            PaletteItem item = MakeRow(Strings.WindowThemeOption(label), englishOption, string.Empty, _paletteItems, () =>
             {
                 ApplyWindowThemeChoice(optionValue);
                 _themePreviewActive = false;
@@ -759,7 +819,8 @@ public sealed partial class Workspace
 
         // Theme is a second level with a hand-built row list (see BuildThemeList); the
         // parent row opens it.
-        AddSubmenuRow(_paletteItems, Strings.ChooseTheme,
+        (string themeLabel, string themeEnglish) = PaletteLabel(() => Strings.ChooseTheme);
+        AddSubmenuRow(_paletteItems, themeLabel, themeEnglish,
             () => EnterPaletteSubmenu(Strings.Theme, Strings.ChooseTheme, _paletteThemeItems), out TextBlock themeValue);
         _paletteThemeValue = themeValue;
 
@@ -771,7 +832,13 @@ public sealed partial class Workspace
         foreach ((string label, string value) in tabPlacements)
         {
             string placementValue = value;
-            PaletteItem item = MakeRow(label, string.Empty, _paletteItems,
+            string englishPlacement = Strings.InEnglish(() => placementValue switch
+            {
+                "top" => Strings.TabBarTop,
+                "left" => Strings.TabBarLeft,
+                _ => Strings.TabBarRight,
+            });
+            PaletteItem item = MakeRow(label, englishPlacement, string.Empty, _paletteItems,
                 () => SetTabPlacement(placementValue));
 
             FontIcon check = Glyph('\uE73E', 12, AccentBrush());
@@ -785,7 +852,8 @@ public sealed partial class Workspace
         }
 
         // The design's compact mode: panes stop being islands and fill the content area.
-        _densityRow = MakeRow(DensityLabel(), string.Empty, _paletteItems,
+        (string densityLabel, string densityEnglish) = PaletteLabel(DensityLabel);
+        _densityRow = MakeRow(densityLabel, densityEnglish, string.Empty, _paletteItems,
             () => SetDensity(!CompactDensity));
 
         // Ghostty sorts the root command list alphabetically.
@@ -1099,7 +1167,8 @@ public sealed partial class Workspace
             string shortcut = index < 8 ? _keybinds.Label($"goto_tab:{index + 1}", string.Empty) : string.Empty;
             // Appended after the sorted commands instead of being sorted in with them, so the
             // tab rows always sit at the end of the list.
-            PaletteItem item = MakeRow(Strings.TabName(target.Title), shortcut, _paletteItems, () =>
+            (string label, string english) = PaletteLabel(() => Strings.TabName(target.Title));
+            PaletteItem item = MakeRow(label, english, shortcut, _paletteItems, () =>
             {
                 int live = IndexOf(target);
                 if (live >= 0) Activate(live);
@@ -1383,11 +1452,15 @@ public sealed partial class Workspace
         for (int index = 0; index < items.Count; index++)
         {
             PaletteItem item = items[index];
-            bool visible = query.Length == 0 ||
-                item.Label.Contains(query, StringComparison.OrdinalIgnoreCase);
+            // A Chinese UI still answers English queries: the row keeps its English label
+            // beside the translated one, so both "split" and "拆分" find the same command.
+            bool visible = PaletteSearch.Matches(item.DisplayLabel, item.Label, query);
             item.Row.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
             if (visible)
             {
+                SetPaletteHighlight(item.Title, item.DisplayLabel, query);
+                if (item.Subtitle is not null)
+                    SetPaletteHighlight(item.Subtitle, item.Label, query);
                 matches++;
                 if (first == items.Count) first = index;
             }
@@ -1397,6 +1470,37 @@ public sealed partial class Workspace
             _paletteEmpty.Visibility = matches == 0 && query.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         SelectPalette(first);
+    }
+
+    /// <summary>
+    /// Rewrites a palette label as runs, colouring every occurrence of the query in the accent
+    /// colour. The other runs keep the inherited foreground, so selection and hover still
+    /// recolour them.
+    /// </summary>
+    private void SetPaletteHighlight(TextBlock block, string text, string query)
+    {
+        block.Inlines.Clear();
+        if (query.Length == 0)
+        {
+            block.Inlines.Add(new Run { Text = text });
+            return;
+        }
+
+        int position = 0;
+        foreach ((int start, int length) in PaletteSearch.MatchRanges(text, query))
+        {
+            if (start > position)
+                block.Inlines.Add(new Run { Text = text[position..start] });
+            block.Inlines.Add(new Run
+            {
+                Text = text.Substring(start, length),
+                Foreground = AccentBrush(),
+                FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+            });
+            position = start + length;
+        }
+        if (position < text.Length)
+            block.Inlines.Add(new Run { Text = text[position..] });
     }
 
     /// <summary>
@@ -1530,6 +1634,8 @@ public sealed partial class Workspace
             ? (item.Hovered ? AccentStrokeBrush() : AccentSoftBrush())
             : (item.Hovered ? ChipHoverBrush() : ClearBrush());
         item.Title.Foreground = selected || item.Hovered ? TextStrongBrush() : TextBodyBrush();
+        if (item.Subtitle is not null)
+            item.Subtitle.Foreground = selected || item.Hovered ? TextBodyBrush() : TextFaintBrush();
     }
 
     private void RunPaletteItem(List<PaletteItem> items, int index)

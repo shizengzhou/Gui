@@ -134,6 +134,11 @@ public sealed partial class Workspace
     {
         public Border Row = null!;
         public TextBlock Title = null!;
+        /// <summary>The English line under the translation, or null when the labels match.</summary>
+        public TextBlock? Subtitle;
+        /// <summary>The translated label drawn in the row.</summary>
+        public string DisplayLabel = string.Empty;
+        /// <summary>The English label, which also answers queries in a translated UI.</summary>
         public string Label = string.Empty;
         public Action? Action;
         public bool Submenu;

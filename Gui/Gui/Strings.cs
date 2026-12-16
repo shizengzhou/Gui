@@ -1,4 +1,6 @@
-﻿namespace Gui;
+﻿using System;
+
+namespace Gui;
 
 /// <summary>UI language, driven by the Ghostty "language" option.</summary>
 public enum Language
@@ -18,6 +20,13 @@ public static class Strings
 {
     private static Language _language = Language.English;
 
+    /// <summary>
+    /// Per-thread override used by <see cref="InEnglish"/>, so reading the English text does
+    /// not disturb the language the UI is drawing.
+    /// </summary>
+    [ThreadStatic]
+    private static Language? _override;
+
     public static Language Current => _language;
 
     /// <summary>
@@ -26,8 +35,29 @@ public static class Strings
     /// </summary>
     public static void Use(Language language) => _language = language;
 
+    /// <summary>
+    /// Reads a string with its English text even when the UI is in another language, so an
+    /// English query still finds a translated command in the palette. Scoped to the calling
+    /// thread: the UI keeps drawing the selected language.
+    /// </summary>
+    public static string InEnglish(Func<string> read)
+    {
+        Language? saved = _override;
+        _override = Language.English;
+        try
+        {
+            return read();
+        }
+        finally
+        {
+            _override = saved;
+        }
+    }
+
+    private static bool IsChinese => (_override ?? _language) == Language.Chinese;
+
     private static string Pick(string english, string chinese) =>
-        _language == Language.Chinese ? chinese : english;
+        IsChinese ? chinese : english;
 
     // ---- terminal pane ----------------------------------------------------
 
@@ -460,7 +490,7 @@ public static class Strings
     public static string CommandFinishedNotification(string title, int exitCode)
     {
         string name = string.IsNullOrEmpty(title) ? Pick("Terminal", "终端") : title;
-        return _language == Language.Chinese
+        return IsChinese
             ? $"{name} 中的命令已完成（退出码 {exitCode}）"
             : $"Command finished in {name} (exit {exitCode})";
     }
@@ -478,11 +508,11 @@ public static class Strings
 
     /// <summary>Where a problem sits: "line 12" / "第 12 行".</summary>
     public static string ConfigProblemLine(int line) =>
-        _language == Language.Chinese ? $"第 {line} 行" : $"line {line}";
+        IsChinese ? $"第 {line} 行" : $"line {line}";
 
     /// <summary>The tail of the list: "…and 3 more".</summary>
     public static string ConfigProblemMore(int count) =>
-        _language == Language.Chinese ? $"…还有 {count} 条" : $"…and {count} more";
+        IsChinese ? $"…还有 {count} 条" : $"…and {count} more";
 
     /// <summary>Dismisses the dialog: the problems stay in the file, the notice is just an FYI.</summary>
     public static string ConfigProblemIgnore => Pick("Ignore", "忽略");

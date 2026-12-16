@@ -85,4 +85,23 @@ public class StringsTests
             Strings.Use(Language.English);
         }
     }
+
+    [Fact]
+    public void InEnglishReadsTheEnglishTextWithoutChangingTheSelectedLanguage()
+    {
+        try
+        {
+            Strings.Use(Language.Chinese);
+            Assert.Equal("标签页: shell", Strings.TabName("shell"));
+            Assert.Equal("Tab: shell", Strings.InEnglish(() => Strings.TabName("shell")));
+
+            // The override is scoped to the read, so the UI keeps its Chinese text afterwards.
+            Assert.Equal("标签页: shell", Strings.TabName("shell"));
+            Assert.Equal(Language.Chinese, Strings.Current);
+        }
+        finally
+        {
+            Strings.Use(Language.English);
+        }
+    }
 }
