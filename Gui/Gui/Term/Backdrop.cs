@@ -16,27 +16,29 @@ internal enum BackdropKind
 }
 
 /// <summary>
-/// The window backdrop for a translucent terminal, modelled on Windows Terminal: the
-/// translucency is a single layer tinted with the terminal background at "background-opacity".
-/// "window-backdrop" picks the DWM material that layer sits on; Workspace resolves the value
-/// against what this build of Windows supports. Because the tint lives here, the panes stay
-/// transparent and the configured opacity is applied exactly once instead of being multiplied
-/// by the material's own tint.
+/// The window-layer backdrop ("window-backdrop"): the DWM material behind the chrome (title
+/// bar, tab strip and the gaps around the panes). Mica and Mica Alt keep the material's own
+/// appearance (tint opacity 0, so the wallpaper's colour and luminance show through as
+/// designed); acrylic gets the Windows Terminal tab row recipe: the window colour at a fixed
+/// 0.5 tint over the material's luminosity. The terminal panes paint their own acrylic for
+/// "background-opacity", so this layer never carries the terminal colour. Workspace resolves
+/// the material against what this build of Windows supports.
 /// </summary>
 internal sealed partial class TerminalBackdrop : SystemBackdrop
 {
+    private const float AcrylicTintOpacity = 0.5f;
+    private const float MaterialLuminosityOpacity = 0.85f;
+
     private Color _tint;
-    private float _opacity;
     private readonly BackdropKind _kind;
     private DesktopAcrylicController? _acrylic;
     private MicaController? _mica;
     private ICompositionSupportsSystemBackdrop? _target;
     private XamlRoot? _xamlRoot;
 
-    public TerminalBackdrop(Color tint, float opacity, BackdropKind kind)
+    public TerminalBackdrop(Color tint, BackdropKind kind)
     {
         _tint = tint;
-        _opacity = Math.Clamp(opacity, 0f, 1f);
         _kind = kind;
     }
 
@@ -52,7 +54,7 @@ internal sealed partial class TerminalBackdrop : SystemBackdrop
         _mica = null;
         _target = target;
         _xamlRoot = xamlRoot;
-        Diag.Debug("backdrop", $"connected {_kind} (opacity {_opacity:0.##})");
+        Diag.Debug("backdrop", $"connected {_kind} window layer");
 
         try
         {
@@ -125,10 +127,9 @@ internal sealed partial class TerminalBackdrop : SystemBackdrop
     /// theme change crash: XAML delivers its pending "default configuration changed" call to
     /// the instance it knows, and that one has already been detached by then.
     /// </summary>
-    public void Retint(Color tint, float opacity)
+    public void Retint(Color tint)
     {
         _tint = tint;
-        _opacity = Math.Clamp(opacity, 0f, 1f);
 
         if (_acrylic is not null) ApplyTint(_acrylic);
         if (_mica is not null) ApplyTint(_mica);
@@ -150,6 +151,8 @@ internal sealed partial class TerminalBackdrop : SystemBackdrop
                 GetDefaultSystemBackdropConfiguration(_target, _xamlRoot);
             _acrylic?.SetSystemBackdropConfiguration(configuration);
             _mica?.SetSystemBackdropConfiguration(configuration);
+            if (_acrylic is not null) ApplyTint(_acrylic);
+            if (_mica is not null) ApplyTint(_mica);
         }
         catch (Exception error)
         {
@@ -172,25 +175,25 @@ internal sealed partial class TerminalBackdrop : SystemBackdrop
     }
 
     // Customize after the configuration is applied: the controller otherwise restores the
-    // default light/dark values when the configuration theme is set. Its defaults carry the
-    // material in the luminosity layer (tint opacity 0, luminosity 0.85), so scaling that layer
-    // with the configured opacity gives exactly "background-opacity" of the theme background
-    // over the desktop, like Windows Terminal.
+    // default light/dark values when the configuration theme is set. Acrylic keeps the window
+    // colour at a fixed 0.5 tint over the material's own luminosity layer, the same recipe
+    // Windows Terminal's tab row acrylic uses.
     private void ApplyTint(DesktopAcrylicController controller)
     {
         controller.TintColor = _tint;
-        controller.TintOpacity = 0f;
-        controller.LuminosityOpacity = _opacity;
+        controller.TintOpacity = AcrylicTintOpacity;
+        controller.LuminosityOpacity = MaterialLuminosityOpacity;
         controller.FallbackColor = _tint;
     }
 
-    // The same single-layer tint as acrylic: Mica samples the desktop wallpaper, and the
-    // configured opacity decides how much of the terminal background covers it.
+    // Mica and Mica Alt carry no tint layer: their default appearance is the wallpaper-based
+    // material itself, and Mica Alt's stronger desktop-colour tinting is what tells the two
+    // apart. FallbackColor still uses the window colour so the inactive window stays neutral.
     private void ApplyTint(MicaController controller)
     {
         controller.TintColor = _tint;
         controller.TintOpacity = 0f;
-        controller.LuminosityOpacity = _opacity;
+        controller.LuminosityOpacity = MaterialLuminosityOpacity;
         controller.FallbackColor = _tint;
     }
 }

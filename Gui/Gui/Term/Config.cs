@@ -234,20 +234,17 @@ public sealed class Config
 
     // ---- background image ------------------------------------------------
 
-    public float BackgroundOpacity = 1.0f;          // 0..1; window background translucency
+    public float BackgroundOpacity = 1.0f;          // 0..1; terminal area translucency
     public bool BackgroundOpacityCells;             // translucent explicit cell backgrounds
 
     /// <summary>
-    /// "window-backdrop": mica, micaalt, acrylic or none. Which one the window really gets
-    /// depends on what this build of Windows supports; see Workspace.ApplyBackgroundOpacity.
+    /// "window-backdrop": mica, micaalt or acrylic. The material behind the window layer
+    /// (chrome and the gaps around the panes); each pane paints its own acrylic for
+    /// "background-opacity". Which one the window really gets depends on what this build of
+    /// Windows supports; see Workspace.ApplyBackgroundOpacity.
     /// </summary>
     public string WindowBackdrop = "acrylic";
 
-    /// <summary>
-    /// Runtime state, not a config key: true while the window backdrop owns the terminal
-    /// background tint, so panes must stay transparent and not apply the opacity again.
-    /// </summary>
-    public bool SingleLayerTransparency;
     public string BackgroundImage = string.Empty;   // resolved path; empty: none
     public float BackgroundImageOpacity = 1.0f;     // 0..1
     public string BackgroundImagePosition = "center"; // one of the nine anchors
@@ -639,7 +636,6 @@ public sealed class Config
         BackgroundOpacity = other.BackgroundOpacity;
         BackgroundOpacityCells = other.BackgroundOpacityCells;
         WindowBackdrop = other.WindowBackdrop;
-        SingleLayerTransparency = other.SingleLayerTransparency;
         BackgroundImageOpacity = other.BackgroundImageOpacity;
         BackgroundImagePosition = other.BackgroundImagePosition;
         BackgroundImageFit = other.BackgroundImageFit;

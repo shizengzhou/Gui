@@ -208,8 +208,8 @@ public static class Strings
     public static string SettingsWindowBackdropMicaAlt => Pick("MicaAlt", "云母 Alt");
     public static string SettingsWindowBackdropAcrylic => Pick("Acrylic", "亚克力");
     public static string SettingsWindowBackdropDescription => Pick(
-        "The material behind the window when opacity is below 1. Windows 11 uses what you pick; Windows 10 can only use acrylic.",
-        "不透明度小于1时窗口背后的材质。Windows 11 按所选生效；Windows 10 只能用亚克力。");
+        "The material behind the window layer (title bar, tab strip and the gaps around panes). Mica and Mica Alt keep their own look; acrylic is tinted with the window colour. Windows 11 uses what you pick; Windows 10 can only use acrylic.",
+        "标题栏、标签栏以及窗格间隙等窗口层背后的材质。云母和云母 Alt 保留材质本身的外观；亚克力用窗口色着色。Windows 11 按所选生效；Windows 10 只能用亚克力。");
     public static string SettingsBackgroundImage => Pick("Background image", "背景图片");
     public static string SettingsBackgroundImageOpacity => Pick("Background image opacity", "背景图片不透明度");
     public static string SettingsBackgroundImagePosition => Pick("Background image position", "背景图片位置");

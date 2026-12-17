@@ -1092,76 +1092,69 @@ public sealed partial class Workspace
 
     private TerminalBackdrop? _backdrop;
     private uint _backdropTint;
-    private float _backdropOpacity;
     private BackdropKind _backdropKind;
     private bool _backdropWarningLogged;
 
     /// <summary>
-    /// "background-opacity" needs something behind the panes. Like Windows Terminal, the
-    /// translucency is a single window backdrop tinted with the terminal background, and the
-    /// panes then stay transparent, so the configured opacity is applied once instead of
-    /// stacking on the material's own tint. "window-backdrop" names the material; what the
-    /// window really gets depends on this build of Windows, see ResolveBackdropKind.
+    /// "window-backdrop" is the material behind the window layer: the chrome the tabs sit on
+    /// and the gaps around the panes. Mica and Mica Alt keep their default appearance (tint
+    /// opacity 0), while acrylic is tinted with the window colour at a fixed 0.5 opacity like
+    /// Windows Terminal's tab row acrylic. "background-opacity" belongs to the terminal area
+    /// alone, where each pane paints its own acrylic tinted with the terminal background.
+    /// Workspace resolves "window-backdrop" against what this build of Windows offers, see
+    /// ResolveBackdropKind.
     /// </summary>
     private void ApplyBackgroundOpacity()
     {
         // The settings window is one opaque surface: the page covers the window, so a
-        // backdrop would only show in the inset around it and the opacity setting would read
-        // as a translucent frame. It keeps the plain window background instead.
+        // backdrop would only show in the inset around it. It keeps the plain window
+        // background instead.
         if (_settingsOnly)
         {
-            _config.SingleLayerTransparency = false;
             _root.Background = WindowMicaBrush();
             if (_shell is not null) _shell.Background = ScrimBrush();
             if (_contentCard is not null) _contentCard.Background = CardFillBrush();
             return;
         }
 
-        bool translucent = _config.BackgroundOpacity < 0.999f;
-
-        bool micaSupported = translucent &&
+        bool micaSupported =
             Supported(Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported);
-        bool acrylicSupported = translucent &&
+        bool acrylicSupported =
             Supported(Microsoft.UI.Composition.SystemBackdrops.DesktopAcrylicController.IsSupported);
 
-        BackdropKind? kind = ResolveBackdropKind(translucent, micaSupported, acrylicSupported);
+        BackdropKind? kind = ResolveBackdropKind(micaSupported, acrylicSupported);
         bool wantBackdrop = kind is not null && _window is not null;
 
-        // Panes read this while they rebuild their surface: the backdrop owns the tint.
-        _config.SingleLayerTransparency = wantBackdrop;
-
-        Color tint = Theme.TermSurfaceBg();
+        // The window colour is the surface the tabs sit on: the scrim over the window base.
+        Color tint = Theme.ContentBg();
         if (wantBackdrop)
         {
             if (_backdrop is not null && _backdropKind == kind!.Value)
             {
-                // A theme or opacity change retints the live backdrop. Replacing the instance
-                // instead leaves XAML's pending "default configuration changed" call pointing
-                // at a target that is already detached, which fails inside the backdrop base
+                // A theme change retints the live backdrop. Replacing the instance instead
+                // leaves XAML's pending "default configuration changed" call pointing at a
+                // target that is already detached, which fails inside the backdrop base
                 // class and takes the process down with it.
-                if (_backdropOpacity != _config.BackgroundOpacity || _backdropTint != Rgba(tint))
+                if (_backdropTint != Rgba(tint))
                 {
-                    _backdrop.Retint(tint, _config.BackgroundOpacity);
+                    _backdrop.Retint(tint);
                     _backdropTint = Rgba(tint);
-                    _backdropOpacity = _config.BackgroundOpacity;
                 }
             }
             else
             {
                 _backdrop = null;
-                var backdrop = new TerminalBackdrop(tint, _config.BackgroundOpacity, kind!.Value);
+                var backdrop = new TerminalBackdrop(tint, kind!.Value);
                 try
                 {
                     _window!.SystemBackdrop = backdrop;
                     _backdrop = backdrop;
                     _backdropTint = Rgba(tint);
-                    _backdropOpacity = _config.BackgroundOpacity;
                     _backdropKind = kind.Value;
                 }
                 catch (Exception error)
                 {
                     Diag.LogException("ws.backdrop", error);
-                    _config.SingleLayerTransparency = false;
                 }
             }
         }
@@ -1178,28 +1171,25 @@ public sealed partial class Workspace
             }
         }
 
-        // The backdrop is the window background: clear the mica and the scrim so it is not
-        // hidden, and let the panes stay transparent for the same reason.
-        bool active = _config.SingleLayerTransparency;
+        // The backdrop is the window layer: clear the mica, scrim and card fill so it shows
+        // through the chrome and the gaps around the panes. Each pane paints its own surface.
+        bool active = _backdrop is not null;
         _root.Background = active ? ClearBrush() : WindowMicaBrush();
         if (_shell is not null)
             _shell.Background = active ? ClearBrush() : ScrimBrush();
         if (_contentCard is not null)
-            _contentCard.Background = translucent ? ClearBrush() : CardFillBrush();
+            _contentCard.Background = active ? ClearBrush() : CardFillBrush();
     }
 
     private static uint Rgba(Color color) =>
         ((uint)color.A << 24) | ((uint)color.R << 16) | ((uint)color.G << 8) | color.B;
 
     /// <summary>
-    /// "window-backdrop" against what this build of Windows offers. Null means the window gets
-    /// no material at all: it is opaque anyway, or the system cannot render the material the
-    /// configuration falls back to.
+    /// "window-backdrop" against what this build of Windows offers. Null means the window layer
+    /// gets no material at all and falls back to the plain window colours.
     /// </summary>
-    private BackdropKind? ResolveBackdropKind(bool translucent, bool micaSupported, bool acrylicSupported)
+    private BackdropKind? ResolveBackdropKind(bool micaSupported, bool acrylicSupported)
     {
-        if (!translucent) return null;
-
         string wanted = _config.WindowBackdrop;
 
         // Windows 11 is the only build with the other materials, and it keeps whatever the user
@@ -1211,16 +1201,16 @@ public sealed partial class Workspace
             if (!acrylicSupported) return null;
 
             WarnBackdropOnce($"window-backdrop = {wanted} is not available on this build of Windows; " +
-                "the window uses acrylic");
+                "the window layer uses acrylic");
             return BackdropKind.Acrylic;
         }
 
-        // Windows 10 has neither Mica nor unblurred transparency, so a translucent window is
-        // always acrylic, exactly like Windows Terminal.
+        // Windows 10 has neither Mica nor unblurred transparency, so the window layer can only
+        // use acrylic there.
         if (!acrylicSupported) return null;
         if (wanted != "acrylic")
-            WarnBackdropOnce($"window-backdrop = {wanted} has no effect on Windows 10 with " +
-                "background-opacity below 1; the window uses acrylic");
+            WarnBackdropOnce($"window-backdrop = {wanted} has no effect on Windows 10; " +
+                "the window layer uses acrylic");
         return BackdropKind.Acrylic;
     }
 

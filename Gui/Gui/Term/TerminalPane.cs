@@ -2648,20 +2648,28 @@ public sealed partial class TerminalPane
     private float SurfaceOpacity => Math.Clamp(_config.BackgroundOpacity, 0f, 1f);
 
     /// <summary>
-    /// The terminal surface. With a translucent window backdrop the backdrop already carries
-    /// the tint, so the pane stays transparent; otherwise it applies "background-opacity"
-    /// itself. The frame paints it, which also covers the header and the padding around the
-    /// canvas.
+    /// The terminal surface: the terminal background at "background-opacity" alpha, painted
+    /// over the window backdrop. The desktop-see-through effect comes from that backdrop,
+    /// because WinUI 3's AcrylicBrush is in-app acrylic only (it blurs XAML content inside the
+    /// app window and cannot sample the desktop behind it, nor the window's system backdrop).
+    /// At 1 the pane is opaque. The frame paints it, which also covers the header and the
+    /// padding around the canvas.
     /// </summary>
     private Color SurfaceColor()
     {
-        // With a window backdrop the tint already lives there; painting the pane again
-        // would apply "background-opacity" twice and make the terminal nearly opaque.
-        if (_config.SingleLayerTransparency) return Color.FromArgb(0, 0, 0, 0);
-
         Color color = Theme.TermSurfaceBg();
         color.A = (byte)Math.Round(255 * SurfaceOpacity);
         return color;
+    }
+
+    /// <summary>
+    /// Applies the surface colour, updating the existing brush in place so an opacity drag or
+    /// a theme preview does not allocate a new brush on every tick.
+    /// </summary>
+    private void ApplySurfaceColor()
+    {
+        if (_frame.Background is SolidColorBrush brush) brush.Color = SurfaceColor();
+        else _frame.Background = new SolidColorBrush(SurfaceColor());
     }
 
     /// <summary>
@@ -2722,7 +2730,7 @@ public sealed partial class TerminalPane
     /// </summary>
     public void ApplyTheme()
     {
-        _frame.Background = new SolidColorBrush(SurfaceColor());
+        ApplySurfaceColor();
         UpdateFrameBorder();
         _progressBar.Foreground = new SolidColorBrush(Theme.Accent());
         UpdateProgressBar();

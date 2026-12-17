@@ -460,7 +460,7 @@ The settings window is not a terminal, so two window settings deliberately do no
 it always uses the compact frame (`Workspace.CompactDensity` forces it for `_settingsOnly`),
 so the page fills the window edge to edge whatever the terminal windows do; and
 `ApplyBackgroundOpacity` returns early for it, so the page stays one opaque surface instead of
-showing a translucent frame around itself. Its `background-opacity` and `window-backdrop`
+showing the window backdrop around itself. Its `background-opacity` and `window-backdrop`
 choices still reach the terminal windows through the usual broadcast.
 
 ## Quick terminal
@@ -557,13 +557,23 @@ dragged, 120..480), `window-backdrop`, `debug-tap` and `crash-dumps`.
 - Defaults follow Ghostty 1.4: `font-size = 12` points (about 16 DIPs), `faint-opacity = 0.5`,
   `right-click-action = context-menu` (the pane shows a Copy/Paste `MenuFlyout`),
   `clipboard-trim-trailing-spaces = true`, `window-padding-x/y = 2`.
-- `background-opacity` below 1 makes the whole window — chrome included — translucent through a
-  single tinted backdrop modelled on Windows Terminal, and `window-backdrop` (`mica` / `micaalt` /
-  `acrylic`, default `acrylic`) picks the DWM material under that tint. Windows 11 keeps the
+- `window-backdrop` (`mica` / `micaalt` / `acrylic`, default `acrylic`) is the material behind the
+  window layer — the chrome the tabs sit on and the gaps around the panes — always active
+  regardless of `background-opacity`. Mica and Mica Alt keep the material's own appearance
+  (`TintOpacity` 0, so Mica Alt's stronger desktop-colour tinting reads as designed); acrylic gets
+  the Windows Terminal tab row recipe: the window colour (`Theme.ContentBg`) at a fixed 0.5
+  `TintOpacity`. `FallbackColor` is the window colour for all three, so an inactive or
+  transparency-disabled window falls back to the same neutral chrome. Windows 11 keeps the
   configured material when the system has it and falls back to acrylic otherwise; Windows 10 has
-  neither Mica nor unblurred transparency, so anything below 1 opacity is acrylic there. The root,
-  shell scrim and content card are cleared and the panes stay transparent, so the opacity is
-  applied exactly once instead of stacking on the material's own tint.
+  neither Mica nor unblurred transparency, so the window layer is acrylic there. The root, shell
+  scrim and content card are cleared so the backdrop shows through.
+- `background-opacity` belongs to the terminal area alone: each `TerminalPane` paints the terminal
+  background as a solid brush whose alpha is `background-opacity`, over the window backdrop, and
+  the renderer clears the default background to transparent whenever it is below 1. WinUI 3's
+  `AcrylicBrush` is in-app acrylic only — it blurs XAML content inside the window and cannot
+  sample the desktop or the window's system backdrop — so a pane cannot carry its own
+  host-backdrop acrylic; with `window-backdrop = acrylic` the see-through material under the
+  terminal tint is acrylic, with mica/micaalt it is that material.
 - `window-padding-x/y` are in points (default `2`), like Ghostty: one value for both sides
   or `left,right` / `top,bottom`. At layout time they follow Ghostty's
   `floor(points * dpi / 72)` scaling into physical pixels, so the padding tracks screen DPI.

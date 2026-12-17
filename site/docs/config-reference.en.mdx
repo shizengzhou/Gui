@@ -13,9 +13,9 @@ for.
 
 ## `window-backdrop`
 
-The DWM material behind the window when `background-opacity` is less than 1: `mica`, `micaalt` or `acrylic` (the default).
+The material behind the window layer (title bar, tab strip and the gaps around panes): `mica`, `micaalt` or `acrylic` (the default). Mica and Mica Alt keep the material's own default appearance (tint opacity 0), while acrylic is tinted with the window colour at a fixed 0.5 tint opacity; this is independent of `background-opacity`.
 
-Windows 11 keeps the configured material when the system has it and falls back to acrylic otherwise; Windows 10 has neither Mica nor unblurred transparency, so anything below 1 opacity is acrylic there.
+Windows 11 keeps the configured material when the system has it and falls back to acrylic otherwise; Windows 10 has neither Mica nor unblurred transparency, so the window layer always uses acrylic there.
 
 ## `tab-position`
 
@@ -857,7 +857,7 @@ or greater than 1 will be clamped to the nearest valid value.
 
 > **Gui**
 >
-> Below 1 the whole window, chrome included, is tinted once instead of stacking on the system acrylic; window-backdrop picks the material underneath.
+> Applies to the terminal area only: each terminal pane paints the terminal background at this alpha over the window backdrop; at 1 the pane is opaque. WinUI 3's AcrylicBrush is in-app acrylic only and cannot sample the desktop or the window backdrop, so what shows through depends on `window-backdrop` (acrylic when it is set to `acrylic`).
 
 ## `background-opacity-cells`
 
