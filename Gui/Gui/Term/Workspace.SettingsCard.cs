@@ -5,8 +5,12 @@ namespace Gui.Term;
 
 public sealed partial class Workspace
 {
-    /// <summary>Card metrics: 64 DIP tall, 4 DIP apart, 16 DIP side padding.</summary>
+    /// <summary>
+    /// Card metrics: at least 64 DIP tall, 4 DIP apart, 16 DIP side padding and 12 DIP vertical
+    /// padding so a description that wraps to two lines grows the card instead of squeezing it.
+    /// </summary>
     private const double SettingsCardHeight = 64;
+    private const double SettingsCardVerticalPadding = 12;
     private const double SettingsCardGap = 4;
 
     private FrameworkElement SettingsGroup(string? title, FrameworkElement cards)
@@ -53,8 +57,10 @@ public sealed partial class Workspace
         return new Border
         {
             MinHeight = SettingsCardHeight,
-            // The container's own inset: 16 DIP before the header, with a per-page right inset.
-            Padding = new Thickness(16, 0, rightInset, 0),
+            // The container's own inset: 16 DIP before the header, with a per-page right inset;
+            // the vertical padding is the breathing room that lets wrapped descriptions raise
+            // the card above its minimum height.
+            Padding = new Thickness(16, SettingsCardVerticalPadding, rightInset, SettingsCardVerticalPadding),
             CornerRadius = new CornerRadius(Theme.RadiusCard),
             BorderThickness = new Thickness(1),
             BorderBrush = PanelStrokeBrush(),
