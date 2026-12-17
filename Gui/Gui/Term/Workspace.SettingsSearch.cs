@@ -47,10 +47,10 @@ public sealed partial class Workspace
         Add("appearance", Strings.SettingsCompact, Strings.SettingsCompactDescription);
         Add("appearance", Strings.SettingsLightTheme);
         Add("appearance", Strings.SettingsDarkTheme);
-        Add("appearance", Strings.SettingsBackgroundOpacity);
         Add("appearance", Strings.SettingsWindowBackgroundOpacity,
             Strings.SettingsWindowBackgroundOpacityDescription);
         Add("appearance", Strings.SettingsWindowBackdrop, Strings.SettingsWindowBackdropDescription);
+        Add("appearance", Strings.SettingsBackgroundOpacity);
         Add("appearance", Strings.SettingsBackgroundImage);
         Add("appearance", Strings.SettingsBackgroundImageOpacity);
         Add("appearance", Strings.SettingsBackgroundImagePosition);

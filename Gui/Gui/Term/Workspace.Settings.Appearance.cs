@@ -170,10 +170,10 @@ public sealed partial class Workspace
         imageSection.Children.Add(imageOptions);
 
         page.Children.Add(SettingsGroup(Strings.SettingsBackground, SettingsCard(
-            SettingsRow(Strings.SettingsBackgroundOpacity, null, opacityRow),
             SettingsRow(Strings.SettingsWindowBackgroundOpacity,
                 Strings.SettingsWindowBackgroundOpacityDescription, windowOpacityRow),
             SettingsRow(Strings.SettingsWindowBackdrop, Strings.SettingsWindowBackdropDescription, backdrop),
+            SettingsRow(Strings.SettingsBackgroundOpacity, null, opacityRow),
             imageSection)));
 
         return page;
