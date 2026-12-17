@@ -669,10 +669,16 @@ public partial class App : Application
     internal static void ReloadOtherWindows(Term.Workspace source)
     {
         if (Current is not App app) return;
+
+        // A setting edited in the settings window reports its own config problems there;
+        // the terminal windows behind it reload silently instead of showing a duplicate dialog.
+        bool fromSettings = source.SettingsOnly;
+        if (fromSettings) source.CheckSettingsConfigProblems();
+
         foreach (Window window in app._windows)
         {
             if (window is MainWindow main && !ReferenceEquals(main.Workspace, source))
-                main.Workspace?.ReloadFromPeer();
+                main.Workspace?.ReloadFromPeer(reportProblems: !fromSettings);
         }
 
         Term.QuickTerminal.ReloadFromPeer();

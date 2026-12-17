@@ -72,7 +72,9 @@ internal sealed class SettingsWindow
     public static void ReloadFromPeer(Workspace source)
     {
         if (_instance?._workspace is not { } workspace || ReferenceEquals(workspace, source)) return;
-        workspace.ReloadFromPeer();
+        // Peer changes are reported by the window that made them; a settings page only
+        // re-reads the values without popping another config-problems dialog.
+        workspace.ReloadFromPeer(reportProblems: false);
     }
 
     // ---------------- window ----------------

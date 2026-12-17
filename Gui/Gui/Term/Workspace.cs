@@ -394,6 +394,9 @@ public sealed partial class Workspace
     /// </summary>
     private readonly bool _settingsOnly;
 
+    /// <summary>Whether this workspace is the standalone settings window.</summary>
+    internal bool SettingsOnly => _settingsOnly;
+
     // The non-client chrome needs the chrome elements it turns into regions: the pieces it
     // hands back to XAML, and the three window buttons as the system's own regions.
     private StackPanel? _headerTopTools;
@@ -751,13 +754,13 @@ public sealed partial class Workspace
     /// Reload requested by another window. It must not bounce the reload back, or the two
     /// windows would keep reloading each other.
     /// </summary>
-    internal void ReloadFromPeer()
+    internal void ReloadFromPeer(bool reportProblems = true)
     {
         if (_applyingConfig) return;
         _applyingConfig = true;
         try
         {
-            ReloadConfigCore();
+            ReloadConfigCore(reportProblemsAgain: false, reportProblems: reportProblems);
         }
         finally
         {
@@ -772,7 +775,7 @@ public sealed partial class Workspace
 
     private void ReloadConfigCore() => ReloadConfigCore(reportProblemsAgain: false);
 
-    private void ReloadConfigCore(bool reportProblemsAgain)
+    private void ReloadConfigCore(bool reportProblemsAgain, bool reportProblems = true)
     {
         // A reload is how a newly installed font reaches the app: drop the shared font set so
         // the next face lookup and the next Settings open re-enumerate, like WT's FontCache
@@ -874,7 +877,7 @@ public sealed partial class Workspace
 
         // A reload can bring its own mistyped lines, so they are reported the way the launch
         // reports them instead of only reaching the log.
-        ReportConfigProblems(fresh.Diagnostics, reportProblemsAgain);
+        if (reportProblems) ReportConfigProblems(fresh.Diagnostics, reportProblemsAgain);
     }
 
     /// <summary>

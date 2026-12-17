@@ -169,7 +169,11 @@ public sealed partial class Workspace
     }
 
     /// <summary>Theme is process-wide, so a committed change has to reach the other windows.</summary>
-    private void BroadcastTheme() => App.ApplyThemeToOtherWindows(this, _config);
+    private void BroadcastTheme()
+    {
+        CheckSettingsConfigProblems();
+        App.ApplyThemeToOtherWindows(this, _config);
+    }
 
     /// <summary>
     /// Follows a live OS appearance change when "window-theme = system": re-selects the half

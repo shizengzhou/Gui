@@ -37,9 +37,8 @@ public sealed partial class Workspace
     /// </param>
     internal void ReportConfigProblems(IEnumerable<ConfigDiagnostic> diagnostics, bool again = false)
     {
-        // The drop-down is not a workspace: a modal over it would be nothing but a trap. The
-        // settings window is not one either, and the terminal windows already reported them.
-        if (_quickTerminal || _settingsOnly) return;
+        // The drop-down is not a workspace: a modal over it would be nothing but a trap.
+        if (_quickTerminal) return;
 
         ConfigDiagnostic[] warnings = diagnostics
             .Where(diagnostic => diagnostic.Severity == ConfigSeverity.Warning)
@@ -140,5 +139,15 @@ public sealed partial class Workspace
             ? Strings.ConfigProblemLine(problem.Line) + " · " + problem.Key
             : problem.Key;
         return where + " — " + problem.Message;
+    }
+
+    /// <summary>
+    /// Re-reads the file after a settings edit and reports its warnings here, so a value saved
+    /// from the settings page is reported in this window instead of a terminal behind it.
+    /// </summary>
+    internal void CheckSettingsConfigProblems()
+    {
+        if (!_settingsOnly) return;
+        ReportConfigProblems(Config.Load().Diagnostics);
     }
 }
