@@ -93,19 +93,24 @@ public sealed partial class Workspace
             Math.Clamp(_config.WindowBackgroundOpacity * 100.0, 0.0, 100.0),
             percent => ApplyWindowBackgroundOpacityChoice(percent / 100.0));
 
-        // The three materials "window-backdrop" accepts, in the order the settings page lists them.
-        string[] backdropValues = { "mica", "micaalt", "acrylic" };
-        int backdropIndex = Array.IndexOf(backdropValues, _config.WindowBackdrop);
-        if (backdropIndex < 0) backdropIndex = 2;
-        FrameworkElement backdrop = SettingsSelect(
-            new[]
+        // The materials "window-backdrop" accepts, in the order the settings page lists them.
+        // Windows 10 has neither Mica nor Mica Alt, so acrylic is the only choice there.
+        bool windows11 = Environment.OSVersion.Version.Build >= 22000;
+        string[] backdropValues = windows11 ? new[] { "mica", "micaalt", "acrylic" } : new[] { "acrylic" };
+        string[] backdropLabels = windows11
+            ? new[]
             {
                 Strings.SettingsWindowBackdropMica,
                 Strings.SettingsWindowBackdropMicaAlt,
                 Strings.SettingsWindowBackdropAcrylic,
-            },
+            }
+            : new[] { Strings.SettingsWindowBackdropAcrylic };
+        int backdropIndex = Array.IndexOf(backdropValues, _config.WindowBackdrop);
+        if (backdropIndex < 0) backdropIndex = backdropValues.Length - 1;
+        FrameworkElement backdrop = SettingsSelect(
+            backdropLabels,
             backdropIndex,
-            index => ApplyWindowBackdropChoice(backdropValues[Math.Clamp(index, 0, 2)]));
+            index => ApplyWindowBackdropChoice(backdropValues[Math.Clamp(index, 0, backdropValues.Length - 1)]));
 
         string[] positionValues =
         {
