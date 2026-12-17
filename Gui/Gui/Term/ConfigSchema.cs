@@ -1,4 +1,4 @@
-﻿using System;
+﻿﻿using System;
 using System.Collections.Generic;
 
 namespace Gui.Term;
@@ -245,6 +245,7 @@ public static class ConfigSchema
         new("notify-on-program-status", ConfigKind.Text, ConfigPlatform.All, "OSC 7501 status notifications"),
         new("profile", ConfigKind.List, ConfigPlatform.All, "profile ids for new tabs"),
         new("new-tab-profile", ConfigKind.Text, ConfigPlatform.All, "profile id a new tab starts"),
+        new("window-background-opacity", ConfigKind.Float, ConfigPlatform.All, "window layer background opacity"),
         new("window-backdrop", ConfigKind.Enum, ConfigPlatform.All, "window backdrop: mica, micaalt, acrylic"),
     };
 

@@ -1092,17 +1092,18 @@ public sealed partial class Workspace
 
     private TerminalBackdrop? _backdrop;
     private uint _backdropTint;
+    private float _backdropOpacity;
     private BackdropKind _backdropKind;
     private bool _backdropWarningLogged;
 
     /// <summary>
-    /// "window-backdrop" is the material behind the window layer: the chrome the tabs sit on
-    /// and the gaps around the panes. Mica and Mica Alt keep their default appearance (tint
-    /// opacity 0), while acrylic is tinted with the window colour at a fixed 0.5 opacity like
-    /// Windows Terminal's tab row acrylic. "background-opacity" belongs to the terminal area
-    /// alone, where each pane paints its own acrylic tinted with the terminal background.
-    /// Workspace resolves "window-backdrop" against what this build of Windows offers, see
-    /// ResolveBackdropKind.
+    /// "window-background-opacity" drives the window layer: the chrome the tabs sit on and the
+    /// gaps around the panes. Below 1 it attaches the "window-backdrop" material with the
+    /// window colour as its TintColor and this value as its TintOpacity, so the material is
+    /// only used while the layer is translucent; at 1 the plain opaque chrome is kept.
+    /// "background-opacity" belongs to the terminal area alone, where each pane paints the
+    /// terminal background at that alpha over the same window backdrop. Workspace resolves
+    /// "window-backdrop" against what this build of Windows offers, see ResolveBackdropKind.
     /// </summary>
     private void ApplyBackgroundOpacity()
     {
@@ -1117,12 +1118,17 @@ public sealed partial class Workspace
             return;
         }
 
-        bool micaSupported =
+        float windowOpacity = Math.Clamp(_config.WindowBackgroundOpacity, 0f, 1f);
+        bool windowTranslucent = windowOpacity < 0.999f;
+
+        bool micaSupported = windowTranslucent &&
             Supported(Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported);
-        bool acrylicSupported =
+        bool acrylicSupported = windowTranslucent &&
             Supported(Microsoft.UI.Composition.SystemBackdrops.DesktopAcrylicController.IsSupported);
 
-        BackdropKind? kind = ResolveBackdropKind(micaSupported, acrylicSupported);
+        BackdropKind? kind = windowTranslucent
+            ? ResolveBackdropKind(micaSupported, acrylicSupported)
+            : null;
         bool wantBackdrop = kind is not null && _window is not null;
 
         // The window colour is the surface the tabs sit on: the scrim over the window base.
@@ -1135,21 +1141,23 @@ public sealed partial class Workspace
                 // leaves XAML's pending "default configuration changed" call pointing at a
                 // target that is already detached, which fails inside the backdrop base
                 // class and takes the process down with it.
-                if (_backdropTint != Rgba(tint))
+                if (_backdropOpacity != windowOpacity || _backdropTint != Rgba(tint))
                 {
-                    _backdrop.Retint(tint);
+                    _backdrop.Retint(tint, windowOpacity);
                     _backdropTint = Rgba(tint);
+                    _backdropOpacity = windowOpacity;
                 }
             }
             else
             {
                 _backdrop = null;
-                var backdrop = new TerminalBackdrop(tint, kind!.Value);
+                var backdrop = new TerminalBackdrop(tint, windowOpacity, kind!.Value);
                 try
                 {
                     _window!.SystemBackdrop = backdrop;
                     _backdrop = backdrop;
                     _backdropTint = Rgba(tint);
+                    _backdropOpacity = windowOpacity;
                     _backdropKind = kind.Value;
                 }
                 catch (Exception error)
@@ -1171,22 +1179,29 @@ public sealed partial class Workspace
             }
         }
 
-        // The backdrop is the window layer: clear the mica, scrim and card fill so it shows
-        // through the chrome and the gaps around the panes. Each pane paints its own surface.
+        // With the backdrop attached, the tint lives in the controller, so the root, shell and
+        // card fill stay clear and the material (tinted at "window-background-opacity") shows
+        // through the chrome, the gaps around the panes and the translucent panes alike.
+        // Without a material the opaque chrome is kept.
         bool active = _backdrop is not null;
         _root.Background = active ? ClearBrush() : WindowMicaBrush();
         if (_shell is not null)
             _shell.Background = active ? ClearBrush() : ScrimBrush();
         if (_contentCard is not null)
             _contentCard.Background = active ? ClearBrush() : CardFillBrush();
+        if (_header is not null && _placement == TabPlacement.Top)
+            _header.Background = ChromeHeaderFillBrush();
+        if (_sidebar is not null)
+            _sidebar.Background = ClearBrush();
     }
 
     private static uint Rgba(Color color) =>
         ((uint)color.A << 24) | ((uint)color.R << 16) | ((uint)color.G << 8) | color.B;
 
     /// <summary>
-    /// "window-backdrop" against what this build of Windows offers. Null means the window layer
-    /// gets no material at all and falls back to the plain window colours.
+    /// "window-backdrop" against what this build of Windows offers while the window layer is
+    /// translucent. Null means the window layer gets no material at all and falls back to the
+    /// plain window colours.
     /// </summary>
     private BackdropKind? ResolveBackdropKind(bool micaSupported, bool acrylicSupported)
     {

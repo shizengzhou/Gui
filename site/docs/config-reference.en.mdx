@@ -11,9 +11,13 @@ for.
 
 ## Gui-specific keys
 
+## `window-background-opacity`
+
+The opacity of the window layer (title bar, tab strip and the gaps around panes), 0–1, default 1 and clamped to the nearest valid value. It is the material's `TintOpacity`: every material uses the window colour as `TintColor`, larger values cover more of the material, and 0 keeps the material's own appearance. Only below 1 is the `window-backdrop` material attached; at 1 the window layer is opaque and no material is used.
+
 ## `window-backdrop`
 
-The material behind the window layer (title bar, tab strip and the gaps around panes): `mica`, `micaalt` or `acrylic` (the default). Mica and Mica Alt keep the material's own default appearance (tint opacity 0), while acrylic is tinted with the window colour at a fixed 0.5 tint opacity; this is independent of `background-opacity`.
+The material behind the window layer (title bar, tab strip and the gaps around panes): `mica`, `micaalt` or `acrylic` (the default), used only while `window-background-opacity` is below 1 and tinted with the window colour at that `TintOpacity`; this is independent of `background-opacity`.
 
 Windows 11 keeps the configured material when the system has it and falls back to acrylic otherwise; Windows 10 has neither Mica nor unblurred transparency, so the window layer always uses acrylic there.
 

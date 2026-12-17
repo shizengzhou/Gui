@@ -51,9 +51,13 @@
   "zh": "只作用于终端区：每个终端窗格把终端背景色以本值作为 alpha 叠在窗口背景材质上；值为 1 时窗格是不透明纯色。WinUI 3 的 AcrylicBrush 只模糊窗口内的 XAML 内容、无法采样桌面或窗口背景，所以透出的材质取决于 window-backdrop（选 acrylic 时就是亚克力）。",
   "en": "Applies to the terminal area only: each terminal pane paints the terminal background at this alpha over the window backdrop; at 1 the pane is opaque. WinUI 3's AcrylicBrush is in-app acrylic only and cannot sample the desktop or the window backdrop, so what shows through depends on window-backdrop (acrylic when it is set to acrylic)."
  },
+ "window-background-opacity": {
+  "zh": "窗口层（标题栏、标签栏以及窗格间隙）的不透明度，0–1（默认 1，超出会被夹到最近的有效值），即窗口材质的 TintOpacity：材质统一以窗口色作为 TintColor，本值越大窗口色盖得越多，为 0 时保留材质本身的外观。低于 1 时才会挂载 window-backdrop 材质；等于 1 时窗口层是不透明纯色，不使用材质。",
+  "en": "The opacity of the window layer (title bar, tab strip and the gaps around panes), 0–1, default 1 and clamped to the nearest valid value. It is the material's TintOpacity: every material uses the window colour as TintColor, larger values cover more of the material, and 0 keeps the material's own appearance. Only below 1 is the window-backdrop material attached; at 1 the window layer is opaque and no material is used."
+ },
  "window-backdrop": {
-  "zh": "窗口层（标题栏、标签栏以及窗格间隙）背后的材质：mica、micaalt 或 acrylic（默认）。云母和云母 Alt 保留材质本身的默认外观（TintOpacity 为 0），亚克力则以窗口色作为 TintColor、固定 0.5 的 TintOpacity 着色；与 background-opacity 无关。Windows 11 上按设置生效，系统没有的材质回退到亚克力；Windows 10 窗口层一律用亚克力。",
-  "en": "The material behind the window layer (title bar, tab strip and the gaps around panes): mica, micaalt or acrylic (default). Mica and Mica Alt keep the material's own default appearance (tint opacity 0), while acrylic is tinted with the window colour at a fixed 0.5 tint opacity; this is independent of background-opacity. Windows 11 honours the setting and falls back to acrylic for a material it does not have; Windows 10 always uses acrylic for the window layer."
+  "zh": "窗口层（标题栏、标签栏以及窗格间隙）背后的材质：mica、micaalt 或 acrylic（默认），仅在 window-background-opacity 小于 1 时使用，并以窗口色作为 TintColor、window-background-opacity 作为 TintOpacity 着色；与 background-opacity 无关。Windows 11 上按设置生效，系统没有的材质回退到亚克力；Windows 10 窗口层一律用亚克力。",
+  "en": "The material behind the window layer (title bar, tab strip and the gaps around panes): mica, micaalt or acrylic (default), used only while window-background-opacity is below 1 and tinted with the window colour at that TintOpacity; this is independent of background-opacity. Windows 11 honours the setting and falls back to acrylic for a material it does not have; Windows 10 always uses acrylic for the window layer."
  },
  "mouse-scroll-multiplier": {
   "zh": "每格滚轮滚动多少行（默认 3）。precision 写法会被接受，但 Windows 滚轮是离散设备。",

@@ -218,5 +218,6 @@
  "sidebar-width-right": "右侧标签栏宽度（DIP）",
  "debug-tap": "记录原始 VT 字节流",
  "crash-dumps": "崩溃时生成完整转储",
+ "window-background-opacity": "窗口不透明度",
  "window-backdrop": "窗口背景材质：mica、micaalt、acrylic"
 }

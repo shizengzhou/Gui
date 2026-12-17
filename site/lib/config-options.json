@@ -1409,6 +1409,13 @@
       "own": true
     },
     {
+      "name": "window-background-opacity",
+      "kind": "Float",
+      "platform": "All",
+      "summary": "window layer background opacity",
+      "own": true
+    },
+    {
       "name": "window-backdrop",
       "kind": "Enum",
       "platform": "All",

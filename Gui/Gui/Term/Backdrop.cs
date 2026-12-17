@@ -17,28 +17,29 @@ internal enum BackdropKind
 
 /// <summary>
 /// The window-layer backdrop ("window-backdrop"): the DWM material behind the chrome (title
-/// bar, tab strip and the gaps around the panes). Mica and Mica Alt keep the material's own
-/// appearance (tint opacity 0, so the wallpaper's colour and luminance show through as
-/// designed); acrylic gets the Windows Terminal tab row recipe: the window colour at a fixed
-/// 0.5 tint over the material's luminosity. The terminal panes paint their own acrylic for
-/// "background-opacity", so this layer never carries the terminal colour. Workspace resolves
-/// the material against what this build of Windows supports.
+/// bar, tab strip and the gaps around the panes), attached only while
+/// "window-background-opacity" is below 1. Every material is tinted with the window colour and
+/// "window-background-opacity" is its TintOpacity, so the value controls how much of the window
+/// colour covers the material (0 keeps the material's own look); the terminal panes paint
+/// their own surface at "background-opacity", so this layer never carries the terminal colour.
+/// Workspace resolves the material against what this build of Windows supports.
 /// </summary>
 internal sealed partial class TerminalBackdrop : SystemBackdrop
 {
-    private const float AcrylicTintOpacity = 0.5f;
     private const float MaterialLuminosityOpacity = 0.85f;
 
     private Color _tint;
+    private float _opacity;
     private readonly BackdropKind _kind;
     private DesktopAcrylicController? _acrylic;
     private MicaController? _mica;
     private ICompositionSupportsSystemBackdrop? _target;
     private XamlRoot? _xamlRoot;
 
-    public TerminalBackdrop(Color tint, BackdropKind kind)
+    public TerminalBackdrop(Color tint, float opacity, BackdropKind kind)
     {
         _tint = tint;
+        _opacity = Math.Clamp(opacity, 0f, 1f);
         _kind = kind;
     }
 
@@ -127,9 +128,10 @@ internal sealed partial class TerminalBackdrop : SystemBackdrop
     /// theme change crash: XAML delivers its pending "default configuration changed" call to
     /// the instance it knows, and that one has already been detached by then.
     /// </summary>
-    public void Retint(Color tint)
+    public void Retint(Color tint, float opacity)
     {
         _tint = tint;
+        _opacity = Math.Clamp(opacity, 0f, 1f);
 
         if (_acrylic is not null) ApplyTint(_acrylic);
         if (_mica is not null) ApplyTint(_mica);
@@ -175,24 +177,23 @@ internal sealed partial class TerminalBackdrop : SystemBackdrop
     }
 
     // Customize after the configuration is applied: the controller otherwise restores the
-    // default light/dark values when the configuration theme is set. Acrylic keeps the window
-    // colour at a fixed 0.5 tint over the material's own luminosity layer, the same recipe
-    // Windows Terminal's tab row acrylic uses.
+    // default light/dark values when the configuration theme is set. "window-background-opacity"
+    // is the TintOpacity of the window colour over the material's own luminosity layer.
     private void ApplyTint(DesktopAcrylicController controller)
     {
         controller.TintColor = _tint;
-        controller.TintOpacity = AcrylicTintOpacity;
+        controller.TintOpacity = _opacity;
         controller.LuminosityOpacity = MaterialLuminosityOpacity;
         controller.FallbackColor = _tint;
     }
 
-    // Mica and Mica Alt carry no tint layer: their default appearance is the wallpaper-based
-    // material itself, and Mica Alt's stronger desktop-colour tinting is what tells the two
-    // apart. FallbackColor still uses the window colour so the inactive window stays neutral.
+    // The same recipe for Mica and Mica Alt: TintOpacity 0 keeps the material's own appearance
+    // (and lets Mica Alt's stronger desktop-colour tinting read as designed), and FallbackColor
+    // still uses the window colour so the inactive window stays neutral.
     private void ApplyTint(MicaController controller)
     {
         controller.TintColor = _tint;
-        controller.TintOpacity = 0f;
+        controller.TintOpacity = _opacity;
         controller.LuminosityOpacity = MaterialLuminosityOpacity;
         controller.FallbackColor = _tint;
     }

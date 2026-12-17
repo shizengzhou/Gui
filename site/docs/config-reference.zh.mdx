@@ -9,9 +9,13 @@ description: Gui 全部配置项的参考。
 
 ## Gui 独有的键
 
+## `window-background-opacity`
+
+窗口层（标题栏、标签栏以及窗格间隙）的不透明度，0–1（默认 1，超出会被夹到最近的有效值），即窗口材质的 `TintOpacity`：材质统一以窗口色作为 `TintColor`，本值越大窗口色盖得越多，为 0 时保留材质本身的外观。低于 1 时才会挂载 `window-backdrop` 材质；等于 1 时窗口层是不透明纯色，不使用材质。
+
 ## `window-backdrop`
 
-窗口层（标题栏、标签栏以及窗格间隙）背后的材质：`mica`、`micaalt` 或 `acrylic`（默认）。云母和云母 Alt 保留材质本身的默认外观（TintOpacity 为 0），亚克力则以窗口色作为 TintColor、固定 0.5 的 TintOpacity 着色；与 `background-opacity` 无关。
+窗口层（标题栏、标签栏以及窗格间隙）背后的材质：`mica`、`micaalt` 或 `acrylic`（默认），仅在 `window-background-opacity` 小于 1 时使用，并以窗口色作为 `TintColor`、`window-background-opacity` 作为 `TintOpacity` 着色；与 `background-opacity` 无关。
 
 Windows 11 上按所选生效，系统没有的材质回退到亚克力；Windows 10 既没有 Mica 也没有不模糊的透明，窗口层一律用亚克力。
 

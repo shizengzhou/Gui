@@ -238,8 +238,15 @@ public sealed class Config
     public bool BackgroundOpacityCells;             // translucent explicit cell backgrounds
 
     /// <summary>
+    /// "window-background-opacity": 0..1; the alpha of the window layer (chrome and the gaps
+    /// around the panes) over the window backdrop material. At 1 the window layer is opaque and
+    /// "window-backdrop" is not attached at all.
+    /// </summary>
+    public float WindowBackgroundOpacity = 1.0f;
+
+    /// <summary>
     /// "window-backdrop": mica, micaalt or acrylic. The material behind the window layer
-    /// (chrome and the gaps around the panes); each pane paints its own acrylic for
+    /// while "window-background-opacity" is below 1; each pane paints its own surface for
     /// "background-opacity". Which one the window really gets depends on what this build of
     /// Windows supports; see Workspace.ApplyBackgroundOpacity.
     /// </summary>
@@ -635,6 +642,7 @@ public sealed class Config
         BackgroundImage = other.BackgroundImage;
         BackgroundOpacity = other.BackgroundOpacity;
         BackgroundOpacityCells = other.BackgroundOpacityCells;
+        WindowBackgroundOpacity = other.WindowBackgroundOpacity;
         WindowBackdrop = other.WindowBackdrop;
         BackgroundImageOpacity = other.BackgroundImageOpacity;
         BackgroundImagePosition = other.BackgroundImagePosition;
@@ -1297,6 +1305,8 @@ public sealed class Config
         BackgroundImage = ResolveImagePath(Last("background-image") ?? string.Empty);
         BackgroundOpacity = Math.Clamp(GetFloat("background-opacity", BackgroundOpacity), 0.0f, 1.0f);
         BackgroundOpacityCells = GetBool("background-opacity-cells", false);
+        WindowBackgroundOpacity = Math.Clamp(
+            GetFloat("window-background-opacity", WindowBackgroundOpacity), 0.0f, 1.0f);
         WindowBackdrop = ParseWindowBackdrop(Last("window-backdrop"));
         BackgroundImageOpacity = Math.Clamp(
             GetFloat("background-image-opacity", BackgroundImageOpacity), 0.0f, 1.0f);

@@ -89,6 +89,10 @@ public sealed partial class Workspace
             Math.Clamp(_config.BackgroundOpacity * 100.0, 0.0, 100.0),
             percent => ApplyBackgroundOpacityChoice(percent / 100.0));
 
+        FrameworkElement windowOpacityRow = SettingsPercentSlider(
+            Math.Clamp(_config.WindowBackgroundOpacity * 100.0, 0.0, 100.0),
+            percent => ApplyWindowBackgroundOpacityChoice(percent / 100.0));
+
         // The three materials "window-backdrop" accepts, in the order the settings page lists them.
         string[] backdropValues = { "mica", "micaalt", "acrylic" };
         int backdropIndex = Array.IndexOf(backdropValues, _config.WindowBackdrop);
@@ -167,6 +171,8 @@ public sealed partial class Workspace
 
         page.Children.Add(SettingsGroup(Strings.SettingsBackground, SettingsCard(
             SettingsRow(Strings.SettingsBackgroundOpacity, null, opacityRow),
+            SettingsRow(Strings.SettingsWindowBackgroundOpacity,
+                Strings.SettingsWindowBackgroundOpacityDescription, windowOpacityRow),
             SettingsRow(Strings.SettingsWindowBackdrop, Strings.SettingsWindowBackdropDescription, backdrop),
             imageSection)));
 

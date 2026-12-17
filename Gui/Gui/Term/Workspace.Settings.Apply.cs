@@ -88,6 +88,15 @@ public sealed partial class Workspace
         RefreshPaneVisuals();
     }
 
+    private void ApplyWindowBackgroundOpacityChoice(double opacity)
+    {
+        _config.WindowBackgroundOpacity = (float)Math.Clamp(opacity, 0.0, 1.0);
+        Config.SaveValue("window-background-opacity",
+            opacity.ToString("0.##", CultureInfo.InvariantCulture));
+        ApplyBackgroundOpacity();
+        BroadcastSettingsChange();
+    }
+
     private void ApplyWindowBackdropChoice(string value)
     {
         _config.WindowBackdrop = value;

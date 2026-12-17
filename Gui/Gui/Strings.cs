@@ -203,13 +203,17 @@ public static class Strings
     public static string SettingsDarkTheme => Pick("Dark theme", "深色主题");
     public static string SettingsBackground => Pick("Background", "背景");
     public static string SettingsBackgroundOpacity => Pick("Background opacity", "背景不透明度");
+    public static string SettingsWindowBackgroundOpacity => Pick("Window opacity", "窗口不透明度");
+    public static string SettingsWindowBackgroundOpacityDescription => Pick(
+        "Below 100% the window layer (title bar, tab strip and the gaps around panes) uses the window backdrop material, tinted with the window colour at this opacity.",
+        "低于 100% 时窗口层（标题栏、标签栏以及窗格间隙）使用窗口背景材质，并用窗口色按本不透明度着色。");
     public static string SettingsWindowBackdrop => Pick("Window backdrop", "窗口背景材质");
     public static string SettingsWindowBackdropMica => Pick("Mica", "云母");
     public static string SettingsWindowBackdropMicaAlt => Pick("MicaAlt", "云母 Alt");
     public static string SettingsWindowBackdropAcrylic => Pick("Acrylic", "亚克力");
     public static string SettingsWindowBackdropDescription => Pick(
-        "The material behind the window layer (title bar, tab strip and the gaps around panes). Mica and Mica Alt keep their own look; acrylic is tinted with the window colour. Windows 11 uses what you pick; Windows 10 can only use acrylic.",
-        "标题栏、标签栏以及窗格间隙等窗口层背后的材质。云母和云母 Alt 保留材质本身的外观；亚克力用窗口色着色。Windows 11 按所选生效；Windows 10 只能用亚克力。");
+        "The material behind the window layer while window opacity is below 100%, tinted with the window colour at that opacity. Windows 11 uses what you pick; Windows 10 can only use acrylic.",
+        "窗口不透明度低于 100% 时窗口层（标题栏、标签栏以及窗格间隙）背后的材质，并用窗口色按该不透明度着色。Windows 11 按所选生效；Windows 10 只能用亚克力。");
     public static string SettingsBackgroundImage => Pick("Background image", "背景图片");
     public static string SettingsBackgroundImageOpacity => Pick("Background image opacity", "背景图片不透明度");
     public static string SettingsBackgroundImagePosition => Pick("Background image position", "背景图片位置");

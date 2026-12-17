@@ -1038,6 +1038,18 @@ public class ConfigSurfaceTests : IDisposable
     }
 
     [Fact]
+    public void WindowBackgroundOpacityDefaultsToOneAndClamps()
+    {
+        // The window layer is opaque until the user lowers its opacity; only then does the
+        // window backdrop material get attached.
+        Assert.Equal(1f, new Config().WindowBackgroundOpacity);
+        Assert.Equal(1f, Config.Load(Write(string.Empty)).WindowBackgroundOpacity);
+        Assert.Equal(0.6f, Config.Load(Write("window-background-opacity = 0.6\n")).WindowBackgroundOpacity);
+        Assert.Equal(1f, Config.Load(Write("window-background-opacity = 2\n")).WindowBackgroundOpacity);
+        Assert.Equal(0f, Config.Load(Write("window-background-opacity = -1\n")).WindowBackgroundOpacity);
+    }
+
+    [Fact]
     public void WindowBackdropNamesTheThreeMaterials()
     {
         // Unset keeps acrylic, the one material every Windows build can do.
@@ -1111,6 +1123,7 @@ public class ConfigSurfaceTests : IDisposable
             "background-image-fit = cover\n" +
             "background-opacity = 0.8\n" +
             "background-opacity-cells = true\n" +
+            "window-background-opacity = 0.7\n" +
             "window-backdrop = mica\n" +
             "font-variation = wght=600\n" +
             "font-synthetic-style = no-bold\n" +
@@ -1133,6 +1146,7 @@ public class ConfigSurfaceTests : IDisposable
         Assert.Equal("cover", target.BackgroundImageFit);
         Assert.Equal(0.8f, target.BackgroundOpacity);
         Assert.True(target.BackgroundOpacityCells);
+        Assert.Equal(0.7f, target.WindowBackgroundOpacity);
         Assert.Equal("mica", target.WindowBackdrop);
         Assert.Equal(new FontVariation("wght", 600f), target.FontVariations[0]);
         Assert.False(target.SyntheticBold);
