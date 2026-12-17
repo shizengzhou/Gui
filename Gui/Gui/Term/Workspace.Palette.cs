@@ -82,6 +82,13 @@ public sealed partial class Workspace
     /// <summary>The entries that survived the current filter, bound to the ListView.</summary>
     private readonly ObservableCollection<PaletteThemeOption> _paletteThemeMatches = new();
 
+    /// <summary>
+    /// The one row the pointer is currently over. Tracked so a lost PointerExited (the layer
+    /// hiding, a filter collapsing the row under the pointer, a level switch) cannot leave a
+    /// stale hover fill behind next to the real one.
+    /// </summary>
+    private PaletteItem? _paletteHovered;
+
     // ---- theme picker ----
     private Grid? _paletteThemeHost;
     private StackPanel? _paletteThemeStack;
@@ -458,13 +465,21 @@ public sealed partial class Workspace
         row.PointerEntered += (_, _) =>
         {
             if (!ReferenceEquals(owner, ActivePaletteItems())) return;
+            if (item.Row.Visibility != Visibility.Visible) return;
+            if (ReferenceEquals(_paletteHovered, item)) return;
+            ClearPaletteHover();
             item.Hovered = true;
+            _paletteHovered = item;
             StylePaletteRow(item, selected: owner.IndexOf(item) == _paletteSelected);
         };
         row.PointerExited += (_, _) =>
         {
-            if (!ReferenceEquals(owner, ActivePaletteItems())) return;
+            // Clear the bookkeeping even for a row of a level that is not active any more;
+            // otherwise the flag would survive until that level is shown again.
+            if (!item.Hovered) return;
+            if (ReferenceEquals(_paletteHovered, item)) _paletteHovered = null;
             item.Hovered = false;
+            if (!ReferenceEquals(owner, ActivePaletteItems())) return;
             StylePaletteRow(item, selected: owner.IndexOf(item) == _paletteSelected);
         };
         row.PointerPressed += (_, args) =>
@@ -475,6 +490,22 @@ public sealed partial class Workspace
             int index = owner.IndexOf(item);
             if (index >= 0) RunPaletteItem(owner, index);
         };
+    }
+
+    /// <summary>Whether the row currently carries the keyboard selection.</summary>
+    private bool IsPaletteItemSelected(PaletteItem item) =>
+        _paletteSelectedList is not null &&
+        _paletteSelected >= 0 && _paletteSelected < _paletteSelectedList.Count &&
+        ReferenceEquals(_paletteSelectedList[_paletteSelected], item);
+
+    /// <summary>Drops the hover fill before the row under the pointer disappears or moves.</summary>
+    private void ClearPaletteHover()
+    {
+        PaletteItem? hovered = _paletteHovered;
+        if (hovered is null) return;
+        _paletteHovered = null;
+        hovered.Hovered = false;
+        StylePaletteRow(hovered, IsPaletteItemSelected(hovered));
     }
 
     private void AddSubmenuRow(List<PaletteItem> items, string text, string english, Action action,
@@ -525,6 +556,7 @@ public sealed partial class Workspace
     /// <summary>Drops the rows and the selection a previous chrome build left behind.</summary>
     private void ResetPaletteState()
     {
+        _paletteHovered = null;
         _paletteItems.Clear();
         _paletteTabItems.Clear();
         _paletteThemeItems.Clear();
@@ -1217,6 +1249,8 @@ public sealed partial class Workspace
     private void ShowCommandPalette()
     {
         if (_palettePanel is null) return;
+        // A row hovered when the palette last closed never received its exit.
+        ClearPaletteHover();
         // Always open on the command list, not on the level used last time.
         _paletteSubmenu = false;
         _paletteActiveSub = null;
@@ -1272,6 +1306,7 @@ public sealed partial class Workspace
     {
         // A selection preview is never committed by closing the palette.
         RestoreCommittedTheme();
+        ClearPaletteHover();
         _paletteLayer.Visibility = Visibility.Collapsed;
         Canvas.SetZIndex(_imeSink, 0);
         if (_tabs.Count > 0) FocusKeyboardAnchor();
@@ -1496,6 +1531,8 @@ public sealed partial class Workspace
 
     private void FilterPalette()
     {
+        // Filtering hides and reorders rows under the pointer, which loses the exit event.
+        ClearPaletteHover();
         string query = _paletteInput.Text;
 
         // Rows from the other levels never participate in the current filter.

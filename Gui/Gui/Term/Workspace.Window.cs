@@ -756,6 +756,7 @@ public sealed partial class Workspace
             anyHovered = true;
         }
         if (anyHovered) UpdateHeaders();
+        ClearPaletteHover();
         foreach (Tab tab in _tabs) ForEachPane(tab, pane => pane.ClearHover());
     }
 
@@ -814,6 +815,12 @@ public sealed partial class Workspace
             anyHovered = true;
         }
         if (anyHovered) UpdateHeaders();
+        if (_paletteHovered is { } paletteHovered)
+        {
+            Rect bounds = paletteHovered.Row.TransformToVisual(_root)
+                .TransformBounds(new Rect(0, 0, paletteHovered.Row.ActualWidth, paletteHovered.Row.ActualHeight));
+            if (!bounds.Contains(at)) ClearPaletteHover();
+        }
         foreach (Tab tab in _tabs) ForEachPane(tab, pane => pane.ClearHoverOutside(at, _root));
     }
 
