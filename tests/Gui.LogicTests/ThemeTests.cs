@@ -368,7 +368,7 @@ public class ThemeTests
             AssertArgb(Theme.ContentBg(), 255, 245, 247, 252);
             AssertArgb(Theme.PaletteBg(), 247, 252, 252, 254);
             AssertArgb(Theme.PaletteTint(), 255, 252, 252, 254);
-            Assert.Equal(0.97, Theme.PaletteTintOpacity(), 3);
+            Assert.Equal(0.5, Theme.PaletteTintOpacity(), 3);
 
             AssertArgb(Theme.Accent(), 255, 0, 95, 184);
             AssertArgb(Theme.AccentSoft(), 0x1A, 0, 95, 184);
@@ -402,7 +402,7 @@ public class ThemeTests
             AssertArgb(Theme.ContentBg(), 255, 37, 42, 56);
             AssertArgb(Theme.PaletteBg(), 245, 32, 33, 38);
             AssertArgb(Theme.PaletteTint(), 255, 32, 33, 38);
-            Assert.Equal(0.96, Theme.PaletteTintOpacity(), 3);
+            Assert.Equal(0.5, Theme.PaletteTintOpacity(), 3);
 
             AssertArgb(Theme.Accent(), 255, 96, 205, 255);
             AssertArgb(Theme.AccentSoft(), 0x21, 96, 205, 255);

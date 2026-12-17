@@ -324,11 +324,11 @@ public static class Theme
 
     /// <summary>
     /// Command palette acrylic: TintColor stays opaque and TintOpacity carries the
-    /// design's alpha, so the blur reads through the panel.
+    /// alpha, so the in-app blur of the pane behind the panel reads through it.
     /// </summary>
     public static Color PaletteTint() =>
         CustomTheme ? Tint(255, Tone(Light ? 0.02 : 0.11))
                     : Light ? Rgba(255, 252, 252, 254) : Rgba(255, 32, 33, 38);
 
-    public static double PaletteTintOpacity() => Light ? 0.97 : 0.96;
+    public static double PaletteTintOpacity() => 0.5;
 }
