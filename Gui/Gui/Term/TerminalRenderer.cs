@@ -36,6 +36,9 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
     /// </summary>
     private readonly Dictionary<(string Text, int Face, string Family), CachedLayout> _symbolLayouts = new();
 
+    /// <summary>Full-size single-grapheme layouts for Powerline Extra cells fitted to the cell box.</summary>
+    private readonly Dictionary<(string Text, int Face, string Family), CachedLayout> _cellGlyphLayouts = new();
+
     /// <summary>
     /// How far a symbol glyph's ink overflows its cell (1 = fits, &lt;1 = shrink). Some Nerd Font
     /// icons draw a full em of ink but advance only one cell, so they spill onto the next letter.
@@ -957,6 +960,8 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
         _layouts.Clear();
         foreach (CachedLayout cached in _symbolLayouts.Values) cached.Layout.Dispose();
         _symbolLayouts.Clear();
+        foreach (CachedLayout cached in _cellGlyphLayouts.Values) cached.Layout.Dispose();
+        _cellGlyphLayouts.Clear();
     }
 
     /// <summary>
@@ -1246,7 +1251,8 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
     /// cell boundary. A mixed run drawn as one layout lets a wide icon's ink shift the letters
     /// after it off the grid; placing graphemes by cell keeps the terminal columns aligned.
     /// </summary>
-    private void DrawSymbolRun(CanvasDrawingSession ds, Run run, int face, float cellW, float textY)
+    private void DrawSymbolRun(CanvasDrawingSession ds, Run run, int face, float cellW, float cellH,
+        float rowTop, float textY)
     {
         var elements = StringInfo.GetTextElementEnumerator(run.Text);
         var graphemes = new List<string>();
@@ -1263,6 +1269,9 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
             if (IsPrivateUse(codepoint))
             {
                 string family = FamilyForGrapheme(grapheme, face);
+                if (TryDrawCellFilledSymbol(ds, run, face, family, grapheme, codepoint, x, rowTop,
+                        cellW, cellH))
+                    continue;
                 // A symbol followed by a space has room to overdraw into that cell, the way
                 // Windows Terminal does: keep it full size instead of shrinking its ink to
                 // fit one cell. Only shrink when the next cell is occupied (or unknown because
@@ -1292,6 +1301,62 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
                 DrawTextRun(ds, grapheme, x, textY, run.Fg, run.Bold, run.Italic);
             }
         }
+    }
+
+    /// <summary>
+    /// Fits a Powerline Extra separator (U+E0C0..U+E0D7) to the whole cell when the face that
+    /// supplies it was drawn for a wider symbol cell than the terminal's grid. Those glyphs
+    /// exist to tile the cell edges; shrinking them to fit the width, the way ordinary icons
+    /// are, leaves them shorter than the coloured blocks beside them. Other terminals fit the
+    /// same glyphs to the cell box, so they stay full height and line up with the row.
+    /// </summary>
+    private bool TryDrawCellFilledSymbol(CanvasDrawingSession ds, Run run, int face, string family,
+        string grapheme, int codepoint, float left, float rowTop, float cellW, float cellH)
+    {
+        if (codepoint is < 0xE0C0 or > 0xE0D7) return false;
+        TextDrawSession? draw = _textDraw;
+        if (draw is null) return false;
+
+        (ushort weight, bool italic, _) = ResolveFace(face, family);
+        if (DirectWriteFonts.GlyphInkBoxEm(family, weight, italic, codepoint) is not { } box)
+            return false;
+
+        float cellEm = _cellAdvanceX / _fontSize;
+        if (box.Right - box.Left <= cellEm + 0.001f) return false;
+
+        float size = _fontSize * ScaleFor(family, weight, italic);
+        float inkWidth = (box.Right - box.Left) * size;
+        float inkHeight = (box.Top - box.Bottom) * size;
+        if (inkWidth <= 0f || inkHeight <= 0f) return false;
+
+        CachedLayout? cached = GetCellGlyphLayout(grapheme, face, family);
+        if (cached is null) return false;
+
+        float scaleX = cellW / inkWidth;
+        float scaleY = cellH / inkHeight;
+        float inkLeft = box.Left * size;
+        float inkTop = cached.Baseline - box.Top * size;
+        var transform = new Matrix3x2(
+            scaleX, 0f, 0f, scaleY,
+            left - inkLeft * scaleX,
+            rowTop - inkTop * scaleY);
+        draw.Draw(cached.Layout, transform, run.Fg);
+        return true;
+    }
+
+    /// <summary>Full-size layout for one grapheme fitted to its cell by a transform.</summary>
+    private CachedLayout? GetCellGlyphLayout(string text, int face, string family)
+    {
+        var key = (text, face, family);
+        if (_cellGlyphLayouts.TryGetValue(key, out CachedLayout? cached)) return cached;
+
+        IDWriteTextFormat? format = FormatFor(face, family);
+        IDWriteTextLayout? layout = format is null ? null : DirectWriteText.TryCreateLayout(text, format);
+        if (layout is null) return null;
+
+        var entry = new CachedLayout(layout, BaselineOf(layout));
+        _cellGlyphLayouts[key] = entry;
+        return entry;
     }
 
     /// <summary>Whether a string contains a private-use (symbol) glyph that needs cell-safe placement.</summary>
@@ -2646,7 +2711,7 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
                     // oversized icons down to fit; a plain run keeps its single shaped layout.
                     if (HasSymbol(run.Text))
                     {
-                        DrawSymbolRun(ds, run, face, cellW, textY);
+                        DrawSymbolRun(ds, run, face, cellW, cellH, rowTop, textY);
                     }
                     else
                     {

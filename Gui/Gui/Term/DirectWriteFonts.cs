@@ -462,11 +462,24 @@ internal static class DirectWriteFonts
         }
     }
 
+    /// <summary>Ink bounds of one glyph in em units, y up from the baseline.</summary>
+    public readonly record struct GlyphInkBox(float Left, float Right, float Top, float Bottom);
+
     /// <summary>
     /// Ink width of a glyph in em units, or null when the glyph or its metrics cannot be read.
     /// The renderer uses it to shrink Nerd Font icons that draw wider than one cell.
     /// </summary>
     public static float? GlyphInkEm(string family, ushort weight, bool italic, int codepoint)
+    {
+        return GlyphInkBoxEm(family, weight, italic, codepoint) is { } box
+            ? box.Right - box.Left
+            : null;
+    }
+
+    /// <summary>
+    /// Ink bounds of a glyph in em units, or null when the glyph or its metrics cannot be read.
+    /// </summary>
+    public static GlyphInkBox? GlyphInkBoxEm(string family, ushort weight, bool italic, int codepoint)
     {
         IntPtr familyPtr = IntPtr.Zero;
         IntPtr font = IntPtr.Zero;
@@ -491,8 +504,13 @@ internal static class DirectWriteFonts
             if (metrics.DesignUnitsPerEm == 0) return null;
 
             GlyphMetrics glyph = glyphMetrics[0];
-            int inkUnits = (int)glyph.AdvanceWidth - glyph.LeftSideBearing - glyph.RightSideBearing;
-            return inkUnits / (float)metrics.DesignUnitsPerEm;
+            float upm = metrics.DesignUnitsPerEm;
+            float left = glyph.LeftSideBearing / upm;
+            float right = ((int)glyph.AdvanceWidth - glyph.RightSideBearing) / upm;
+            float top = (glyph.VerticalOriginY - glyph.TopSideBearing) / upm;
+            float bottom = top - ((int)glyph.AdvanceHeight - glyph.TopSideBearing -
+                                  glyph.BottomSideBearing) / upm;
+            return new GlyphInkBox(left, right, top, bottom);
         }
         catch (Exception)
         {

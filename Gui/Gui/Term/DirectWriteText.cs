@@ -163,16 +163,35 @@ internal sealed partial class TextDrawSession : IDisposable
     /// <summary>Draws a laid-out run at a DIP position, in the given colour.</summary>
     public void Draw(IDWriteTextLayout layout, float x, float y, Windows.UI.Color color)
     {
-        var value = new Color4(color.R / 255f, color.G / 255f, color.B / 255f, color.A / 255f);
-        if (!_hasColor || value.R != _color.R || value.G != _color.G ||
-            value.B != _color.B || value.A != _color.A)
-        {
-            _brush.Color = value;
-            _color = value;
-            _hasColor = true;
-        }
-
+        SetColor(color);
         _context.DrawTextLayout(new Vector2(x, y), layout, _brush, DrawTextOptions.EnableColorFont);
+    }
+
+    /// <summary>Draws a laid-out run under a D2D world transform, for glyphs fitted to a cell.</summary>
+    public void Draw(IDWriteTextLayout layout, Matrix3x2 transform, Windows.UI.Color color)
+    {
+        SetColor(color);
+        Matrix3x2 previous = _context.Transform;
+        _context.Transform = transform;
+        try
+        {
+            _context.DrawTextLayout(Vector2.Zero, layout, _brush, DrawTextOptions.EnableColorFont);
+        }
+        finally
+        {
+            _context.Transform = previous;
+        }
+    }
+
+    private void SetColor(Windows.UI.Color color)
+    {
+        var value = new Color4(color.R / 255f, color.G / 255f, color.B / 255f, color.A / 255f);
+        if (_hasColor && value.R == _color.R && value.G == _color.G &&
+            value.B == _color.B && value.A == _color.A)
+            return;
+        _brush.Color = value;
+        _color = value;
+        _hasColor = true;
     }
 
     public void Dispose()
