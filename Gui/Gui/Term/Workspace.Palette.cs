@@ -163,9 +163,10 @@ public sealed partial class Workspace
         _config.WindowThemeMode = source.WindowThemeMode;
         _config.TerminalTheme = source.TerminalTheme;
         RefreshTheme();
-        // The settings page draws the theme names it was built from; a peer's pick has to
-        // reach those fields, not just the brushes.
-        RefreshSettingsPageAfterPeerChange();
+        // With the view-model binding the theme names live in the live config, so a peer's
+        // pick reaches the settings page by refreshing those bindings in place rather than
+        // rebuilding the whole page (which used to reset the visible category and scroll).
+        _settings?.RefreshThemeFromPeer();
     }
 
     /// <summary>Theme is process-wide, so a committed change has to reach the other windows.</summary>
@@ -2410,8 +2411,8 @@ public sealed partial class Workspace
             Margin = new Thickness(4, 0, -4, 0),
         };
         close.SetColors(Theme.TextFaint, hoverFill: Theme.ChipHover);
-        close.SetAccessibleName(Strings.UpdateDismiss);
-        Tips.Set(close, Strings.UpdateDismiss);
+        ChromeName(close, () => Strings.UpdateDismiss);
+        Tips.Set(close, () => Strings.UpdateDismiss);
         close.Click += (_, _) => HideUpdatePill();
         _chromeButtons.Add(close);
 

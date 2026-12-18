@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -13,50 +12,12 @@ public sealed partial class Workspace
     private FrameworkElement BuildAppearanceSettingsPage()
     {
         var page = SettingsPageStack();
+        AppearanceSettingsViewModel vm = _settings!.Appearance;
 
-        (int Index, string Value)[] languages = { (0, "en"), (1, "zh-CN"), (2, string.Empty) };
-        // An unset "language" follows the system language; the selector shows that state
-        // instead of pretending the resolved language was configured explicitly.
-        bool languageConfigured = _config.Values.ContainsKey("language");
-        int languageIndex = !languageConfigured ? 2 : _config.Language == Language.Chinese ? 1 : 0;
-        ComboBox language = SettingsSelect(
-            new[] { "English", "简体中文", Strings.FollowSystem }, languageIndex,
-            index => ApplyLanguageChoice(languages[Math.Clamp(index, 0, 2)].Value));
-
-        int windowThemeIndex = _config.WindowThemeMode switch
-        {
-            "light" => 1,
-            "dark" => 2,
-            _ => 0,
-        };
-        FrameworkElement windowTheme = SettingsSelect(
-            new[] { Strings.FollowSystem, Strings.Light, Strings.Dark }, windowThemeIndex,
-            index => ApplyWindowThemeChoice(index switch
-            {
-                1 => "light",
-                2 => "dark",
-                _ => "system",
-            }));
-
-        int placementIndex = _placement switch
-        {
-            TabPlacement.Left => 1,
-            TabPlacement.Right => 2,
-            _ => 0,
-        };
-        FrameworkElement placement = SettingsSelect(
-            new[] { Strings.SettingsTabTop, Strings.SettingsTabLeft, Strings.SettingsTabRight },
-            placementIndex, index => DeferSettingsChange(() => SetTabPlacement(index switch
-            {
-                1 => "left",
-                2 => "right",
-                _ => "top",
-            })));
-
-        FrameworkElement paneHeader = SettingsSelect(
-            new[] { Strings.SettingsPaneHeaderShow, Strings.SettingsPaneHeaderHidden },
-            _config.PaneHeader == "hidden" ? 1 : 0,
-            index => ApplyPaneHeaderChoice(index == 1 ? "hidden" : "show"));
+        ComboBox language = SettingsSelect(vm.LanguageLabels, vm.LanguageIndex);
+        FrameworkElement windowTheme = SettingsSelect(vm.WindowThemeLabels, vm.WindowThemeIndex);
+        FrameworkElement placement = SettingsSelect(vm.TabPlacementLabels, vm.TabPlacementIndex);
+        FrameworkElement paneHeader = SettingsSelect(vm.PaneHeaderLabels, vm.PaneHeaderIndex);
 
         page.Children.Add(SettingsGroup(null, SettingsCard(
             SettingsRow(Strings.SettingsLanguage, null, language),
@@ -64,98 +25,28 @@ public sealed partial class Workspace
             SettingsRow(Strings.SettingsTabPosition, null, placement),
             SettingsRow(Strings.SettingsPaneHeader, null, paneHeader),
             SettingsRow(Strings.SettingsCompact, Strings.SettingsCompactDescription,
-                SettingsSwitch(_config.Compact, ApplyCompactChoice)))));
+                SettingsSwitch(vm.Compact)))));
 
-        List<(string Name, bool Light)> available = TerminalThemes.Available();
-        List<string> lightThemes = available.Where(t => t.Light).Select(t => t.Name).ToList();
-        List<string> darkThemes = available.Where(t => !t.Light).Select(t => t.Name).ToList();
-        // The built-in design themes are not files in Assets\Themes, so they have to stay in
-        // the list explicitly. Otherwise picking a bundled theme makes them unreachable.
-        InsertDefaultTheme(lightThemes, Config.LightThemeName);
-        InsertDefaultTheme(darkThemes, Config.DarkThemeName);
-        EnsureCurrentTheme(lightThemes, _config.ThemeLightName);
-        EnsureCurrentTheme(darkThemes, _config.ThemeDarkName);
-
-        AutoSuggestBox lightBox = SettingsThemeSearch(
-            lightThemes, _config.ThemeLightName, 220, name => ApplyThemeChoice(name, true));
-        AutoSuggestBox darkBox = SettingsThemeSearch(
-            darkThemes, _config.ThemeDarkName, 220, name => ApplyThemeChoice(name, false));
+        AutoSuggestBox lightBox = SettingsThemeSearch(vm.LightThemes, vm.LightTheme, 220);
+        AutoSuggestBox darkBox = SettingsThemeSearch(vm.DarkThemes, vm.DarkTheme, 220);
 
         page.Children.Add(SettingsGroup(Strings.SettingsThemes, SettingsCard(
             SettingsRow(Strings.SettingsLightTheme, null, lightBox),
             SettingsRow(Strings.SettingsDarkTheme, null, darkBox))));
 
-        FrameworkElement opacityRow = SettingsPercentSlider(
-            Math.Clamp(_config.BackgroundOpacity * 100.0, 0.0, 100.0),
-            percent => ApplyBackgroundOpacityChoice(percent / 100.0));
+        FrameworkElement opacityRow = SettingsPercentSlider(vm.BackgroundOpacityPercent);
+        FrameworkElement windowOpacityRow = SettingsPercentSlider(vm.WindowOpacityPercent);
 
-        FrameworkElement windowOpacityRow = SettingsPercentSlider(
-            Math.Clamp(_config.WindowBackgroundOpacity * 100.0, 0.0, 100.0),
-            percent => ApplyWindowBackgroundOpacityChoice(percent / 100.0));
-
-        // The materials "window-backdrop" accepts, in the order the settings page lists them.
-        // Windows 10 has neither Mica nor Mica Alt, so acrylic is the only choice there.
-        bool windows11 = Environment.OSVersion.Version.Build >= 22000;
-        string[] backdropValues = windows11 ? new[] { "mica", "micaalt", "acrylic" } : new[] { "acrylic" };
-        string[] backdropLabels = windows11
-            ? new[]
-            {
-                Strings.SettingsWindowBackdropMica,
-                Strings.SettingsWindowBackdropMicaAlt,
-                Strings.SettingsWindowBackdropAcrylic,
-            }
-            : new[] { Strings.SettingsWindowBackdropAcrylic };
-        int backdropIndex = Array.IndexOf(backdropValues, _config.WindowBackdrop);
-        if (backdropIndex < 0) backdropIndex = backdropValues.Length - 1;
-        FrameworkElement backdrop = SettingsSelect(
-            backdropLabels,
-            backdropIndex,
-            index => ApplyWindowBackdropChoice(backdropValues[Math.Clamp(index, 0, backdropValues.Length - 1)]));
+        FrameworkElement backdrop = SettingsSelect(vm.BackdropLabels, vm.BackdropIndex);
         backdrop.Width = 100;
 
-        string[] positionValues =
-        {
-            "top-left", "top-center", "top-right",
-            "center-left", "center", "center-right",
-            "bottom-left", "bottom-center", "bottom-right",
-        };
-        string[] positionLabels =
-        {
-            Strings.SettingsBackgroundImagePositionTopLeft, Strings.SettingsBackgroundImagePositionTop,
-            Strings.SettingsBackgroundImagePositionTopRight, Strings.SettingsBackgroundImagePositionLeft,
-            Strings.SettingsBackgroundImagePositionCenter, Strings.SettingsBackgroundImagePositionRight,
-            Strings.SettingsBackgroundImagePositionBottomLeft, Strings.SettingsBackgroundImagePositionBottom,
-            Strings.SettingsBackgroundImagePositionBottomRight,
-        };
-        int positionIndex = Array.IndexOf(positionValues, _config.BackgroundImagePosition);
-        if (positionIndex < 0) positionIndex = 4;
-        ComboBox imagePosition = SettingsSelect(
-            positionLabels, positionIndex,
-            index => ApplyBackgroundImagePositionChoice(positionValues[index]));
-
-        string[] fitValues = { "contain", "cover", "stretch", "none" };
-        string[] fitLabels =
-        {
-            Strings.SettingsBackgroundImageFitContain, Strings.SettingsBackgroundImageFitCover,
-            Strings.SettingsBackgroundImageFitStretch, Strings.SettingsBackgroundImageFitNone,
-        };
-        int fitIndex = Array.IndexOf(fitValues, _config.BackgroundImageFit);
-        if (fitIndex < 0) fitIndex = 0;
-        ComboBox imageFit = SettingsSelect(
-            fitLabels, fitIndex,
-            index => ApplyBackgroundImageFitChoice(fitValues[index]));
-
-        FrameworkElement imageOpacityRow = SettingsPercentSlider(
-            Math.Clamp(_config.BackgroundImageOpacity * 100.0, 0.0, 100.0),
-            percent => ApplyBackgroundImageOpacityChoice(percent / 100.0));
+        ComboBox imagePosition = SettingsSelect(vm.ImagePositionLabels, vm.ImagePositionIndex);
+        ComboBox imageFit = SettingsSelect(vm.ImageFitLabels, vm.ImageFitIndex);
+        FrameworkElement imageOpacityRow = SettingsPercentSlider(vm.BackgroundImageOpacityPercent);
 
         // The image options only mean anything with a picture chosen, so they ride along with
         // the path row and come and go with it.
-        var imageOptions = new StackPanel
-        {
-            Spacing = SettingsCardGap,
-            Visibility = _config.BackgroundImage.Length > 0 ? Visibility.Visible : Visibility.Collapsed,
-        };
+        var imageOptions = new StackPanel { Spacing = SettingsCardGap };
         imageOptions.Children.Add(
             SettingsRow(Strings.SettingsBackgroundImageOpacity, null, imageOpacityRow));
         imageOptions.Children.Add(
@@ -164,15 +55,13 @@ public sealed partial class Workspace
             SettingsRow(Strings.SettingsBackgroundImageFit, null, imageFit));
         imageOptions.Children.Add(
             SettingsRow(Strings.SettingsBackgroundImageRepeat, null,
-                SettingsSwitch(_config.BackgroundImageRepeat, ApplyBackgroundImageRepeatChoice)));
+                SettingsSwitch(vm.BackgroundImageRepeat)));
+        BindVisibleWhenPath(imageOptions, vm.BackgroundImage);
 
         var imageSection = new StackPanel { Spacing = SettingsCardGap };
         imageSection.Children.Add(SettingsRow(Strings.SettingsBackgroundImage, null,
-            SettingsPathChoice(_config.BackgroundImage, PickBackgroundImageAsync, path =>
-            {
-                ApplyBackgroundImageChoice(path);
-                imageOptions.Visibility = path.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-            })));
+            SettingsPathChoice(vm.BackgroundImage, vm.BrowseBackgroundImageCommand,
+                _settings.RevealPath)));
         imageSection.Children.Add(imageOptions);
 
         page.Children.Add(SettingsGroup(Strings.SettingsBackground, SettingsCard(
@@ -185,41 +74,38 @@ public sealed partial class Workspace
         return page;
     }
 
-    private static void EnsureCurrentTheme(List<string> themes, string current)
-    {
-        if (current.Length > 0 && !themes.Contains(current)) themes.Insert(0, current);
-    }
-
-    private static void InsertDefaultTheme(List<string> themes, string name)
-    {
-        if (name.Length > 0 && !themes.Contains(name)) themes.Insert(0, name);
-    }
-
     /// <summary>
     /// A theme picker that filters as the user types: 200+ light and 600+ dark themes are too
     /// many for a plain drop-down. Committing a suggestion applies that theme immediately.
     /// </summary>
     private AutoSuggestBox SettingsThemeSearch(
-        IReadOnlyList<string> themes, string current, double width, Action<string> changed)
+        IReadOnlyList<string> themes, Setting<string> setting, double width)
     {
-        string selected = current;
         var box = new AutoSuggestBox
         {
             Width = width,
             BorderBrush = PanelStrokeBrush(),
             Background = ClearBrush(),
-            Text = selected,
+            Text = setting.Value,
             PlaceholderText = Strings.SettingsSearchThemes,
             VerticalAlignment = VerticalAlignment.Center,
         };
 
+        bool fromView = false;
         void Commit(string name)
         {
-            if (name.Length == 0) return;
+            if (fromView || name.Length == 0) return;
             box.Text = name;
-            if (name == selected) return;
-            selected = name;
-            changed(name);
+            if (string.Equals(name, setting.Value, StringComparison.Ordinal)) return;
+            fromView = true;
+            try
+            {
+                setting.Value = name;
+            }
+            finally
+            {
+                fromView = false;
+            }
         }
 
         box.TextChanged += (_, args) =>
@@ -274,17 +160,33 @@ public sealed partial class Workspace
                     }
                 }
             }
-            if (match is null) box.Text = selected;
+            if (match is null) box.Text = setting.Value;
             else Commit(match);
         };
 
         // Leaving with a half-typed query restores the theme that is actually configured.
         box.LostFocus += (_, _) =>
         {
+            string selected = setting.Value;
             if (!box.Text.Equals(selected, StringComparison.OrdinalIgnoreCase)) box.Text = selected;
             // The drop-down does not follow a focus change by itself; close it on the next
             // turn so a suggestion click raised in this one still commits first.
             _dispatcher?.TryEnqueue(() => box.IsSuggestionListOpen = false);
+        };
+        setting.PropertyChanged += (_, _) =>
+        {
+            if (fromView) return;
+            string selected = setting.Value;
+            if (string.Equals(box.Text, selected, StringComparison.Ordinal)) return;
+            fromView = true;
+            try
+            {
+                box.Text = selected;
+            }
+            finally
+            {
+                fromView = false;
+            }
         };
         return box;
     }

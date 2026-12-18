@@ -340,6 +340,12 @@ public sealed partial class Workspace
 
     /// <summary>Chrome buttons, so a theme change repaints their hover and pressed fills.</summary>
     private readonly List<ChromeButton> _chromeButtons = new();
+
+    /// <summary>
+    /// Chrome buttons whose automation name comes from a live lookup, so a runtime language
+    /// change re-labels the buttons that survived the config reload.
+    /// </summary>
+    private readonly List<(ChromeButton Button, Func<string> Name)> _chromeNames = new();
     private FontFamily? _defaultTitleFont;
 
     private readonly List<ChipSpring> _chipSprings = new();
@@ -928,6 +934,7 @@ public sealed partial class Workspace
 
         UpdateHeaders();
         UpdateCaptionTips();
+        RefreshChromeNames();
     }
 
     /// <summary>
@@ -1541,10 +1548,33 @@ public sealed partial class Workspace
     }
 
     /// <summary>
-    /// Hover label for a rail tool button: the action's name above its key chord.
+    /// Hover label for a rail tool button: the action's name above its key chord. The title
+    /// is looked up live, so a runtime language change reaches the hover label.
     /// </summary>
-    private void RailTip(ChromeButton button, string title, string actionId, string fallback) =>
+    private void RailTip(ChromeButton button, Func<string> title, string actionId, string fallback) =>
         Tips.Set(button, title, () => _keybinds.Label(actionId, fallback));
+
+    /// <summary>Names a chrome button from a live lookup and remembers it for re-labelling.</summary>
+    private void ChromeName(ChromeButton button, Func<string> name)
+    {
+        button.SetAccessibleName(name());
+        _chromeNames.Add((button, name));
+    }
+
+    /// <summary>Re-labels the chrome buttons that survived a language change.</summary>
+    private void RefreshChromeNames()
+    {
+        for (int i = _chromeNames.Count - 1; i >= 0; i--)
+        {
+            (ChromeButton button, Func<string> name) = _chromeNames[i];
+            if (button.XamlRoot is null || button.Parent is null)
+            {
+                _chromeNames.RemoveAt(i);
+                continue;
+            }
+            button.SetAccessibleName(name());
+        }
+    }
 
     private ChromeButton ToolButton(Path icon, Func<Color> iconColor, Func<Color> hoverFill)
     {
@@ -2038,8 +2068,8 @@ public sealed partial class Workspace
 
             ChromeButton add = ToolButton('\uE710', Theme.ChromeIconFaint, Theme.ChromeChipHover);
             add.Width = 28;
-            RailTip(add, Strings.NewTab, "new_tab", "Ctrl+Shift+T");
-            add.SetAccessibleName(Strings.NewTab);
+            RailTip(add, () => Strings.NewTab, "new_tab", "Ctrl+Shift+T");
+            ChromeName(add, () => Strings.NewTab);
             add.Click += (_, _) => RequestNewTab();
             add.RightTapped += (_, args) =>
             {
@@ -2053,7 +2083,7 @@ public sealed partial class Workspace
             // while the button is still down is dismissed by the same press.
             ChromeButton mainMenu = ToolButton('\uE700', Theme.ChromeIconFaint, Theme.ChromeChipHover);
             mainMenu.Width = 28;
-            mainMenu.SetAccessibleName(Strings.MainMenu);
+            ChromeName(mainMenu, () => Strings.MainMenu);
             mainMenu.Click += (_, _) => ShowMainMenu(mainMenu);
             topTools.Children.Add(mainMenu);
 
@@ -2086,7 +2116,7 @@ public sealed partial class Workspace
             // The panel glyph shows the tab rail on the side it lives on.
             ChromeButton sideToggle = ToolButton(PanelIcon(ChromeIconFaintBrush(), 14, !railRight),
                 Theme.ChromeIconFaint, Theme.ChromeChipHover);
-            sideToggle.SetAccessibleName(Strings.ToggleSidebar);
+            ChromeName(sideToggle, () => Strings.ToggleSidebar);
             sideToggle.Click += (_, _) => SetSidebarCollapsed(false);
             _headerSideTools.Children.Add(sideToggle);
 
@@ -2225,14 +2255,14 @@ public sealed partial class Workspace
         // require opening a menu.
         ChromeButton collapse = ToolButton(PanelIcon(ChromeIconFaintBrush(), 14, _placement != TabPlacement.Right),
             Theme.ChromeIconFaint, Theme.ChipHover);
-        RailTip(collapse, Strings.ToggleSidebar, "toggle_sidebar", "Ctrl+Shift+B");
-        collapse.SetAccessibleName(Strings.ToggleSidebar);
+        RailTip(collapse, () => Strings.ToggleSidebar, "toggle_sidebar", "Ctrl+Shift+B");
+        ChromeName(collapse, () => Strings.ToggleSidebar);
         collapse.Click += (_, _) => SetSidebarCollapsed(true);
         tools.Children.Add(collapse);
 
         ChromeButton add = ToolButton('\uE710', Theme.ChromeIconFaint, Theme.ChipHover);
-        RailTip(add, Strings.NewTab, "new_tab", "Ctrl+Shift+T");
-        add.SetAccessibleName(Strings.NewTab);
+        RailTip(add, () => Strings.NewTab, "new_tab", "Ctrl+Shift+T");
+        ChromeName(add, () => Strings.NewTab);
         add.Click += (_, _) => RequestNewTab();
         add.RightTapped += (_, args) =>
         {
@@ -2244,14 +2274,14 @@ public sealed partial class Workspace
         // The hamburger opens the main menu here too; the rail's own new-tab button stays
         // next to it, so the menu only carries the shared items while the row has room.
         ChromeButton mainMenu = ToolButton('\uE700', Theme.ChromeIconFaint, Theme.ChipHover);
-        mainMenu.SetAccessibleName(Strings.MainMenu);
+        ChromeName(mainMenu, () => Strings.MainMenu);
         mainMenu.Click += (_, _) => ShowMainMenu(mainMenu);
         tools.Children.Add(mainMenu);
 
         // When the rail's top row cannot hold the buttons, the new-tab action folds into the
         // overflow menu, where File > New tab still reaches it.
         ChromeButton menu = ToolButton('\uE700', Theme.ChromeIconFaint, Theme.ChipHover);
-        menu.SetAccessibleName(Strings.MainMenu);
+        ChromeName(menu, () => Strings.MainMenu);
         menu.Click += (_, _) => ShowMainMenu(menu);
         tools.Children.Add(menu);
 

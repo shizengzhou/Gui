@@ -1,8 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Threading.Tasks;
 using Microsoft.UI;
 using Microsoft.UI.Text;
@@ -79,7 +79,10 @@ public sealed partial class Workspace
     private Grid? _settingsLayer;
     private Button? _settingsFocus;
     private Grid? _settingsPages;
+    private SettingsViewModel? _settings;
     private string _settingsPage = "general";
+    private bool _syncingSettingsSearch;
+    private IReadOnlyList<SettingsSearchGroup>? _searchGroupsShown;
 
     /// <summary>
     /// The focused field's underline. It is a gradient of two fixed colours rather than a
@@ -124,8 +127,6 @@ public sealed partial class Workspace
     private TextBox? _settingsSearchBox;
     private ScrollViewer? _settingsSearchView;
     private StackPanel? _settingsSearchResults;
-    /// <summary>The first hit of the current query; Enter in the field opens it.</summary>
-    private (string Page, string Title, int Occurrence)? _settingsFirstHit;
 
     /// <summary>
     /// The settings page from the design: a card over the window body with a category rail
@@ -156,8 +157,12 @@ public sealed partial class Workspace
         _settingsSearchBox = null;
         _settingsSearchView = null;
         _settingsSearchResults = null;
-        _settingsFirstHit = null;
         _fieldFocusRing = null;
+        _searchGroupsShown = null;
+        string initialPage = _settings?.SelectedPage ?? _settingsPage;
+        _settingsPage = initialPage;
+        _settings = new SettingsViewModel(new SettingsHost(this), initialPage);
+        _settings.PropertyChanged += OnSettingsViewModelChanged;
 
         _settingsLayer = new Grid
         {
@@ -317,7 +322,7 @@ public sealed partial class Workspace
         Grid.SetRowSpan(_settingsLayer, Math.Max(1, _shell.RowDefinitions.Count));
         _shell.Children.Add(_settingsLayer);
 
-        SelectSettingsPage(_settingsPage);
+        SyncSettingsView();
         if (_settingsActive)
         {
             _settingsLayer.Visibility = Visibility.Visible;
@@ -392,13 +397,17 @@ public sealed partial class Workspace
         }
         _settingsSearchBox.Resources["TextControlBackgroundPointerOver"] = SettingsRailFieldHoverBrush();
 
-        _settingsSearchBox.TextChanged += (_, _) => UpdateSettingsSearch(_settingsSearchBox.Text);
+        _settingsSearchBox.TextChanged += (_, _) =>
+        {
+            if (_syncingSettingsSearch || _settings is null) return;
+            _settings.SearchQuery = _settingsSearchBox.Text;
+        };
         _settingsSearchBox.KeyDown += (_, args) =>
         {
             // Enter opens the first hit, so the field works without reaching for the pointer.
-            if (args.Key != VirtualKey.Enter || _settingsFirstHit is not { } hit) return;
+            if (args.Key != VirtualKey.Enter || _settings?.FirstHit is not { } hit) return;
             args.Handled = true;
-            RevealSettingsRow(hit.Page, hit.Title, hit.Occurrence);
+            RevealSettingsRow(hit);
         };
 
         FontIcon searchIcon = Glyph('\uE721', 16, SurfaceIconFaintBrush());
@@ -410,13 +419,8 @@ public sealed partial class Workspace
         searchHost.Children.Add(searchIcon);
         panel.Children.Add(searchHost);
 
-        panel.Children.Add(SettingsNavItem("general", '\uE713', Strings.SettingsNavGeneral));
-        panel.Children.Add(SettingsNavItem("appearance", '\uE790', Strings.SettingsNavAppearance));
-        panel.Children.Add(SettingsNavItem("terminal", '\uE756', Strings.SettingsNavTerminal));
-        panel.Children.Add(SettingsNavItem("profiles", '\uEF58', Strings.SettingsNavProfiles));
-        panel.Children.Add(SettingsNavItem("notifications", '\uE7ED', Strings.SettingsNavNotifications));
-        panel.Children.Add(SettingsNavItem("keys", '\uE765', Strings.SettingsNavKeys));
-        panel.Children.Add(SettingsNavItem("about", '\uE946', Strings.SettingsNavAbout));
+        foreach (SettingsNavItem item in _settings!.NavItems)
+            panel.Children.Add(SettingsNavItem(item.Page, item.Glyph, item.Label));
 
         var footRow = new StackPanel
         {
@@ -436,7 +440,7 @@ public sealed partial class Workspace
         };
         foot.SetColors(Theme.PaneIconFaint, hoverFill: Theme.ChipHover);
         foot.SetAccessibleName(Strings.SettingsOpenConfig);
-        foot.Click += (_, _) => OpenConfig();
+        foot.Click += (_, _) => _settings?.OpenConfigCommand.Execute(null);
         AddSettingsChromeButton(foot);
 
         // The foot sits at the bottom of the rail regardless of how many categories exist.
@@ -506,8 +510,7 @@ public sealed partial class Workspace
             // owner before the page being left collapses under the field that had it.
             _settingsFocus?.Focus(FocusState.Programmatic);
             // A category always means "show that page", even while a search is up.
-            ClearSettingsSearch();
-            SelectSettingsPage(page);
+            _settings?.SelectPage(page);
         };
         AddSettingsChromeButton(button);
 
@@ -678,7 +681,7 @@ public sealed partial class Workspace
             VerticalScrollMode = ScrollMode.Enabled,
             HorizontalScrollMode = ScrollMode.Disabled,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Visibility = page == _settingsPage ? Visibility.Visible : Visibility.Collapsed,
+            Visibility = page == _settings?.SelectedPage ? Visibility.Visible : Visibility.Collapsed,
         };
         _settingsPages.Children.Add(scroller);
         _settingsPagesList.Add((page, scroller));
@@ -690,10 +693,47 @@ public sealed partial class Workspace
         return scroller;
     }
 
-    private void SelectSettingsPage(string page)
+    /// <summary>
+    /// Mirrors the view-model's navigation and search state onto the page: nav rows, which
+    /// page is visible, the search results and the search field. Every view-model notification
+    /// that can change one of those calls this once.
+    /// </summary>
+    private void OnSettingsViewModelChanged(object? sender, PropertyChangedEventArgs e)
     {
-        _settingsPage = page;
+        switch (e.PropertyName)
+        {
+            case nameof(SettingsViewModel.SelectedPage):
+                if (_settings is not null) _settingsPage = _settings.SelectedPage;
+                SyncSettingsView();
+                break;
+            case nameof(SettingsViewModel.SearchQuery):
+            case nameof(SettingsViewModel.IsSearching):
+            case nameof(SettingsViewModel.SearchGroups):
+            case nameof(SettingsViewModel.FirstHit):
+                SyncSettingsView();
+                break;
+        }
+    }
+
+    private void SyncSettingsView()
+    {
+        if (_settings is null || _settingsLayer is null) return;
+        string page = _settings.SelectedPage;
         EnsureSettingsPage(page);
+
+        if (_settingsSearchBox is { } box &&
+            !string.Equals(box.Text, _settings.SearchQuery, StringComparison.Ordinal))
+        {
+            _syncingSettingsSearch = true;
+            try
+            {
+                box.Text = _settings.SearchQuery;
+            }
+            finally
+            {
+                _syncingSettingsSearch = false;
+            }
+        }
 
         foreach (SettingsNavEntry entry in _settingsNavEntries)
         {
@@ -705,96 +745,68 @@ public sealed partial class Workspace
             entry.Accent.Background = active ? AccentBrush() : ClearBrush();
         }
 
+        bool searching = _settings.IsSearching;
         foreach ((string title, FrameworkElement view) in _settingsPagesList)
-            view.Visibility = title == page ? Visibility.Visible : Visibility.Collapsed;
-        // Selecting a page means leaving the search view.
+        {
+            view.Visibility = !searching && title == page
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
         if (_settingsSearchView is not null)
-            _settingsSearchView.Visibility = Visibility.Collapsed;
-    }
+            _settingsSearchView.Visibility = searching ? Visibility.Visible : Visibility.Collapsed;
 
-    /// <summary>
-    /// Filters the search index by title and description and shows the matches in place of
-    /// the current page. An empty field brings the page back. The index is independent of the
-    /// page builders, so a query no longer has to build every page to find a row.
-    /// </summary>
-    private void UpdateSettingsSearch(string? query)
-    {
-        if (_settingsSearchView is null || _settingsSearchResults is null) return;
-
-        string needle = (query ?? string.Empty).Trim();
-        if (needle.Length == 0)
+        if (_settingsSearchResults is not null && searching &&
+            !ReferenceEquals(_searchGroupsShown, _settings.SearchGroups))
         {
-            _settingsFirstHit = null;
-            _settingsSearchView.Visibility = Visibility.Collapsed;
-            SelectSettingsPage(_settingsPage);
-            return;
-        }
-
-        foreach ((string _, FrameworkElement view) in _settingsPagesList)
-            view.Visibility = Visibility.Collapsed;
-        _settingsSearchView.Visibility = Visibility.Visible;
-
-        _settingsSearchResults.Children.Clear();
-        _settingsFirstHit = null;
-        int hits = 0;
-        List<SettingsSearchEntry> index = SettingsSearchIndex();
-        foreach (SettingsNavEntry entry in _settingsNavEntries)
-        {
-            var rows = new List<FrameworkElement>();
-            foreach (SettingsSearchEntry candidate in index)
+            _searchGroupsShown = _settings.SearchGroups;
+            _settingsSearchResults.Children.Clear();
+            foreach (SettingsSearchGroup group in _settings.SearchGroups)
             {
-                if (candidate.Page != entry.Page) continue;
-                if (!SettingsSearchMatches(candidate, needle)) continue;
-                rows.Add(SettingsSearchResultRow(candidate.Title, candidate.Description,
-                    candidate.Page, candidate.Occurrence));
-                _settingsFirstHit ??= (candidate.Page, candidate.Title, candidate.Occurrence);
+                var rows = new List<FrameworkElement>();
+                foreach (SettingsSearchHit hit in group.Hits) rows.Add(SettingsSearchResultRow(hit));
+                _settingsSearchResults.Children.Add(
+                    SettingsGroup(group.Label, SettingsCard(rows.ToArray())));
             }
-            if (rows.Count == 0) continue;
-            hits += rows.Count;
-            _settingsSearchResults.Children.Add(
-                SettingsGroup(entry.Label, SettingsCard(rows.ToArray())));
+            if (_settings.SearchGroups.Count == 0)
+            {
+                _settingsSearchResults.Children.Add(
+                    StyledLabel(Strings.SettingsSearchNoMatch, BodyStyle, TextFaintBrush()));
+            }
         }
-
-        if (hits == 0)
-        {
-            _settingsSearchResults.Children.Add(
-                StyledLabel(Strings.SettingsSearchNoMatch, BodyStyle, TextFaintBrush()));
-        }
+        if (!searching) _searchGroupsShown = null;
     }
 
     /// <summary>One hit: the row's own title and description, a click opens it.</summary>
-    private FrameworkElement SettingsSearchResultRow(
-        string title, string? description, string page, int occurrence)
+    private FrameworkElement SettingsSearchResultRow(SettingsSearchHit hit)
     {
-        Border card = SettingsRowCard(SettingsRowCore(title, description, null));
+        Border card = SettingsRowCard(SettingsRowCore(hit.Title, hit.Description, null));
         card.PointerEntered += (_, _) => card.Background = CardHoverBrush();
         card.PointerExited += (_, _) => card.Background = SettingsCardFillBrush();
         card.Tapped += (_, args) =>
         {
             args.Handled = true;
-            RevealSettingsRow(page, title, occurrence);
+            RevealSettingsRow(hit);
         };
-        AutomationProperties.SetName(card, title);
+        AutomationProperties.SetName(card, hit.Title);
         return card;
     }
 
     /// <summary>Leaves the search, opens the row's page and scrolls the row into view.</summary>
-    private void RevealSettingsRow(string page, string title, int occurrence)
+    private void RevealSettingsRow(SettingsSearchHit hit)
     {
-        ClearSettingsSearch();
-        SelectSettingsPage(page);
+        _settings?.RevealHit(hit);
         _settingsFocus?.Focus(FocusState.Programmatic);
         if (_dispatcher is null) return;
         _dispatcher.TryEnqueue(() => Diag.Guard("ws.settings.reveal", () =>
         {
-            if (FindSettingsRow(page, title, occurrence) is not { } row)
+            if (FindSettingsRow(hit.Page, hit.Title, hit.Occurrence) is not { } row)
             {
                 // The row disappeared between the search and the page build (a profile was
                 // removed, a shader dropped); the page is still the right destination.
-                Diag.Warn("ws.settings.reveal", $"row not found: {page} / {title}");
+                Diag.Warn("ws.settings.reveal", $"row not found: {hit.Page} / {hit.Title}");
                 return;
             }
-            ScrollAndFlashSettingsRow(page, row);
+            ScrollAndFlashSettingsRow(hit.Page, row);
         }));
     }
 
@@ -842,13 +854,8 @@ public sealed partial class Workspace
         timer.Start();
     }
 
-    /// <summary>Drops the query, if there is one, which puts the current page back.</summary>
-    private void ClearSettingsSearch()
-    {
-        if (_settingsSearchBox is { Text.Length: > 0 } box) box.Text = string.Empty;
-    }
-
     /// <summary>
+    /// Opens the settings window. Inside that window it builds the page instead, which is    /// <summary>
     /// Opens the settings window. Inside that window it builds the page instead, which is
     /// the whole window there; a terminal window only ever asks for the window.
     /// </summary>
@@ -1015,30 +1022,17 @@ public sealed partial class Workspace
     private FrameworkElement BuildGeneralSettingsPage()
     {
         var page = SettingsPageStack();
-
-        int confirmCloseIndex = _config.ConfirmCloseSurface switch
-        {
-            "always" => 1,
-            "false" => 2,
-            _ => 0,
-        };
-        FrameworkElement confirmClose = SettingsSelect(
-            new[]
-            {
-                Strings.SettingsConfirmCloseRunning, Strings.SettingsConfirmCloseAlways,
-                Strings.SettingsConfirmCloseNever,
-            },
-            confirmCloseIndex, ApplyConfirmCloseSurfaceChoice);
+        GeneralSettingsViewModel vm = _settings!.General;
 
         page.Children.Add(SettingsGroup(Strings.SettingsWindow, SettingsCard(
             SettingsRow(Strings.SettingsWindowSaveState, null,
-                SettingsSwitch(_config.WindowSaveState != "never", ApplyWindowSaveStateChoice)),
+                SettingsSwitch(vm.WindowSaveState)),
             SettingsRow(Strings.SettingsConfirmClose, null,
-                confirmClose))));
+                SettingsSelect(vm.ConfirmCloseLabels, vm.ConfirmCloseIndex)))));
 
         page.Children.Add(SettingsGroup(Strings.SettingsUpdates, SettingsCard(
             SettingsRow(Strings.SettingsAutoUpdate, null,
-                SettingsSwitch(_config.AutoUpdate != "off", ApplyAutoUpdateChoice)))));
+                SettingsSwitch(vm.AutoUpdate)))));
 
         return page;
     }
@@ -1048,112 +1042,60 @@ public sealed partial class Workspace
     private FrameworkElement BuildTerminalSettingsPage()
     {
         var page = SettingsPageStack();
-
-        // Show what the config file holds, not the resolved value: an absent "font-feature"
-        // would otherwise be filled with the parsed defaults the user never set.
-        Config stored = Config.Load();
+        TerminalSettingsViewModel vm = _settings!.Terminal;
 
         var startupRows = new List<FrameworkElement>(4);
-        if (NewTabProfileRow() is { } profileRow) startupRows.Add(profileRow);
+        if (vm.HasNewTabProfile)
+        {
+            startupRows.Add(SettingsRow(Strings.SettingsNewTabProfile, null,
+                SettingsSelect(vm.NewTabProfileNames, vm.NewTabProfileIndex)));
+        }
         startupRows.Add(SettingsRow(Strings.SettingsNewTabPosition, null,
-            SettingsSelect(
-                new[] { Strings.SettingsNewTabPositionCurrent, Strings.SettingsNewTabPositionEnd },
-                _config.NewTabPosition == "end" ? 1 : 0,
-                index => ApplyNewTabPositionChoice(index == 1 ? "end" : "current"))));
+            SettingsSelect(vm.NewTabPositionLabels, vm.NewTabPositionIndex)));
         startupRows.Add(SettingsRow(Strings.SettingsTabInheritWorkingDirectory, null,
-            SettingsSwitch(_config.TabInheritWorkingDirectory, ApplyTabInheritWorkingDirectoryChoice)));
+            SettingsSwitch(vm.TabInheritWorkingDirectory)));
         startupRows.Add(SettingsRow(Strings.SettingsSplitInheritWorkingDirectory, null,
-            SettingsSwitch(_config.SplitInheritWorkingDirectory, ApplySplitInheritWorkingDirectoryChoice)));
+            SettingsSwitch(vm.SplitInheritWorkingDirectory)));
         page.Children.Add(SettingsGroup(Strings.SettingsStartup, SettingsCard(startupRows.ToArray())));
 
-        IReadOnlyList<FontCache.FontFamilyChoice> families = MonospaceFontFamilies();
-        ComboBox fontFamilies = SettingsFontSelect(
-            families,
-            _config.FontFamily.Length > 0 ? _config.FontFamily : DefaultFontFamily,
-            ApplyFontFamilyChoice);
+        ComboBox fontFamilies = SettingsFontSelect(vm.FontFamilies, vm.FontFamily);
 
         page.Children.Add(SettingsGroup(Strings.SettingsFont, SettingsCard(
             SettingsRow(Strings.SettingsFontFamily, null, fontFamilies),
             SettingsRow(Strings.SettingsFontSize, null,
-                SettingsNumber(_config.FontSize, Config.MinFontSizePoints, Config.MaxFontSizePoints,
-                    ApplyFontSizeChoice)),
+                SettingsNumber(vm.FontSize, Config.MinFontSizePoints, Config.MaxFontSizePoints)),
             SettingsRow(Strings.SettingsFontFeatures, null,
-                SettingsText(StoredValue(stored, "font-feature"), "ss01, -calt", 180,
-                    ApplyFontFeatureList)))));
+                SettingsText(vm.FontFeatures, "ss01, -calt", 180)))));
 
-        int cursorIndex = _config.CursorStyle switch
-        {
-            "block_hollow" => 1,
-            "bar" => 2,
-            "underline" => 3,
-            _ => 0,
-        };
-        FrameworkElement cursorShape = SettingsSelect(
-            new[]
-            {
-                Strings.SettingsCursorBlock, Strings.SettingsCursorBlockHollow,
-                Strings.SettingsCursorBar, Strings.SettingsCursorUnderline,
-            },
-            cursorIndex, index => ApplyCursorStyle(index switch
-            {
-                1 => "block_hollow",
-                2 => "bar",
-                3 => "underline",
-                _ => "block",
-            }));
+        FrameworkElement cursorShape = SettingsSelect(vm.CursorShapeLabels, vm.CursorStyleIndex);
 
         page.Children.Add(SettingsGroup(Strings.SettingsCursor, SettingsCard(
             SettingsRow(Strings.SettingsCursorShape, null, cursorShape),
             SettingsRow(Strings.SettingsCursorBlink, null,
-                SettingsSwitch(_config.CursorBlink != false, ApplyCursorBlinkChoice)))));
-
-        string[] rightClickActions =
-        {
-            Strings.SettingsRightClickContextMenu, Strings.SettingsRightClickPaste,
-            Strings.SettingsRightClickCopy, Strings.SettingsRightClickCopyOrPaste,
-            Strings.SettingsRightClickIgnore,
-        };
-        int rightClickIndex = _config.RightClickAction switch
-        {
-            "paste" => 1,
-            "copy" => 2,
-            "copy-or-paste" => 3,
-            "ignore" => 4,
-            _ => 0,
-        };
+                SettingsSwitch(vm.CursorBlink)))));
 
         page.Children.Add(SettingsGroup(Strings.SettingsSelection, SettingsCard(
             SettingsRow(Strings.SettingsCopyOnSelect, null,
-                SettingsSwitch(_config.CopyOnSelect, ApplyCopyOnSelectChoice)),
+                SettingsSwitch(vm.CopyOnSelect)),
             SettingsRow(Strings.SettingsRightClickAction, null,
-                SettingsSelect(rightClickActions, rightClickIndex, ApplyRightClickActionChoice)))));
+                SettingsSelect(vm.RightClickLabels, vm.RightClickActionIndex)))));
 
         page.Children.Add(SettingsGroup(Strings.SettingsScrolling, SettingsCard(
             SettingsRow(Strings.SettingsScrollbar, null,
-                SettingsSelect(
-                    new[] { Strings.SettingsScrollbarSystem, Strings.SettingsScrollbarNever },
-                    _config.Scrollbar == "never" ? 1 : 0,
-                    index => ApplyScrollbarChoice(index == 1 ? "never" : "system"))))));
+                SettingsSelect(vm.ScrollbarLabels, vm.ScrollbarIndex)))));
 
         // "custom-shader" is repeatable, so the chain is one row per shader plus an add row;
         // the animation switch is the same one Ghostty puts beside it.
         var shaderRows = new List<FrameworkElement>();
-        IReadOnlyList<string> shaderPaths = _config.CustomShaders;
-        for (int i = 0; i < shaderPaths.Count; i++)
+        foreach (ShaderRowViewModel shader in vm.Shaders)
         {
-            int index = i;
             shaderRows.Add(SettingsRow(Strings.SettingsCustomShader, null,
-                SettingsPathChoice(shaderPaths[i], PickShaderAsync,
-                    picked => ApplyCustomShader(index, picked))));
+                SettingsPathChoice(shader.Path, shader.BrowseCommand, _settings.RevealPath)));
         }
         shaderRows.Add(SettingsRow(Strings.SettingsAddShader, null,
-            SettingsTextButton(Strings.SettingsBrowse, async () =>
-            {
-                string? picked = await PickShaderAsync();
-                if (!string.IsNullOrEmpty(picked)) ApplyCustomShader(-1, picked!);
-            })));
+            SettingsTextButton(Strings.SettingsBrowse, () => vm.AddShaderCommand.Execute(null))));
         shaderRows.Add(SettingsRow(Strings.SettingsShaderAnimation, null,
-            SettingsSwitch(_config.CustomShaderAnimation != "false", ApplyShaderAnimationChoice)));
+            SettingsSwitch(vm.ShaderAnimation)));
 
         page.Children.Add(SettingsGroup(Strings.SettingsShaders, SettingsCard(shaderRows.ToArray())));
 
@@ -1162,12 +1104,10 @@ public sealed partial class Workspace
 
     // ---------------- about ----------------
 
-    /// <summary>The public repository, shown (and copyable) in the About card.</summary>
-    private const string RepositoryUrl = "https://github.com/shizengzhou/Gui";
-
     private FrameworkElement BuildAboutSettingsPage()
     {
         var page = SettingsPageStack();
+        AboutSettingsViewModel vm = _settings!.About;
 
         // The About card is one surface: the identity header sits above the repository and
         // license rows, which are separated by hairlines instead of becoming cards of their own.
@@ -1183,11 +1123,11 @@ public sealed partial class Workspace
 
         var titles = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
         titles.Children.Add(StyledLabel("Gui", GroupStyle, TextStrongBrush()));
-        titles.Children.Add(StyledLabel(Strings.AboutCopyright(DateTime.Now.Year), CaptionStyle, TextFaintBrush()));
+        titles.Children.Add(StyledLabel(vm.Copyright, CaptionStyle, TextFaintBrush()));
 
         // The version sits at the end of the header row, where the toolkit expander put its
         // content, rather than inside the part that opens.
-        TextBlock version = StyledLabel(AppVersion(), CaptionStyle, TextFaintBrush());
+        TextBlock version = StyledLabel(vm.Version, CaptionStyle, TextFaintBrush());
 
         FontIcon chevron = Glyph('\uE76C', NoteSize, TextFaintBrush());
         chevron.VerticalAlignment = VerticalAlignment.Center;
@@ -1231,7 +1171,7 @@ public sealed partial class Workspace
             chevron.Glyph = open ? "\uE70D" : "\uE76C";
         };
 
-        body.Children.Add(AboutRow(Strings.AboutRepository, RepositoryControl(), last: false));
+        body.Children.Add(AboutRow(Strings.AboutRepository, RepositoryControl(vm), last: false));
         body.Children.Add(AboutRow(Strings.AboutLicense,
             StyledLabel("MIT License", BodyStyle, TextFaintBrush()), last: true));
 
@@ -1274,12 +1214,13 @@ public sealed partial class Workspace
     }
 
     /// <summary>The repository link and the copy button the toolkit card used to provide.</summary>
-    private FrameworkElement RepositoryControl()
+    private FrameworkElement RepositoryControl(AboutSettingsViewModel vm)
     {
+        string url = vm.Repository;
         var link = new HyperlinkButton
         {
-            Content = RepositoryUrl,
-            NavigateUri = new Uri(RepositoryUrl),
+            Content = url,
+            NavigateUri = new Uri(url),
             FontFamily = new FontFamily("Cascadia Mono"),
             Foreground = AccentBrush(),
             Padding = new Thickness(0),
@@ -1296,7 +1237,7 @@ public sealed partial class Workspace
         copy.SetColors(Theme.TextFaint, hoverFill: Theme.ChipHover);
         copy.SetAccessibleName(Strings.AboutCopyRepository);
         Tips.Set(copy, Strings.AboutCopyRepository);
-        copy.Click += (_, _) => ClipboardAccess.TryWriteText(RepositoryUrl);
+        copy.Click += (_, _) => vm.CopyRepositoryCommand.Execute(null);
         AddSettingsChromeButton(copy);
 
         var row = new StackPanel
@@ -1307,16 +1248,5 @@ public sealed partial class Workspace
         row.Children.Add(link);
         row.Children.Add(copy);
         return row;
-    }
-
-    /// <summary>The version stamped into the build, pre-release suffix included.</summary>
-    private static string AppVersion()
-    {
-        string? version = typeof(Workspace).Assembly
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        if (string.IsNullOrEmpty(version))
-            return typeof(Workspace).Assembly.GetName().Version?.ToString(3) ?? "dev";
-        int plus = version.IndexOf('+');
-        return plus < 0 ? version : version[..plus];
     }
 }

@@ -15,6 +15,7 @@ public sealed partial class Workspace
     private FrameworkElement BuildProfilesSettingsPage()
     {
         var page = SettingsPageStack();
+        ProfilesSettingsViewModel vm = _settings!.Profiles;
 
         page.Children.Add(new TextBlock
         {
@@ -25,12 +26,10 @@ public sealed partial class Workspace
             Margin = new Thickness(2, 0, 2, 0),
         });
 
-        IReadOnlyList<TerminalProfile> profiles = _config.Profiles;
+        IReadOnlyList<ProfileItemViewModel> profiles = vm.Profiles;
         var rows = new List<FrameworkElement>(profiles.Count + 1);
-        for (int i = 0; i < profiles.Count; i++)
+        foreach (ProfileItemViewModel item in profiles)
         {
-            TerminalProfile profile = profiles[i];
-            int index = i;
             var actions = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
@@ -38,15 +37,15 @@ public sealed partial class Workspace
                 VerticalAlignment = VerticalAlignment.Center,
             };
             Button edit = SettingsIconButton('\uE70F', Strings.SettingsProfileEdit);
-            edit.Click += (_, _) => _ = EditProfileAsync(index, profile);
+            edit.Click += (_, _) => item.EditCommand.Execute(null);
             actions.Children.Add(edit);
 
             Button delete = SettingsIconButton('\uE74D', Strings.SettingsProfileDelete);
-            delete.Click += (_, _) => ShowDeleteProfileFlyout(delete, index);
+            delete.Click += (_, _) => ShowDeleteProfileFlyout(delete, item);
             actions.Children.Add(delete);
 
-            rows.Add(SettingsRow(profile.Name, ProfileSummary(profile), actions,
-                profile.Administrator ? '\uE7EF' : null, rightInset: 8));
+            rows.Add(SettingsRow(item.Name, item.Summary, actions,
+                item.Administrator ? '\uE7EF' : null, rightInset: 8));
         }
 
         // The add action sits under the card as an ordinary button: the rows stay inert and
@@ -54,7 +53,8 @@ public sealed partial class Workspace
         var list = new StackPanel { Spacing = 8 };
         if (rows.Count > 0) list.Children.Add(SettingsCard(rows.ToArray()));
 
-        Button add = SettingsTextButton(Strings.SettingsProfileAdd, () => _ = EditProfileAsync(-1, null));
+        Button add = SettingsTextButton(Strings.SettingsProfileAdd,
+            () => vm.AddCommand.Execute(null));
         add.HorizontalAlignment = HorizontalAlignment.Left;
         add.Margin = new Thickness(2, 0, 0, 0);
         add.Padding = new Thickness(14, 6, 14, 6);
@@ -65,19 +65,14 @@ public sealed partial class Workspace
         return page;
     }
 
-    /// <summary>The line under a profile's name: its command and starting directory.</summary>
-    private static string ProfileSummary(TerminalProfile profile)
-    {
-        string summary = profile.Command;
-        if (profile.WorkingDirectory.Length > 0) summary += "  ·  " + profile.WorkingDirectory;
-        return summary;
-    }
-
-    /// <summary>The add/edit dialog; <paramref name="index"/> of -1 appends a new profile.</summary>
-    private async Task EditProfileAsync(int index, TerminalProfile? existing)
+    /// <summary>
+    /// The add/edit dialog; returns the profile to save, or null when cancelled. The dialog
+    /// owns the modal flags because it is a ContentDialog outside the settings layer.
+    /// </summary>
+    private async Task<TerminalProfile?> ShowProfileDialogAsync(TerminalProfile? existing)
     {
         XamlRoot? root = _root.XamlRoot;
-        if (root is null || _profileDialogOpen) return;
+        if (root is null || _profileDialogOpen) return null;
         _profileDialogOpen = true;
         // The dialog's text boxes sit in a popup, outside the settings layer, so the page's
         // key handling would otherwise swallow every keystroke instead of passing it on.
@@ -94,6 +89,7 @@ public sealed partial class Workspace
                 Header = Strings.SettingsProfileAdministrator,
                 IsOn = existing?.Administrator ?? false,
             };
+            SnapToggleState(administrator);
 
             var content = new StackPanel { Spacing = 12, Width = 380 };
             content.Children.Add(name);
@@ -118,17 +114,27 @@ public sealed partial class Workspace
                 Content = content,
                 PrimaryButtonText = Strings.SettingsProfileSave,
                 CloseButtonText = Strings.Cancel,
-                DefaultButton = ContentDialogButton.Primary,
+                // Primary is assigned by Validate only once the form is valid: a disabled
+                // default button still receives AccentButtonStyle, whose BackgroundTransition
+                // animates the enabled accent fill into the disabled one when the dialog
+                // opens, which reads as a flash from enabled to disabled.
+                DefaultButton = ContentDialogButton.None,
             };
-            void Validate() => dialog.IsPrimaryButtonEnabled =
-                name.Text.Trim().Length > 0 && command.Text.Trim().Length > 0;
+            void Validate()
+            {
+                bool valid = name.Text.Trim().Length > 0 && command.Text.Trim().Length > 0;
+                dialog.DefaultButton = valid
+                    ? ContentDialogButton.Primary
+                    : ContentDialogButton.None;
+                dialog.IsPrimaryButtonEnabled = valid;
+            }
             name.TextChanged += (_, _) => Validate();
             command.TextChanged += (_, _) => Validate();
             Validate();
 
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return null;
 
-            var updated = existing is null
+            return existing is null
                 ? new TerminalProfile(name.Text.Trim(), command.Text.Trim(),
                     directory.Text.Trim(), administrator.IsOn)
                 : existing with
@@ -138,14 +144,11 @@ public sealed partial class Workspace
                     WorkingDirectory = directory.Text.Trim(),
                     Administrator = administrator.IsOn,
                 };
-            var profiles = new List<TerminalProfile>(_config.Profiles);
-            if (index >= 0 && index < profiles.Count) profiles[index] = updated;
-            else profiles.Add(updated);
-            SaveProfiles(profiles);
         }
         catch (Exception error)
         {
             Diag.LogException("Workspace.profileEditor", error);
+            return null;
         }
         finally
         {
@@ -164,16 +167,8 @@ public sealed partial class Workspace
         Background = ClearBrush(),
     };
 
-    private void DeleteProfile(int index)
-    {
-        var profiles = new List<TerminalProfile>(_config.Profiles);
-        if (index < 0 || index >= profiles.Count) return;
-        profiles.RemoveAt(index);
-        SaveProfiles(profiles);
-    }
-
     /// <summary>Asks before removing a profile; a mis-click must not drop a configured shell.</summary>
-    private void ShowDeleteProfileFlyout(FrameworkElement anchor, int index)
+    private void ShowDeleteProfileFlyout(FrameworkElement anchor, ProfileItemViewModel item)
     {
         var content = new StackPanel { Spacing = 10, Width = 280 };
         content.Children.Add(new TextBlock
@@ -203,7 +198,7 @@ public sealed partial class Workspace
         buttons.Children.Add(DangerButton(Strings.SettingsProfileDelete, () =>
         {
             flyout.Hide();
-            DeleteProfile(index);
+            _settings?.Profiles.Delete(item.Index);
         }));
         content.Children.Add(buttons);
 
@@ -254,21 +249,6 @@ public sealed partial class Workspace
     private static Windows.UI.Color Shade(Windows.UI.Color color, double factor) =>
         Windows.UI.Color.FromArgb(
             color.A, (byte)(color.R * factor), (byte)(color.G * factor), (byte)(color.B * factor));
-
-    /// <summary>Writes the profiles and their ids, then refreshes the page and the peer windows.</summary>
-    private void SaveProfiles(List<TerminalProfile> profiles)
-    {
-        string directory = _config.ProfilesDirectory;
-        if (directory.Length == 0) directory = TerminalProfiles.DirectoryFor(Config.ConfigFile());
-
-        List<TerminalProfile> saved = TerminalProfiles.Save(profiles, directory);
-        _config.Profiles = saved;
-        // One "profile = <id>" line per file; the cleared marker keeps the built-ins from
-        // coming back when the list is empty.
-        Config.SaveList(TerminalProfiles.Key, TerminalProfiles.Lines(saved));
-        DeferSettingsChange(BuildSettings);
-        if (!_applyingConfig) App.ReloadOtherWindows(this);
-    }
 
     /// <summary>A square icon button for an action on a row (edit, delete).</summary>
     private Button SettingsIconButton(char glyph, string label)

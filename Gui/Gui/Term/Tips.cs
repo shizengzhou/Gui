@@ -57,6 +57,45 @@ internal static class Tips
         return (titleBlock, chordBlock);
     }
 
+    /// <summary>
+    /// A tip whose title is read through <paramref name="title"/> every time it opens, so a
+    /// runtime language change reaches the label without rebuilding the owning control.
+    /// </summary>
+    public static (TextBlock Title, TextBlock Chord) Set(
+        FrameworkElement target, Func<string> title, Func<string?>? chord = null)
+    {
+        var titleBlock = new TextBlock
+        {
+            Text = title(),
+            FontSize = Theme.FontBody,
+            Foreground = TitleBrush,
+        };
+        var chordBlock = new TextBlock
+        {
+            FontSize = Theme.FontSmall,
+            FontStyle = FontStyle.Italic,
+            Foreground = ChordBrush,
+        };
+        void Refresh()
+        {
+            titleBlock.Text = title();
+            SetChord(chordBlock, chord?.Invoke());
+        }
+        Refresh();
+
+        var body = new StackPanel { Spacing = 2 };
+        body.Children.Add(titleBlock);
+        body.Children.Add(chordBlock);
+
+        var tip = new ToolTip { Content = body };
+        // Refreshing on the pointer entering also beats the tooltip's own delay, so the
+        // first frame it shows already carries the current language and chord.
+        tip.Opened += (_, _) => Refresh();
+        target.PointerEntered += (_, _) => Refresh();
+        ToolTipService.SetToolTip(target, tip);
+        return (titleBlock, chordBlock);
+    }
+
     private static void SetChord(TextBlock block, string? chord)
     {
         block.Text = chord ?? string.Empty;

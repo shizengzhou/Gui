@@ -46,6 +46,7 @@ public sealed partial class Workspace
     private FrameworkElement BuildKeysSettingsPage()
     {
         var page = SettingsPageStack();
+        KeysViewModel vm = _settings!.Keys;
         _keybindRows.Clear();
         page.Children.Add(StyledLabel(Strings.SettingsKeysHint, CaptionStyle, TextFaintBrush()));
 
@@ -67,54 +68,20 @@ public sealed partial class Workspace
         noMatch.Visibility = Visibility.Collapsed;
         page.Children.Add(noMatch);
 
-        Dictionary<string, string> labels = KeybindActionLabels();
-        var listed = new HashSet<string>(StringComparer.Ordinal);
-        var groups = new List<(FrameworkElement View, List<(FrameworkElement Row, Func<string> Text)> Rows)>();
-
-        // Every action this build can run, grouped by the catalog so a new action lands on
-        // the page without a second list to keep in step.
-        foreach ((ActionGroup group, string title) in ActionCatalog.Groups)
+        var groups = new List<(FrameworkElement View, List<(FrameworkElement Row, KeybindRowViewModel Model)> Rows)>();
+        foreach (KeybindGroupViewModel group in vm.Groups)
         {
-            var rows = new List<(FrameworkElement Row, Func<string> Text)>();
+            var rows = new List<(FrameworkElement Row, KeybindRowViewModel Model)>();
             var elements = new List<FrameworkElement>();
-            foreach (ActionInfo info in ActionCatalog.All)
+            foreach (KeybindRowViewModel model in group.Rows)
             {
-                if (info.Group != group) continue;
-                listed.Add(info.Id);
-                FrameworkElement row = KeybindRow(KeybindLabel(labels, info.Id), info.Id);
+                FrameworkElement row = KeybindRow(model.Label, model.Action);
                 elements.Add(row);
-                // The chords are read when the query runs, so editing a shortcut is matched
-                // by its new keys without rebuilding the page.
-                rows.Add((row, () => KeybindSearchText(labels, info.Id)));
+                rows.Add((row, model));
             }
-            FrameworkElement view = SettingsGroup(title, SettingsCard(elements.ToArray()));
+            FrameworkElement view = SettingsGroup(group.Title, SettingsCard(elements.ToArray()));
             list.Children.Add(view);
             groups.Add((view, rows));
-        }
-
-        // Safety net: a bindable action the groups above forgot still shows up instead of
-        // disappearing from the page. Only bound ones are added, so the section stays empty
-        // in the normal case.
-        var extraActions = new List<string>();
-        foreach (KeyValuePair<string, string> entry in labels)
-        {
-            if (listed.Contains(entry.Key) || _keybinds.Chords(entry.Key).Count == 0) continue;
-            extraActions.Add(entry.Key);
-        }
-        if (extraActions.Count > 0)
-        {
-            var rows = new List<(FrameworkElement Row, Func<string> Text)>();
-            var elements = new List<FrameworkElement>();
-            foreach (string action in extraActions)
-            {
-                FrameworkElement row = KeybindRow(KeybindLabel(labels, action), action);
-                elements.Add(row);
-                rows.Add((row, () => KeybindSearchText(labels, action)));
-            }
-            FrameworkElement group = SettingsGroup(Strings.SettingsKeysGroupOther,
-                SettingsCard(elements.ToArray()));
-            list.Children.Add(group);
-            groups.Add((group, rows));
         }
 
         // Filtering hides rows instead of rebuilding them: the caps keep their capture
@@ -123,15 +90,15 @@ public sealed partial class Workspace
         {
             string query = search.Text.Trim();
             int visible = 0;
-            foreach ((FrameworkElement view, List<(FrameworkElement Row, Func<string> Text)> rows) in groups)
+            foreach ((FrameworkElement view, List<(FrameworkElement Row, KeybindRowViewModel Model)> rows) in groups)
             {
                 // Each row is its own card, so hiding it takes its whole surface with it and
                 // the card stack closes the gap.
                 int shown = 0;
-                foreach ((FrameworkElement row, Func<string> text) in rows)
+                foreach ((FrameworkElement row, KeybindRowViewModel model) in rows)
                 {
                     bool match = query.Length == 0 ||
-                        text().Contains(query, StringComparison.OrdinalIgnoreCase);
+                        model.SearchText.Contains(query, StringComparison.OrdinalIgnoreCase);
                     row.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
                     if (match) shown++;
                 }
@@ -146,14 +113,6 @@ public sealed partial class Workspace
 
         return page;
     }
-
-    /// <summary>
-    /// The shortcut page's groups and the actions each one lists. Both the page and the
-    /// search index walk this table, so a new action cannot land on one and miss the other.
-    /// </summary>
-    /// <summary>The text a shortcut row is matched against: label, action id and current chords.</summary>
-    private string KeybindSearchText(Dictionary<string, string> labels, string action) =>
-        KeybindLabel(labels, action) + " " + action + " " + string.Join(' ', _keybinds.Chords(action));
 
     private static string KeybindLabel(Dictionary<string, string> labels, string action) =>
         labels.TryGetValue(action, out string? label) ? label : action;
@@ -246,7 +205,7 @@ public sealed partial class Workspace
     private void FillKeybindChips(StackPanel keys, string action)
     {
         keys.Children.Clear();
-        List<string> chords = _keybinds.CanonicalChords(action);
+        IReadOnlyList<string> chords = _settings!.Keys.CanonicalChords(action);
         if (chords.Count == 0)
         {
             // The cap keeps the column aligned and is the target that adds a shortcut.
@@ -440,7 +399,7 @@ public sealed partial class Workspace
 
         // A chord another action already fires would silently shadow that shortcut, so the
         // user is asked before it moves over.
-        string? owner = _keybinds.ActionForChord(chord);
+        string? owner = _settings!.Keys.ActionForChord(chord);
         if (owner is not null && !string.Equals(owner, action, StringComparison.Ordinal))
         {
             _ = ResolveKeybindConflictAsync(action, oldChord, chord, owner);
@@ -464,7 +423,7 @@ public sealed partial class Workspace
         _keybindConflictBox = field;
         try
         {
-            overwrite = await AskKeybindConflictAsync(chord, owner);
+            overwrite = await _settings!.Keys.AskOverwriteAsync(chord, owner);
         }
         finally
         {
@@ -537,16 +496,7 @@ public sealed partial class Workspace
             : null;
         CancelKeybindCapture(restore: false);
 
-        var lines = new List<string>();
-        if (_config.Values.TryGetValue("keybind", out List<string>? current)) lines.AddRange(current);
-        lines = owner is not null && chord is not null
-            ? KeybindEdit.StealBinding(lines, owner, action, oldChord, chord)
-            : KeybindEdit.SetBinding(lines, action, oldChord, chord);
-
-        Config.SaveList("keybind", lines);
-        _config.ReplaceValues("keybind", lines);
-        RefreshKeybinds();
-        BroadcastSettingsChange();
+        _settings?.Keys.ApplyBinding(action, oldChord, chord, owner);
 
         // The edited row can now match a different query (the new chord was nowhere on the
         // page before), so the filter runs again instead of leaving stale results. An

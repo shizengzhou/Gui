@@ -885,7 +885,7 @@ public sealed partial class TerminalPane
             Visibility = Visibility.Collapsed,
         };
         _readOnlyBadge = readOnlyBadge;
-        Tips.Set(readOnlyBadge, Strings.ReadOnlyStatus);
+        Tips.Set(readOnlyBadge, () => Strings.ReadOnlyStatus);
         var readOnlyRow = new StackPanel
         {
             Orientation = Orientation.Horizontal,
