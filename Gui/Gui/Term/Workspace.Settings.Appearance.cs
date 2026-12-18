@@ -111,6 +111,7 @@ public sealed partial class Workspace
             backdropLabels,
             backdropIndex,
             index => ApplyWindowBackdropChoice(backdropValues[Math.Clamp(index, 0, backdropValues.Length - 1)]));
+        backdrop.Width = 100;
 
         string[] positionValues =
         {

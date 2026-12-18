@@ -737,7 +737,7 @@ public sealed partial class Workspace
         {
             // A reload the user asked for reports its problems again, even when they are the
             // same lines the startup notice already listed.
-            ReloadConfigCore(reportProblemsAgain: true);
+            ReloadConfigCore(reportProblemsAgain: true, invalidateFonts: true);
         }
         finally
         {
@@ -773,15 +773,49 @@ public sealed partial class Workspace
         Diag.Log("config", "reloaded (peer)");
     }
 
+    /// <summary>
+    /// True when two config value sets are equal apart from one key. A language switch only
+    /// changes "language": rebuilding every pane's renderer, theme and layout for it is what
+    /// made the settings window's UI thread stall long enough to show the busy cursor.
+    /// </summary>
+    private static bool SameValuesExcept(IReadOnlyDictionary<string, List<string>> left,
+        IReadOnlyDictionary<string, List<string>> right, string ignored)
+    {
+        int count = 0;
+        foreach ((string key, List<string> values) in left)
+        {
+            if (string.Equals(key, ignored, StringComparison.OrdinalIgnoreCase)) continue;
+            count++;
+            if (!right.TryGetValue(key, out List<string>? other) || other.Count != values.Count)
+                return false;
+            for (int i = 0; i < values.Count; i++)
+            {
+                if (!string.Equals(values[i], other[i], StringComparison.Ordinal)) return false;
+            }
+        }
+
+        foreach (string key in right.Keys)
+        {
+            if (string.Equals(key, ignored, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!left.ContainsKey(key)) return false;
+        }
+
+        return true;
+    }
+
     private void ReloadConfigCore() => ReloadConfigCore(reportProblemsAgain: false);
 
-    private void ReloadConfigCore(bool reportProblemsAgain, bool reportProblems = true)
+    private void ReloadConfigCore(bool reportProblemsAgain, bool reportProblems = true,
+        bool invalidateFonts = false)
     {
-        // A reload is how a newly installed font reaches the app: drop the shared font set so
-        // the next face lookup and the next Settings open re-enumerate, like WT's FontCache
-        // invalidation on a settings change.
-        FontCache.Invalidate();
+        // A user-requested reload is how a newly installed font reaches the app: drop the
+        // shared font set so the next face lookup and the next Settings open re-enumerate,
+        // like WT's FontCache invalidation on a settings change. Peer and language reloads
+        // leave the cache alone; the settings page then does not have to walk every face
+        // synchronously to rebuild itself.
+        if (invalidateFonts) FontCache.Invalidate();
         Config fresh = Config.Load();
+        bool languageOnly = SameValuesExcept(_config.Values, fresh.Values, "language");
         _config.CopyFrom(fresh);
 
         // Launch flags are an overlay on the file, like ghostty's own command-line options:
@@ -816,48 +850,51 @@ public sealed partial class Workspace
             _appliedLanguage = _config.Language;
         }
 
-        Theme.Light = fresh.LightTheme;
-        Theme.WindowLight = fresh.WindowLight;
-        Theme.Terminal = fresh.TerminalTheme;
+        if (!languageOnly)
+        {
+            Theme.Light = fresh.LightTheme;
+            Theme.WindowLight = fresh.WindowLight;
+            Theme.Terminal = fresh.TerminalTheme;
 
-        RefreshTheme();
+            RefreshTheme();
 
-        foreach (Tab tab in _tabs)
-            ForEachPane(tab, pane =>
-            {
-                pane.ApplyFont();
-                pane.ApplyScrollSettings();
-                pane.ApplyImageSettings();
-                pane.ApplyClipboardSettings();
-                pane.ApplyProgramQueries();
-                pane.ApplyPaneHeader();
-            });
+            foreach (Tab tab in _tabs)
+                ForEachPane(tab, pane =>
+                {
+                    pane.ApplyFont();
+                    pane.ApplyScrollSettings();
+                    pane.ApplyImageSettings();
+                    pane.ApplyClipboardSettings();
+                    pane.ApplyProgramQueries();
+                    pane.ApplyPaneHeader();
+                });
 
-        // "pane-header" decides whether the caption buttons still have a band behind them:
-        // with it gone the plate comes in. The chrome rebuild below would also bring this up,
-        // but a reload that leaves the rail where it is does not rebuild.
-        UpdateCaptionCorner();
-        // A band that just went away must take its native drag bar with it; a reload that
-        // keeps the rail as it is does not rebuild the chrome below.
-        InvalidateNonClientRegions();
+            // "pane-header" decides whether the caption buttons still have a band behind them:
+            // with it gone the plate comes in. The chrome rebuild below would also bring this up,
+            // but a reload that leaves the rail where it is does not rebuild.
+            UpdateCaptionCorner();
+            // A band that just went away must take its native drag bar with it; a reload that
+            // keeps the rail as it is does not rebuild the chrome below.
+            InvalidateNonClientRegions();
 
-        // The chrome is rebuilt here, so a failure must not take the app down with it:
-        // ApplyTabPlacement logs its failing phase itself and puts the previous chrome back.
-        SetSidebarWidth(SidebarWidthFromConfig());
-        // _config, not the file's "fresh": the drop-down was normalized back to the top rail
-        // just above, and reading the file here would drag the user's "tab-position" onto it --
-        // a side rail inside the drop-down, and a rebuild that leaves it without a pane.
-        ApplyTabPlacement(PlacementFrom(_config.TabPosition));
+            // The chrome is rebuilt here, so a failure must not take the app down with it:
+            // ApplyTabPlacement logs its failing phase itself and puts the previous chrome back.
+            SetSidebarWidth(SidebarWidthFromConfig());
+            // _config, not the file's "fresh": the drop-down was normalized back to the top rail
+            // just above, and reading the file here would drag the user's "tab-position" onto it --
+            // a side rail inside the drop-down, and a rebuild that leaves it without a pane.
+            ApplyTabPlacement(PlacementFrom(_config.TabPosition));
 
-        // The quick terminal's hotkeys and its edge come from the same file, so a reload has
-        // to re-register them here. Every window does this; registering again replaces the
-        // previous chords.
-        Diag.Guard("ws.quick", () => QuickTerminal.Install(_config));
+            // The quick terminal's hotkeys and its edge come from the same file, so a reload has
+            // to re-register them here. Every window does this; registering again replaces the
+            // previous chords.
+            Diag.Guard("ws.quick", () => QuickTerminal.Install(_config));
 
-        // The density is a live setting like the others: an edit to `compact` has to reach the
-        // island margin, the split gaps, the pane frames and the tab chips without a restart.
-        Diag.Guard("ws.density", () => SetDensity(_config.Compact));
-        Diag.Guard("ws.titleFont", ApplyTitleFont);
+            // The density is a live setting like the others: an edit to `compact` has to reach the
+            // island margin, the split gaps, the pane frames and the tab chips without a restart.
+            Diag.Guard("ws.density", () => SetDensity(_config.Compact));
+            Diag.Guard("ws.titleFont", ApplyTitleFont);
+        }
 
         if (languageChanged)
             Diag.Guard("ws.language", ApplyLanguage);
@@ -873,7 +910,7 @@ public sealed partial class Workspace
         // be rebuilt once those rows exist in the new language; rebuilding it before BuildPalette
         // left every action the palette names untranslated until a restart.
         if (languageChanged && _settingsActive)
-            Diag.Guard("ws.settings.language", BuildSettings);
+            _ = RebuildSettingsWhenFontsReadyAsync();
 
         // A reload can bring its own mistyped lines, so they are reported the way the launch
         // reports them instead of only reaching the log.

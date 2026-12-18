@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading.Tasks;
 using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -119,6 +120,7 @@ public sealed partial class Workspace
 
     /// <summary>Config revision the current layer was built from (see Config.Revision).</summary>
     private int _settingsRevision;
+    private int _settingsRebuildGeneration;
     private TextBox? _settingsSearchBox;
     private ScrollViewer? _settingsSearchView;
     private StackPanel? _settingsSearchResults;
@@ -168,12 +170,15 @@ public sealed partial class Workspace
         // never bubble here; the presses that do reach this handler are the inert ones.
         _settingsLayer.PointerPressed += (_, args) =>
         {
-            args.Handled = true;
             // A press outside the waiting row abandons the capture instead of leaving the
             // next keystroke to change a shortcut the user has moved on from. The repaint
             // is deferred because this handler runs inside the press.
             DeferSettingsChange(() => CancelKeybindCapture());
-            if (IsInertPress(args.OriginalSource, _settingsLayer)) FocusSettingsOwner();
+            // Only inert presses are claimed here: marking a control's press handled would
+            // swallow the pointer state its own ComboBox/Button needs while the drop-down opens.
+            if (!IsInertPress(args.OriginalSource, _settingsLayer)) return;
+            args.Handled = true;
+            FocusSettingsOwner();
         };
 
         // Stock inputs (text box, combo box, number box) draw their border from Fluent's fixed
@@ -890,8 +895,43 @@ public sealed partial class Workspace
         // with an exception nobody can catch.
         Diag.Guard("ws.settings.build", () =>
         {
+            _settingsRebuildGeneration++;
             BuildSettings();
             ActivateSettingsTab();
+        });
+    }
+
+    /// <summary>
+    /// Rebuilds the settings page after the font list has been warmed on a worker thread, so a
+    /// language change or peer reload with a cold font cache does not enumerate every installed
+    /// face on the UI thread and leave the pointer in a busy state. With a warm cache the await
+    /// completes synchronously and the rebuild still happens on the next dispatcher turn.
+    /// </summary>
+    private async Task RebuildSettingsWhenFontsReadyAsync()
+    {
+        int generation = ++_settingsRebuildGeneration;
+        try
+        {
+            await FontCache.EnsureMonospaceAsync(DefaultFontFamily);
+        }
+        catch (Exception error)
+        {
+            Diag.LogException("Workspace.SettingsFonts", error);
+        }
+
+        if (_body is null) return;
+        if (_dispatcher is null)
+        {
+            Diag.Guard("ws.settings.build", BuildSettings);
+            return;
+        }
+
+        // Rebuild at the idle end of the queue so the popup closes and the window paints the
+        // new state before the control tree is replaced.
+        _dispatcher.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (generation != _settingsRebuildGeneration || _body is null) return;
+            Diag.Guard("ws.settings.build", BuildSettings);
         });
     }
 
@@ -954,7 +994,7 @@ public sealed partial class Workspace
     {
         if (!_settingsPageStale || IsSettingsPageBusy()) return;
         _settingsPageStale = false;
-        DeferSettingsChange(BuildSettings);
+        DeferSettingsChange(() => _ = RebuildSettingsWhenFontsReadyAsync());
     }
 
     /// <summary>
@@ -966,7 +1006,7 @@ public sealed partial class Workspace
     {
         if (!_settingsOnly || !_settingsActive) return;
         if (IsSettingsPageBusy()) _settingsPageStale = true;
-        else DeferSettingsChange(BuildSettings);
+        else DeferSettingsChange(() => _ = RebuildSettingsWhenFontsReadyAsync());
     }
 
 
