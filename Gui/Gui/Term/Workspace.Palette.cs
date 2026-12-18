@@ -2924,37 +2924,6 @@ public sealed partial class Workspace
         pane.MouseReportingEnabled = !pane.MouseReportingEnabled;
     }
 
-    /// <summary>The configured background opacity, remembered while the window is opaque.</summary>
-    private float _savedBackgroundOpacity = 1.0f;
-
-    /// <summary>Swaps the configured opacity for fully opaque, and back.</summary>
-    private void ToggleBackgroundOpacityMode()
-    {
-        if (_config.BackgroundOpacity < 0.999f)
-        {
-            _savedBackgroundOpacity = _config.BackgroundOpacity;
-            _config.BackgroundOpacity = 1.0f;
-        }
-        else if (_savedBackgroundOpacity < 0.999f)
-        {
-            _config.BackgroundOpacity = _savedBackgroundOpacity;
-        }
-        else
-        {
-            return;
-        }
-
-        ApplyBackgroundOpacity();
-        foreach (Tab tab in _tabs)
-        {
-            ForEachPane(tab, pane =>
-            {
-                pane.SyncConfig(_config);
-                pane.ApplyTheme();
-            });
-        }
-    }
-
     /// <summary>"Change Terminal Title…"</summary>
     private async void PromptSurfaceTitle()
     {

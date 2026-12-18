@@ -457,7 +457,6 @@ public static class Strings
     public static string ToggleFullscreen => Pick("Toggle Fullscreen", "切换全屏");
     public static string ToggleFloatOnTop => Pick("Toggle Float on Top", "切换窗口置顶");
     public static string ToggleMouseReporting => Pick("Toggle Mouse Reporting", "切换鼠标上报");
-    public static string ToggleBackgroundOpacity => Pick("Toggle Background Opacity", "切换背景不透明度");
 
     public static string Ok => Pick("OK", "确定");
     public static string PasteWarningTitle => Pick("Paste multiple lines?", "粘贴多行内容？");

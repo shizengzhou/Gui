@@ -219,7 +219,6 @@ public static class ActionCatalog
         A("reset_window_size", _ => Strings.ResetWindowSize, ActionGroup.Window);
         A("show_on_screen_keyboard", _ => Strings.ShowOnScreenKeyboard, ActionGroup.Window);
         A("toggle_mouse_reporting", _ => Strings.ToggleMouseReporting, ActionGroup.Window, Surface);
-        A("toggle_background_opacity", _ => Strings.ToggleBackgroundOpacity, ActionGroup.Window);
         A("prompt_surface_title", _ => Strings.ChangeTerminalTitle, ActionGroup.Window, Surface);
         A("prompt_tab_title", _ => Strings.ChangeTabTitle, ActionGroup.Window);
         A("prompt_window_title", _ => Strings.ChangeWindowTitle, ActionGroup.Window);

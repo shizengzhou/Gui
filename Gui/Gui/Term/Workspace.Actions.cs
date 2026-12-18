@@ -121,7 +121,6 @@ public sealed partial class Workspace
         _keybindActions["reset_window_size"] = ResetWindowSize;
         _keybindActions["show_on_screen_keyboard"] = ShowOnScreenKeyboard;
         _keybindActions["toggle_mouse_reporting"] = ToggleMouseReportingMode;
-        _keybindActions["toggle_background_opacity"] = ToggleBackgroundOpacityMode;
         _keybindActions["prompt_surface_title"] = () => PromptSurfaceTitle();
         _keybindActions["prompt_tab_title"] = () =>
         {
