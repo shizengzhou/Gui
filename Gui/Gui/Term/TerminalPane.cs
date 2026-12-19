@@ -270,6 +270,7 @@ public sealed partial class TerminalPane
     private int _progressValue;
 
     // OSC 7501: what the running program says it is doing, shown in the header.
+    private const double StatusBadgeGap = 8.0;
     private StackPanel? _statusBadge;
     private FontIcon? _statusIcon;
     private TextBlock? _statusText;
@@ -837,18 +838,27 @@ public sealed partial class TerminalPane
         };
         actionHost.Children.Add(_actions);
 
-        // OSC 7501: the program's own account of what it is doing, left of the actions so
-        // it cannot push them off the header. Hidden until a report arrives.
+        // OSC 7501: the program's own account of what it is doing, directly after the cwd
+        // so it reads as part of the pane's title. It shares the path's column and the path
+        // reserves its width, so a long cwd trims before the badge instead of under it.
         var statusBadge = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 5,
+            HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 8, 0),
+            Margin = new Thickness(7, 0, 0, 0),
             IsHitTestVisible = false,
             Visibility = Visibility.Collapsed,
         };
         _statusBadge = statusBadge;
+        Grid.SetColumn(statusBadge, 1);
+        info.Children.Add(statusBadge);
+        SizeChangedEventHandler statusSizeChanged = (_, _) => UpdateStatusBadgeLayout();
+        statusBadge.SizeChanged += statusSizeChanged;
+        _pathText.SizeChanged += statusSizeChanged;
+        _unsubscribes.Add(() => statusBadge.SizeChanged -= statusSizeChanged);
+        _unsubscribes.Add(() => _pathText.SizeChanged -= statusSizeChanged);
         _statusIcon = new FontIcon
         {
             Glyph = "\uE73E",
@@ -915,7 +925,6 @@ public sealed partial class TerminalPane
             Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        rightHost.Children.Add(statusBadge);
         rightHost.Children.Add(readOnlyBadge);
         rightHost.Children.Add(actionHost);
         Grid.SetColumn(rightHost, 1);
@@ -1546,6 +1555,7 @@ public sealed partial class TerminalPane
             _statusBadge.Visibility = Visibility.Collapsed;
             if (_iconStatusDot is not null) _iconStatusDot.Visibility = Visibility.Collapsed;
             SetStatusSpin(false);
+            UpdateStatusBadgeLayout();
             return;
         }
 
@@ -1572,6 +1582,27 @@ public sealed partial class TerminalPane
         _statusText.Foreground = new SolidColorBrush(Theme.ProgramStatusColor(status.State));
         _statusText.Visibility = Visibility.Visible;
         SetStatusSpin(status.State == ProgramState.Working);
+        UpdateStatusBadgeLayout();
+    }
+
+    /// <summary>
+    /// Keeps the status badge just past the cwd text. Both share one grid cell; the path
+    /// reserves the badge's width on its right margin so a long path trims instead of
+    /// running underneath it.
+    /// </summary>
+    private void UpdateStatusBadgeLayout()
+    {
+        if (_statusBadge is null || _pathText is null) return;
+        bool shown = _statusBadge.Visibility == Visibility.Visible;
+        double reserve = shown ? _statusBadge.ActualWidth + StatusBadgeGap : 0.0;
+        Thickness pathMargin = _pathText.Margin;
+        if (Math.Abs(pathMargin.Right - reserve) > 0.01)
+            _pathText.Margin = new Thickness(pathMargin.Left, pathMargin.Top, reserve, pathMargin.Bottom);
+        if (!shown) return;
+        double left = pathMargin.Left + _pathText.ActualWidth + StatusBadgeGap;
+        Thickness badgeMargin = _statusBadge.Margin;
+        if (Math.Abs(badgeMargin.Left - left) > 0.01)
+            _statusBadge.Margin = new Thickness(left, badgeMargin.Top, badgeMargin.Right, badgeMargin.Bottom);
     }
 
     /// <summary>Runs the status icon's spin only while the report says work is in progress.</summary>
