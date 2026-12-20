@@ -2085,9 +2085,10 @@ public sealed partial class Workspace
         foreach ((string label, string value) in windowModes)
         {
             string optionValue = value;
-            var option = new ToggleMenuFlyoutItem
+            var option = new RadioMenuFlyoutItem
             {
                 Text = label,
+                GroupName = "window-theme",
                 IsChecked = windowMode == optionValue,
             };
             option.Click += (_, _) => ApplyWindowThemeChoice(optionValue);
@@ -2104,23 +2105,26 @@ public sealed partial class Workspace
 
         // The submenu carries the setting's own name, so the three choices only need the side.
         var layout = new MenuFlyoutSubItem { Text = Strings.ViewLayout };
-        var tabsTop = new ToggleMenuFlyoutItem
+        var tabsTop = new RadioMenuFlyoutItem
         {
             Text = Strings.SettingsTabTop,
+            GroupName = "tab-placement",
             IsChecked = _placement == TabPlacement.Top,
         };
         tabsTop.Click += (_, _) => SetTabPlacement("top");
         layout.Items.Add(tabsTop);
-        var tabsLeft = new ToggleMenuFlyoutItem
+        var tabsLeft = new RadioMenuFlyoutItem
         {
             Text = Strings.SettingsTabLeft,
+            GroupName = "tab-placement",
             IsChecked = _placement == TabPlacement.Left,
         };
         tabsLeft.Click += (_, _) => SetTabPlacement("left");
         layout.Items.Add(tabsLeft);
-        var tabsRight = new ToggleMenuFlyoutItem
+        var tabsRight = new RadioMenuFlyoutItem
         {
             Text = Strings.SettingsTabRight,
+            GroupName = "tab-placement",
             IsChecked = _placement == TabPlacement.Right,
         };
         tabsRight.Click += (_, _) => SetTabPlacement("right");
