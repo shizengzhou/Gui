@@ -26,7 +26,7 @@ public sealed partial class Workspace
             SettingsRow(Strings.SettingsNotifyToast, null, SettingsSwitch(vm.NotifyToast)))));
 
         page.Children.Add(SettingsGroup(Strings.SettingsNotifyProgram, SettingsCard(
-            SettingsRow(Strings.SettingsNotifyProgramBlock, Strings.SettingsNotifyProgramDescription,
+            SettingsRow(Strings.SettingsNotifyProgramBlock, null,
                 SettingsSwitch(vm.ProgramBlock)),
             SettingsRow(Strings.SettingsNotifyProgramDone, null, SettingsSwitch(vm.ProgramDone)),
             SettingsRow(Strings.SettingsNotifyProgramFail, null, SettingsSwitch(vm.ProgramFail)))));

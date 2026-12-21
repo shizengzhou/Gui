@@ -311,9 +311,6 @@ public static class Strings
     public static string SettingsNotifyToast => Pick("System", "系统通知");
     public static string SettingsNotifyAfter => Pick("Notify on command finish after", "命令运行多长时间后才通知");
     public static string SettingsNotifyProgram => Pick("Program status (OSC 7501)", "程序状态（OSC 7501）");
-    public static string SettingsNotifyProgramDescription => Pick(
-        "Notify when a program reports its status with OSC 7501, while the pane is not focused.",
-        "程序通过 OSC 7501 上报状态时，在窗格未聚焦时发送通知。");
     public static string SettingsNotifyProgramBlock => Pick("Blocked / needs input", "等待操作");
     public static string SettingsNotifyProgramDone => Pick("Done", "已完成");
     public static string SettingsNotifyProgramFail => Pick("Failed", "失败");

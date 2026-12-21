@@ -367,7 +367,7 @@ internal sealed partial class SettingsViewModel : ObservableObject
         Add("notifications", () => Strings.SettingsNotifyToast,
             keys: "notify-on-command-finish-action");
         Add("notifications", () => Strings.SettingsNotifyProgramBlock,
-            () => Strings.SettingsNotifyProgramDescription, "notify-on-program-status");
+            keys: "notify-on-program-status");
         Add("notifications", () => Strings.SettingsNotifyProgramDone,
             keys: "notify-on-program-status");
         Add("notifications", () => Strings.SettingsNotifyProgramFail,
