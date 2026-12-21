@@ -17,5 +17,8 @@
   <ItemGroup>
     <Compile Include="../../Gui/Gui/Term/GhosttyNative.cs" Link="GhosttyNative.cs" />
     <Compile Include="../../Gui/Gui/Term/TerminalTheme.cs" Link="TerminalTheme.cs" />
+    <Compile Include="../../Gui/Gui/Term/SnapshotVt.cs" Link="SnapshotVt.cs" />
+    <Compile Include="../../Gui/Gui/Term/CellText.cs" Link="CellText.cs" />
+    <Compile Include="../../Gui/Gui/Diag.cs" Link="Diag.cs" />
   </ItemGroup>
 </Project>

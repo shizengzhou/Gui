@@ -77,6 +77,7 @@ internal static class Program
             CheckKittyGraphicsSmoke();
             CheckSnapshotSmoke();
             CheckRestoreTextSmoke();
+            CheckRestoreWrapSmoke();
         }
         catch (Exception error)
         {
@@ -1629,6 +1630,102 @@ internal static class Program
             if (iterator != IntPtr.Zero) GhosttyNative.ghostty_render_state_row_iterator_free(iterator);
             if (state != IntPtr.Zero) GhosttyNative.ghostty_render_state_free(state);
             if (formatter != IntPtr.Zero) GhosttyNative.ghostty_formatter_free(formatter);
+            GhosttyNative.ghostty_terminal_free(destination);
+            GhosttyNative.ghostty_terminal_free(source);
+        }
+    }
+
+    /// <summary>
+    /// A soft-wrapped line saved in a snapshot must stay soft-wrapped after restore: the VT
+    /// text has to keep both halves on one logical line so replaying it sets the WRAP flags
+    /// again, otherwise links split by the wrap stop matching in a restored session.
+    /// </summary>
+    private static unsafe void CheckRestoreWrapSmoke()
+    {
+        Section("restore wrap smoke");
+
+        if (GhosttyNative.ghostty_terminal_new(IntPtr.Zero, out IntPtr source, 40, 8) != GhosttyNative.SUCCESS ||
+            GhosttyNative.ghostty_terminal_new(IntPtr.Zero, out IntPtr destination, 40, 8) != GhosttyNative.SUCCESS)
+        {
+            Check("terminals created", false);
+            return;
+        }
+
+        IntPtr buffer = IntPtr.Zero;
+        nuint length = 0;
+        IntPtr state = IntPtr.Zero;
+        IntPtr iterator = IntPtr.Zero;
+        IntPtr cells = IntPtr.Zero;
+        try
+        {
+            const string path = "C:/Users/shizeng/dev/image-v/windows/artifacts/copy-path-icon-compare.png";
+            byte[] payload = Encoding.ASCII.GetBytes("PS X:> " + path);
+            fixed (byte* pointer = payload)
+                GhosttyNative.ghostty_terminal_vt_write(source, pointer, (nuint)payload.Length);
+
+            if (GhosttyNative.ghostty_snapshot_encode_alloc(source, IntPtr.Zero, out buffer, out length) !=
+                    GhosttyNative.SUCCESS ||
+                buffer == IntPtr.Zero || length == 0)
+            {
+                Check("snapshot encoded", false);
+                return;
+            }
+
+            var snapshot = new byte[(int)length];
+            Marshal.Copy(buffer, snapshot, 0, snapshot.Length);
+            string? restoreText = SnapshotVt.Format(snapshot);
+            Check("restore text formatted", !string.IsNullOrEmpty(restoreText));
+            if (string.IsNullOrEmpty(restoreText)) return;
+
+            byte[] restore = Encoding.UTF8.GetBytes(restoreText);
+            fixed (byte* pointer = restore)
+                GhosttyNative.ghostty_terminal_vt_write(destination, pointer, (nuint)restore.Length);
+
+            bool row0Wraps = false;
+            bool row1Continues = false;
+            var text = new StringBuilder();
+            if (GhosttyNative.ghostty_render_state_new(IntPtr.Zero, out state) == GhosttyNative.SUCCESS)
+            {
+                GhosttyNative.ghostty_render_state_update(state, destination);
+                GhosttyNative.ghostty_render_state_row_iterator_new(IntPtr.Zero, out iterator);
+                GhosttyNative.ghostty_render_state_row_cells_new(IntPtr.Zero, out cells);
+                GhosttyNative.ghostty_render_state_get(state, GhosttyNative.RS_ROW_ITERATOR, &iterator);
+                while (GhosttyNative.ghostty_render_state_row_iterator_next(iterator))
+                {
+                    int y = 0;
+                    GhosttyNative.ghostty_render_state_row_get(iterator, GhosttyNative.ROW_VIEWPORT_Y, &y);
+                    if (y > 1) break;
+
+                    ulong raw = 0;
+                    if (GhosttyNative.ghostty_render_state_row_get(
+                            iterator, GhosttyNative.ROW_DATA_RAW, &raw) == GhosttyNative.SUCCESS)
+                    {
+                        byte wrap = 0, continuation = 0;
+                        GhosttyNative.ghostty_row_get(raw, GhosttyNative.ROW_DATA_WRAP, &wrap);
+                        GhosttyNative.ghostty_row_get(raw, GhosttyNative.ROW_DATA_WRAP_CONTINUATION, &continuation);
+                        if (y == 0) row0Wraps = wrap != 0;
+                        else row1Continues = continuation != 0;
+                    }
+
+                    if (GhosttyNative.ghostty_render_state_row_get(
+                            iterator, GhosttyNative.ROW_DATA_CELLS, &cells) == GhosttyNative.SUCCESS)
+                    {
+                        while (GhosttyNative.ghostty_render_state_row_cells_next(cells))
+                            text.Append(CellText.Read(cells));
+                    }
+                }
+            }
+
+            Check("restored row keeps its wrap flag", row0Wraps);
+            Check("restored continuation row stays a continuation", row1Continues);
+            Check("restored text keeps the whole path", text.ToString().Contains(path, StringComparison.Ordinal));
+        }
+        finally
+        {
+            if (cells != IntPtr.Zero) GhosttyNative.ghostty_render_state_row_cells_free(cells);
+            if (iterator != IntPtr.Zero) GhosttyNative.ghostty_render_state_row_iterator_free(iterator);
+            if (state != IntPtr.Zero) GhosttyNative.ghostty_render_state_free(state);
+            if (buffer != IntPtr.Zero) GhosttyNative.ghostty_free(IntPtr.Zero, buffer, length);
             GhosttyNative.ghostty_terminal_free(destination);
             GhosttyNative.ghostty_terminal_free(source);
         }

@@ -499,67 +499,6 @@ public sealed unsafe partial class TerminalSession : IDisposable
         return kept.ToString();
     }
 
-    /// <summary>Re-encodes a saved snapshot as VT text that recreates its screen and scrollback.</summary>
-    private static string? FormatSnapshotAsVt(byte[] snapshot)
-    {
-        if (snapshot.Length == 0) return null;
-
-        IntPtr terminal = IntPtr.Zero;
-        IntPtr decoder = IntPtr.Zero;
-        IntPtr formatter = IntPtr.Zero;
-        try
-        {
-            unsafe
-            {
-                fixed (byte* data = snapshot)
-                {
-                    if (GhosttyNative.ghostty_snapshot_decoder_new_buf(
-                            IntPtr.Zero, out decoder, data, (nuint)snapshot.Length) != GhosttyNative.SUCCESS)
-                        return null;
-                }
-            }
-
-            if (GhosttyNative.ghostty_snapshot_decoder_decode(decoder, out terminal) != GhosttyNative.SUCCESS ||
-                terminal == IntPtr.Zero)
-                return null;
-
-            if (GhosttyNative.ghostty_formatter_terminal_new(IntPtr.Zero, out formatter, terminal) != 0)
-                return null;
-            unsafe
-            {
-                int emit = GhosttyNative.FORMAT_VT;
-                GhosttyNative.ghostty_formatter_set(formatter, GhosttyNative.FMT_OPT_EMIT, &emit);
-                uint extras = GhosttyNative.FMT_EXTRAS_RESTORE;
-                GhosttyNative.ghostty_formatter_set(formatter, GhosttyNative.FMT_OPT_EXTRAS, &extras);
-            }
-
-            unsafe
-            {
-                GhosttyNative.ghostty_formatter_format_buf(formatter, null, 0, out nuint needed);
-                if (needed == 0) return null;
-
-                var buffer = new byte[(int)needed];
-                fixed (byte* p = buffer)
-                {
-                    if (GhosttyNative.ghostty_formatter_format_buf(formatter, p, (nuint)buffer.Length, out nuint written) != 0)
-                        return null;
-                    return Encoding.UTF8.GetString(buffer, 0, (int)written);
-                }
-            }
-        }
-        catch (Exception error)
-        {
-            Diag.LogException("Session.formatSnapshot", error);
-            return null;
-        }
-        finally
-        {
-            if (formatter != IntPtr.Zero) GhosttyNative.ghostty_formatter_free(formatter);
-            if (terminal != IntPtr.Zero) GhosttyNative.ghostty_terminal_free(terminal);
-            if (decoder != IntPtr.Zero) GhosttyNative.ghostty_snapshot_decoder_free(decoder);
-        }
-    }
-
     public void Stop()
     {
         if (_disposed) return;
@@ -2344,7 +2283,7 @@ public sealed unsafe partial class TerminalSession : IDisposable
     /// </summary>
     private bool BuildRestoreText(byte[] snapshot)
     {
-        string? text = FormatSnapshotAsVt(snapshot);
+        string? text = SnapshotVt.Format(snapshot);
         if (text is null) return false;
 
         _restoreText.Set(WithoutDividers(text).TrimEnd('\r', '\n'));
