@@ -1170,12 +1170,11 @@ public sealed partial class Workspace
 
     /// <summary>
     /// "notify-on-program-status": OSC 7501 reported the program blocked, done or failed.
-    /// Only notify while the pane is in the background; the status badge already shows the
-    /// outcome on the pane the user is watching.
+    /// Notifies regardless of which pane or window has focus; the config keys decide
+    /// whether each outcome notifies at all.
     /// </summary>
     private void OnPaneProgramAttention(TerminalPane pane, ProgramStatusInfo status)
     {
-        if (IsActivePane(pane)) return;
         Diag.Debug("notify", $"program state={status.State} session={pane.SessionId}");
 
         try

@@ -6,7 +6,7 @@
     The parser itself is covered by tests/Gui.LogicTests (ProgramStatusTests); this script
     covers the part only a window shows: that a report typed into a shell turns into the badge
     in the pane header, that clearing it takes the badge away again, and that blocked/done/error
-    raise a desktop notification while the pane is in the background.
+    raise a desktop notification whether or not the pane is focused.
 
     Gui starts the way a person starts it: no -e, one window with the configured shell and its
     normal prompt. "--window-save-state=never" makes this process open a fresh window instead
@@ -16,8 +16,7 @@
     program: no OS foreground and no typing into a live shell are needed. The first tab's
     session comes from the [pty.start] line in the log. Notification scenarios start their
     script waiting on a flag file, switch back to the first tab over IPC, then create the
-    flag: the report lands while the tab is in the background, which is the state the
-    notification gate checks.
+    flag, so the report lands while the first tab is in front.
 
     The badge is read through UI Automation (a WinUI TextBlock exposes its text as the
     element's Name). Toast popups are not visible to UI Automation on Windows 10, so
@@ -418,8 +417,8 @@ try {
         try {
             if ($scenario.Notify) {
                 # The script starts paused on the flag; only after the first tab is back in
-                # front does the flag let the report land, with this tab in the background
-                # (the state the notification gate checks).
+                # front does the flag let the report land, so the notification has to fire
+                # while another tab is active and the window is in front.
                 New-ScriptTab -Name $scenario.Name -Payload $scenario.Payload -WaitFlag $flag
                 Send-Ipc @{ action = 'focus'; session = $firstSession }
                 $logSkip = Get-LogLineCount $log

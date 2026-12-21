@@ -379,8 +379,8 @@ public sealed class Config
     public TimeSpan NotifyOnCommandFinishAfter = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// "notify-on-program-status": which OSC 7501 outcomes raise a notification while the
-    /// pane is in the background. All three are on by default.
+    /// "notify-on-program-status": which OSC 7501 outcomes raise a notification,
+    /// regardless of focus. All three are on by default.
     /// </summary>
     public bool NotifyOnProgramBlock = true;        // notify-on-program-status: block
     public bool NotifyOnProgramDone = true;         // notify-on-program-status: done
