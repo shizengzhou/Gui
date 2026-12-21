@@ -84,5 +84,6 @@
     <Compile Include="../../Gui/Gui/Term/WordSelection.cs" Link="WordSelection.cs" />
     <Compile Include="../../Gui/Gui/Term/WrappedSelection.cs" Link="WrappedSelection.cs" />
     <Compile Include="../../Gui/Gui/Term/PointerGesture.cs" Link="PointerGesture.cs" />
+    <Compile Include="../../Gui/Gui/Term/LinkMatcher.cs" Link="LinkMatcher.cs" />
   </ItemGroup>
 </Project>

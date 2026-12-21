@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Globalization;
-using System.Text.RegularExpressions;
 using DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue;
 using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
 using System.Collections.Generic;
@@ -213,42 +212,6 @@ public sealed partial class TerminalPane
     private string _searchQuery = string.Empty;
     private static Windows.Media.Playback.MediaPlayer? _bellPlayer;
 
-    // Ghostty's default URL/path matcher (src/config/url.zig). Keeping the grammar in sync
-    // matters: it decides which cells become links, what the preview shows and what is
-    // handed to the system opener.
-    private const string UrlSchemes =
-        @"https?://|mailto:|ftp://|file:|ssh:|git://|ssh://|tel:|magnet:|ipfs://|ipns://|gemini://|gopher://|news:";
-    private const string Ipv6UrlPattern = @"(?:\[[:0-9a-fA-F]+(?:[:0-9a-fA-F]*)+\](?::[0-9]+)?)";
-    private const string SchemeUrlChars = @"[\w\-.~:/?#@!$&*+,;=%]";
-    private const string PathChars = @"[\w\-.~:/?#@!$&*+;=%]";
-    private const string OptionalBracketedWordSuffix = @"(?:[\(\[]\w*[\)\]])?";
-    private const string NoTrailingPunctuation = @"(?<![,.])";
-    private const string NoTrailingColon = @"(?<!:)";
-    private const string DottedPathLookahead = @"(?=[\w\-.~:/?#@!$&*+;=%]*\.)";
-    private const string NonDottedPathLookahead = @"(?![\w\-.~:/?#@!$&*+;=%]*\.)";
-    private const string DottedPathSpaceSegments =
-        @"(?:(?<!:) (?!\w+://)(?!\.{0,2}/)(?!~/)[\w\-.~:/?#@!$&*+;=%]*[/.])*";
-    private const string AnyPathSpaceSegments =
-        @"(?:(?<!:) (?!\w+://)(?!\.{0,2}/)(?!~/)[\w\-.~:/?#@!$&*+;=%]+)*";
-
-    private static readonly Regex UrlPattern = new(
-        "(?:" + UrlSchemes + ")" +
-        "(?:" + Ipv6UrlPattern + "|" + SchemeUrlChars + "+" + OptionalBracketedWordSuffix + ")+" +
-        NoTrailingPunctuation +
-        @"|\bwww\.[\w\-.~:/?#@!$&*+,;=%]+" + NoTrailingPunctuation +
-        @"|(?:" +
-        @"(?:\.\./|\./|(?<!\w)~/|(?:[\w][\w\-.]*/)*(?<!\w)\$[A-Za-z_]\w*/|\.[\w][\w\-.]*/|(?<![\w~/])/(?!/))" +
-        "(?:" + DottedPathLookahead + PathChars + "+" + DottedPathSpaceSegments + NoTrailingColon +
-        "|" + NonDottedPathLookahead + PathChars + "+" + AnyPathSpaceSegments + NoTrailingColon + ")" +
-        @"|" + DottedPathLookahead + @"(?<!\$\d*)(?<!\w)[\w][\w\-.]*/" + PathChars + "+" + NoTrailingColon +
-        ")",
-        RegexOptions.Compiled,
-        TimeSpan.FromMilliseconds(100));
-
-    // Distinguishes a scheme match from a path match; only paths are resolved against the
-    // terminal's working directory before opening.
-    private static readonly Regex UrlSchemePattern = new(
-        "^(?:" + UrlSchemes + ")", RegexOptions.Compiled);
     private int _layoutSuspended;
     private bool _drawHooked;
     private XamlRoot? _hookedRoot;

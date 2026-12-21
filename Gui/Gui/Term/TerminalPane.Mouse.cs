@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Text.RegularExpressions;
 using System.Collections.Generic;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
@@ -481,47 +480,28 @@ public sealed partial class TerminalPane
         if (targetCell < 0) return null;
         cellTextStart.Add(text.Length);
 
-        try
+        LinkMatch? found = LinkMatcher.At(text.ToString(),
+            cellTextStart[targetCell], cellTextStart[targetCell + 1]);
+        if (found is not { } match) return null;
+
+        // One run per row: a wrapped match is underlined on every row it covers.
+        var runs = new List<LinkRun>();
+        int runY = -1, runStart = 0, runEnd = -1;
+        for (int cell = 0; cell < cellY.Count; cell++)
         {
-            foreach (Match match in UrlPattern.Matches(text.ToString()))
+            if (cellTextStart[cell + 1] <= match.Start || cellTextStart[cell] >= match.End) continue;
+            if (cellY[cell] != runY)
             {
-                int matchStart = match.Index;
-                int matchEnd = match.Index + match.Length;
-                if (matchEnd <= cellTextStart[targetCell] || matchStart >= cellTextStart[targetCell + 1])
-                    continue;
-
-                // One run per row: a wrapped match is underlined on every row it covers.
-                var runs = new List<LinkRun>();
-                int runY = -1, runStart = 0, runEnd = -1;
-                for (int cell = 0; cell < cellY.Count; cell++)
-                {
-                    if (cellTextStart[cell + 1] <= matchStart || cellTextStart[cell] >= matchEnd) continue;
-                    if (cellY[cell] != runY)
-                    {
-                        if (runY >= 0) runs.Add(new LinkRun(runY, runStart, runEnd));
-                        runY = cellY[cell];
-                        runStart = cellX[cell];
-                    }
-                    runEnd = cellX[cell];
-                }
                 if (runY >= 0) runs.Add(new LinkRun(runY, runStart, runEnd));
-                if (runs.Count == 0) continue;
-
-                string value = match.Value;
-                bool isUrl = UrlSchemePattern.IsMatch(value) ||
-                             value.StartsWith("www.", StringComparison.OrdinalIgnoreCase);
-                if (value.StartsWith("www.", StringComparison.OrdinalIgnoreCase))
-                    value = "https://" + value;
-
-                return new LinkTarget(value, false, isUrl, runs.ToArray());
+                runY = cellY[cell];
+                runStart = cellX[cell];
             }
+            runEnd = cellX[cell];
         }
-        catch (RegexMatchTimeoutException)
-        {
-            // A pathological line must not stall the pointer; treat it as plain text.
-        }
+        if (runY >= 0) runs.Add(new LinkRun(runY, runStart, runEnd));
+        if (runs.Count == 0) return null;
 
-        return null;
+        return new LinkTarget(match.Text, false, match.IsUrl, runs.ToArray());
     }
 
     private void SetHoverUrl(string? url)
