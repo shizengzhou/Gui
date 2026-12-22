@@ -418,8 +418,15 @@ try {
             if ($scenario.Notify) {
                 # The script starts paused on the flag; only after the first tab is back in
                 # front does the flag let the report land, so the notification has to fire
-                # while another tab is active and the window is in front.
+                # while another tab is active and the window is in front. A new pane starts
+                # its shell on its first layout, so switching away before that layout runs
+                # leaves the tab without a shell until it is shown again: wait for the
+                # [pty.start] line before handing focus back to the first tab.
+                $tabSkip = Get-LogLineCount $log
                 New-ScriptTab -Name $scenario.Name -Payload $scenario.Payload -WaitFlag $flag
+                if (-not (Wait-PaneStart -Path $log -Skip $tabSkip -Seconds $TimeoutSeconds)) {
+                    throw "the $($scenario.Name) tab never started its shell"
+                }
                 Send-Ipc @{ action = 'focus'; session = $firstSession }
                 $logSkip = Get-LogLineCount $log
                 New-Item -ItemType File -Path $flag -Force | Out-Null
