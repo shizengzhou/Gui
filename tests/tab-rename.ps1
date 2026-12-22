@@ -164,6 +164,19 @@ function Wait-Until([int]$milliseconds, [scriptblock]$condition) {
     return $null
 }
 
+# The clicks land on measured screen points, so the window has to be on top there again;
+# a SetWindowPos made right after the handle appeared can be undone when the window shows.
+function Show-Chip([IntPtr]$Handle, [int]$X, [int]$Y, [int]$ProcessId) {
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        [TabRenameNative]::TopMost($Handle)
+        [void][TabRenameNative]::SetForegroundWindow($Handle)
+        if ([TabRenameNative]::ProcessAt($X, $Y) -eq $ProcessId) { return $true }
+        Start-Sleep -Milliseconds 150
+    } while ($watch.Elapsed.TotalSeconds -lt 3)
+    return $false
+}
+
 function Get-Chip([IntPtr]$Handle) {
     foreach ($element in (Get-Root $Handle).FindAll([System.Windows.Automation.TreeScope]::Descendants,
             [System.Windows.Automation.Condition]::TrueCondition)) {
@@ -294,19 +307,33 @@ try {
 
     $chip = Wait-Until 5000 { Get-Chip $hwnd }
     if (-not $chip) { throw 'no tab chip found' }
+    # The title starts as the shell's name and turns into the working directory once OSC 7
+    # arrives; the rename prompt prefills from the title when it opens, so read the title
+    # only once it has stopped changing instead of catching the switch midway.
     $title = Get-ChipTitle $chip
+    $deadline = [DateTime]::UtcNow.AddSeconds(8)
+    while ([DateTime]::UtcNow -lt $deadline) {
+        Start-Sleep -Milliseconds 700
+        $live = Get-Chip $hwnd
+        if (-not $live) { continue }
+        $now = Get-ChipTitle $live
+        if ($now -and $now -eq $title) { $chip = $live; break }
+        $chip = $live
+        $title = $now
+    }
 
     # 1. The tab menu's Rename row opens the prompt, prefilled with the title on the chip.
     $rect = $chip.Current.BoundingRectangle
     $x = [int]($rect.X + $rect.Width / 2)
     $y = [int]($rect.Y + $rect.Height / 2)
-    if ([TabRenameNative]::ProcessAt($x, $y) -ne $process.Id) {
+    if (-not (Show-Chip $hwnd $x $y $process.Id)) {
         throw "the chip at ($x,$y) is covered by another window"
     }
 
     $invoked = $null
     $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
     while (-not $invoked -and [DateTime]::UtcNow -lt $deadline) {
+        $null = Show-Chip $hwnd $x $y $process.Id
         [TabRenameNative]::RightClickAbsolute($x, $y)
         $invoked = Wait-Until 1200 { Invoke-RenameRow $hwnd }
         if (-not $invoked) { Start-Sleep -Milliseconds 400 }
@@ -339,6 +366,7 @@ try {
     $x = [int]($rect.X + $rect.Width / 2)
     $y = [int]($rect.Y + $rect.Height / 2)
     $null = Wait-Until 2000 {
+        $null = Show-Chip $hwnd $x $y $process.Id
         [TabRenameNative]::RightClickAbsolute($x, $y)
         Invoke-RenameRow $hwnd
     }

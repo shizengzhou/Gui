@@ -49,12 +49,57 @@ if (-not ('SplitLayoutWindow' -as [type])) {
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 public static class SplitLayoutWindow {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr handle);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr handle, int command);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr handle, IntPtr after,
         int x, int y, int width, int height, uint flags);
-    [DllImport("user32.dll")] public static extern void SwitchToThisWindow(IntPtr handle, bool alt);
+    [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr handle);
+    [DllImport("user32.dll")] public static extern IntPtr SetFocus(IntPtr handle);
+    [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint attach, uint attachTo, bool on);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr handle, out uint pid);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr handle);
+    [DllImport("user32.dll")] public static extern bool PeekMessage(out MSG msg, IntPtr handle,
+        uint min, uint max, uint remove);
+    [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int x, y; }
+    [StructLayout(LayoutKind.Sequential)] public struct MSG {
+        public IntPtr hwnd; public uint message; public UIntPtr wParam, lParam;
+        public uint time; public POINT pt;
+    }
+
+    // SetForegroundWindow is refused while another process owns the foreground, which is the
+    // normal state when an automated run starts. Sharing the foreground thread's input queue
+    // for the call lets the window take it; a visible window also has to be topmost or a
+    // later SetForegroundWindow loses to whatever the user has in front.
+    public static bool ForceForeground(IntPtr handle) {
+        MSG msg;
+        PeekMessage(out msg, IntPtr.Zero, 0, 0, 0);
+        for (int attempt = 0; attempt < 20; attempt++) {
+            if (GetForegroundWindow() == handle) return true;
+            if (IsIconic(handle)) ShowWindow(handle, 9);
+            SetWindowPos(handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040);
+            IntPtr foreground = GetForegroundWindow();
+            uint pid;
+            uint foregroundThread = GetWindowThreadProcessId(foreground, out pid);
+            uint current = GetCurrentThreadId();
+            bool attached = foregroundThread != 0 && foregroundThread != current &&
+                AttachThreadInput(current, foregroundThread, true);
+            try {
+                BringWindowToTop(handle);
+                SetForegroundWindow(handle);
+                SetFocus(handle);
+            } finally {
+                if (attached) AttachThreadInput(current, foregroundThread, false);
+            }
+            if (GetForegroundWindow() == handle) return true;
+            Thread.Sleep(100);
+        }
+        return false;
+    }
 }
 '@
 }
@@ -118,13 +163,7 @@ function Invoke-AutomationButton($button) {
 }
 
 function Focus-Window([IntPtr]$handle) {
-    $topmost = New-Object IntPtr(-1)
-    $flags = 0x0001 -bor 0x0002 -bor 0x0040 # no size, no move, show
-    [SplitLayoutWindow]::ShowWindow($handle, 9) | Out-Null # SW_RESTORE
-    [SplitLayoutWindow]::SetWindowPos($handle, $topmost, 0, 0, 0, 0, $flags) | Out-Null
-    [SplitLayoutWindow]::SwitchToThisWindow($handle, $true)
-    [SplitLayoutWindow]::SetForegroundWindow($handle) | Out-Null
-    Start-Sleep -Milliseconds 300
+    return [SplitLayoutWindow]::ForceForeground($handle)
 }
 
 function Test-Finite($value) {
@@ -172,7 +211,10 @@ foreach ($direction in $Directions) {
         if ($process.MainWindowHandle -eq 0) { throw "the window did not appear ($direction)" }
         $handle = $process.MainWindowHandle
         Start-Sleep -Seconds 4
-        Focus-Window $handle
+        if (-not (Focus-Window $handle)) {
+            Write-Host "SKIP: the window did not take the foreground ($direction)"
+            exit 2
+        }
 
         $start = Find-AutomationButtons $handle 'Close Pane'
         if ($start.Count -lt 1) {
@@ -181,6 +223,10 @@ foreach ($direction in $Directions) {
         }
 
         for ($i = 1; $i -le $Splits; $i++) {
+            if (-not (Focus-Window $handle)) {
+                Write-Host "SKIP: the window did not take the foreground ($direction)"
+                exit 2
+            }
             [System.Windows.Forms.SendKeys]::SendWait($chords[$direction])
             Start-Sleep -Milliseconds 900
             $closes = Find-AutomationButtons $handle 'Close Pane'
@@ -198,7 +244,7 @@ foreach ($direction in $Directions) {
 
         Invoke-AutomationButton $target
         Start-Sleep -Milliseconds 1200
-        Focus-Window $handle
+        $null = Focus-Window $handle
 
         $after = Find-AutomationButtons $handle 'Close Pane'
         $expected = $start.Count + $Splits - 1

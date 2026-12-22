@@ -59,6 +59,13 @@ using System.Runtime.InteropServices;
 public static class FlyoutNative
 {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after,
+        int x, int y, int cx, int cy, uint flags);
+    // The clicks go to fixed screen points, so another window must not cover them.
+    public static void TopMost(IntPtr hwnd)
+    {
+        SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002);
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct MOUSEINPUT { public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
@@ -213,6 +220,7 @@ if ($hwnd -eq 0) {
     exit 1
 }
 
+[FlyoutNative]::TopMost($hwnd)
 [void][FlyoutNative]::SetForegroundWindow($hwnd)
 
 $failed = $false
@@ -254,6 +262,8 @@ try {
     $opened = $null
     $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
     while ($null -eq $opened -and [DateTime]::UtcNow -lt $deadline) {
+        [FlyoutNative]::TopMost($hwnd)
+        [void][FlyoutNative]::SetForegroundWindow($hwnd)
         [FlyoutNative]::RightClickAbsolute($paneX, $paneY)
         $opened = Wait-MenuItemCount -Root $ui -AtLeast ($baseline + 4) -Milliseconds 600
     }
@@ -264,6 +274,8 @@ try {
 
     # 2. The drag band is a native child window, so this press never reaches the flyout's
     #    light dismiss; the workspace has to close the menu itself.
+    [FlyoutNative]::TopMost($hwnd)
+    [void][FlyoutNative]::SetForegroundWindow($hwnd)
     [FlyoutNative]::ClickAbsolute($captionX, $captionY)
     # One item of slack over the baseline: the caption icon's own "System" entry can come
     # and go with activation, and it is not part of the flyout.
