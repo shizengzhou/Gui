@@ -45,7 +45,7 @@ public sealed partial class Workspace
         // The "global:" set is registered with the OS once per process, and only a real
         // window owns it: the quick terminal rebuilds its config from the file alone (no
         // launch overrides), so applying that would drop every hotkey the app registered.
-        if (!_quickTerminal) GlobalKeys.Apply(_config);
+        if (!_quickTerminal) App.GlobalKeys.Apply(_config);
     }
 
     /// <summary>Drops a sequence that is still waiting for its next key.</summary>

@@ -356,7 +356,7 @@ public sealed partial class TerminalPane
         string value = System.Text.Encoding.UTF8.GetString(text);
         if (_config.ClipboardCodepointMap.Count > 0) value = _config.ApplyClipboardCodepointMap(value);
         if (_config.ClipboardTrimTrailingSpaces) value = TrimTrailingSpaces(value);
-        ClipboardAccess.CopyText(value);
+        App.Platform.Clipboard.TryWriteText(value);
         ClearSelectionAfterCopy();
     }
 
@@ -374,7 +374,7 @@ public sealed partial class TerminalPane
         StopSelectionScroll();
         byte[] text = _session.Format(false, GhosttyNative.FORMAT_PLAIN);
         if (text.Length == 0) return;
-        ClipboardAccess.CopyText(System.Text.Encoding.UTF8.GetString(text));
+        App.Platform.Clipboard.TryWriteText(System.Text.Encoding.UTF8.GetString(text));
     }
 
     /// <summary>Copies the selection with colors as ANSI sequences.</summary>
@@ -383,7 +383,7 @@ public sealed partial class TerminalPane
         StopSelectionScroll();
         byte[] text = _session.Format(true, GhosttyNative.FORMAT_VT);
         if (text.Length == 0) return;
-        ClipboardAccess.CopyText(System.Text.Encoding.UTF8.GetString(text));
+        App.Platform.Clipboard.TryWriteText(System.Text.Encoding.UTF8.GetString(text));
         ClearSelectionAfterCopy();
     }
 
@@ -631,7 +631,7 @@ public sealed partial class TerminalPane
     public void CopyUrlAtPointer()
     {
         if (string.IsNullOrEmpty(_hoverUrl)) return;
-        ClipboardAccess.CopyText(_hoverUrl);
+        App.Platform.Clipboard.TryWriteText(_hoverUrl);
     }
 
     /// <summary>Pins the pane title; null returns it to the shell's own reports.</summary>

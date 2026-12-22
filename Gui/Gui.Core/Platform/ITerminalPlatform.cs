@@ -66,6 +66,25 @@ public interface IShellIconProvider
     Task<IconPixels?> GetAsync(string executable);
 }
 
+/// <summary>Registers system-wide hotkey chords.</summary>
+public interface IGlobalHotkeyRegistry
+{
+    IDisposable? Register(string chord, Action callback, out string failure);
+}
+
+/// <summary>Crash dump setup for the current platform.</summary>
+public interface ICrashDumpService
+{
+    bool Enable();
+    string DumpFolder { get; }
+}
+
+/// <summary>The OS app light/dark appearance probe.</summary>
+public interface ISystemAppearance
+{
+    bool UsesLightTheme { get; }
+}
+
 /// <summary>Platform shell discovery and command-path resolution.</summary>
 public interface IShellCatalog
 {
@@ -86,4 +105,7 @@ public interface ITerminalPlatform
     IShellCatalog Shells { get; }
     IFileLauncher Launcher { get; }
     IShellIconProvider Icons { get; }
+    IGlobalHotkeyRegistry GlobalHotkeys { get; }
+    ICrashDumpService CrashDumps { get; }
+    ISystemAppearance SystemAppearance { get; }
 }

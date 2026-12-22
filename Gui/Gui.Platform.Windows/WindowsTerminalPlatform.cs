@@ -9,4 +9,7 @@ public sealed class WindowsTerminalPlatform : ITerminalPlatform
     public IShellCatalog Shells { get; } = new WindowsShellCatalog();
     public IFileLauncher Launcher { get; } = new WindowsFileLauncher();
     public IShellIconProvider Icons { get; } = new WindowsShellIconProvider();
+    public IGlobalHotkeyRegistry GlobalHotkeys { get; } = new WindowsGlobalHotkeys();
+    public ICrashDumpService CrashDumps { get; } = new WindowsCrashDumps();
+    public ISystemAppearance SystemAppearance { get; } = new WindowsSystemAppearance();
 }

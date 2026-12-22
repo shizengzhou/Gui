@@ -31,6 +31,28 @@ public partial class App : Application
     internal static Term.Workspace? ActiveWorkspace =>
         Application.Current is App { _active: { } window } ? window.Workspace : null;
 
+    /// <summary>
+    /// Runs a global chord's action on the last activated window. "global:" implies "all:",
+    /// so the action is applied to the whole application. The quick terminal is the one
+    /// action that works without a window.
+    /// </summary>
+    private static void FireGlobalAction(string action)
+    {
+        if (ActiveWorkspace is { } workspace)
+        {
+            workspace.RunGlobalAction(action);
+            return;
+        }
+
+        if (string.Equals(action, "toggle_quick_terminal", StringComparison.Ordinal))
+        {
+            Term.QuickTerminal.Toggle();
+            return;
+        }
+
+        Diag.Debug("hotkey", $"'{action}' has no window to run on");
+    }
+
     /// <summary>The CLI control channel, started with the first window.</summary>
     private Term.IpcServer? _ipc;
 
@@ -94,14 +116,18 @@ public partial class App : Application
     /// <summary>The platform services every terminal session and shell lookup uses.</summary>
     internal static Term.ITerminalPlatform Platform { get; private set; } = null!;
 
+    /// <summary>Process-wide global-chord registration for the "global:" keybind lines.</summary>
+    internal static Term.GlobalKeys GlobalKeys { get; private set; } = null!;
+
     public App()
     {
         // The composition root builds the platform once; Core has no OS implementation.
         Platform = new Term.WindowsTerminalPlatform();
+        GlobalKeys = new Term.GlobalKeys(Platform.GlobalHotkeys, FireGlobalAction);
 
         // The platform appearance probe has to be installed before the first config load:
         // "window-theme = system" resolves through it.
-        Term.SystemAppearance.UsesLightTheme = Term.WindowsSystemTheme.UsesLightTheme;
+        Term.SystemAppearance.UsesLightTheme = () => Platform.SystemAppearance.UsesLightTheme;
 
         // The bundled faces have to be known to DirectWrite before any window (and with it
         // Win2D's text stack) exists, or the terminal falls back to a system font even though
@@ -147,7 +173,7 @@ public partial class App : Application
         Term.Tap.Enabled = config.DebugTap || Environment.GetEnvironmentVariable("GUI_TAP") is "1";
 
         // A XAML fail-fast leaves no managed stack, so ask Windows for a full dump.
-        if (config.CrashDumps) Term.CrashDump.Enable();
+        if (config.CrashDumps) Platform.CrashDumps.Enable();
 
         UnhandledException += (_, args) =>
         {
@@ -249,7 +275,7 @@ public partial class App : Application
             // another application has the focus, so the set is registered here rather than
             // when a window or the drop-down is first shown.
             Term.QuickTerminal.Install(_config);
-            Term.GlobalKeys.Apply(_config);
+            GlobalKeys.Apply(_config);
             ListenForSystemTheme();
 
             // Read the shell's icon while the first window is still being built: the chip of a

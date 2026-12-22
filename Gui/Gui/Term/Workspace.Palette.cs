@@ -136,7 +136,7 @@ public sealed partial class Workspace
         else
         {
             _config.WindowThemeMode = "system";
-            Theme.WindowLight = SystemAppearance.UsesLightTheme();
+            Theme.WindowLight = App.Platform.SystemAppearance.UsesLightTheme;
         }
         _config.WindowLight = Theme.WindowLight;
 
@@ -183,7 +183,7 @@ public sealed partial class Workspace
     internal void ApplySystemTheme()
     {
         if (_config.WindowThemeMode != "system") return;
-        bool light = SystemAppearance.UsesLightTheme();
+        bool light = App.Platform.SystemAppearance.UsesLightTheme;
         if (light == _config.WindowLight && light == Theme.WindowLight) return;
 
         Theme.WindowLight = light;
@@ -3044,7 +3044,7 @@ public sealed partial class Workspace
         switch (action)
         {
             case "copy":
-                ClipboardAccess.CopyText(path);
+                App.Platform.Clipboard.TryWriteText(path);
                 break;
             case "paste":
                 pane.PasteString(path);
@@ -3068,7 +3068,7 @@ public sealed partial class Workspace
     {
         string text = Diag.ReadAll();
         if (text.Length == 0) return;
-        ClipboardAccess.CopyText(text);
+        App.Platform.Clipboard.TryWriteText(text);
     }
 
     /// <summary>Copies the focused tab's title ("copy_title_to_clipboard").</summary>
@@ -3077,14 +3077,14 @@ public sealed partial class Workspace
         if (_tabs.Count == 0) return;
         string title = _tabs[_active].Focused?.Title ?? _tabs[_active].Title;
         if (title.Length == 0) return;
-        ClipboardAccess.CopyText(title);
+        App.Platform.Clipboard.TryWriteText(title);
     }
 
     private void EnableCrashDumps()
     {
-        bool enabled = CrashDump.Enable();
+        bool enabled = App.Platform.CrashDumps.Enable();
         Diag.Log("crashdump", enabled
-            ? $"full dumps enabled in {CrashDump.DumpFolder}"
+            ? $"full dumps enabled in {App.Platform.CrashDumps.DumpFolder}"
             : "could not enable crash dumps");
     }
 }

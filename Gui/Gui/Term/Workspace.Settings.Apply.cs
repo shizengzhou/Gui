@@ -312,7 +312,7 @@ public sealed partial class Workspace
 
         public void RevealPath(string path) => Workspace.RevealPath(path);
 
-        public void CopyText(string text) => ClipboardAccess.TryWriteText(text);
+        public void CopyText(string text) => App.Platform.Clipboard.TryWriteText(text);
 
         public Task<string?> PickBackgroundImageAsync() => _ws.PickBackgroundImageAsync();
 
