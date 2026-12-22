@@ -53,6 +53,50 @@ public static class HoverNative
 {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int command);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after,
+        int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern IntPtr SetFocus(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint attach, uint attachTo, bool on);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool PeekMessage(out MSG msg, IntPtr hwnd,
+        uint min, uint max, uint remove);
+    [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int x, y; }
+    [StructLayout(LayoutKind.Sequential)] public struct MSG {
+        public IntPtr hwnd; public uint message; public UIntPtr wParam, lParam;
+        public uint time; public POINT pt;
+    }
+    // SetForegroundWindow is refused while another process owns the foreground; sharing its
+    // input queue for the call lets the window take it, and the window has to be on top so
+    // the measured pixels show it rather than whatever was covering it.
+    public static bool ForceForeground(IntPtr hwnd) {
+        MSG msg;
+        PeekMessage(out msg, IntPtr.Zero, 0, 0, 0);
+        for (int attempt = 0; attempt < 20; attempt++) {
+            if (GetForegroundWindow() == hwnd) return true;
+            if (IsIconic(hwnd)) ShowWindow(hwnd, 9);
+            SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040);
+            IntPtr foreground = GetForegroundWindow();
+            uint pid;
+            uint foregroundThread = GetWindowThreadProcessId(foreground, out pid);
+            uint current = GetCurrentThreadId();
+            bool attached = foregroundThread != 0 && foregroundThread != current &&
+                AttachThreadInput(current, foregroundThread, true);
+            try {
+                BringWindowToTop(hwnd);
+                SetForegroundWindow(hwnd);
+                SetFocus(hwnd);
+            } finally {
+                if (attached) AttachThreadInput(current, foregroundThread, false);
+            }
+            if (GetForegroundWindow() == hwnd) return true;
+            System.Threading.Thread.Sleep(100);
+        }
+        return false;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct MOUSEINPUT { public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
@@ -173,7 +217,7 @@ if ($hwnd -eq 0) {
     exit 1
 }
 
-[void][HoverNative]::SetForegroundWindow($hwnd)
+$null = [HoverNative]::ForceForeground($hwnd)
 Start-Sleep -Milliseconds 1500
 
 $failed = $false
@@ -205,7 +249,7 @@ try {
     # Deactivating raises no PointerExited for the button; the chip must clear anyway.
     $form = New-Object System.Windows.Forms.Form
     $form.Show()
-    [void][HoverNative]::SetForegroundWindow($form.Handle)
+    $null = [HoverNative]::ForceForeground($form.Handle)
     Start-Sleep -Milliseconds 600
     $cleared = Get-Pixel $probeX $probeY
     if ($cleared -ne $resting) {
@@ -217,9 +261,8 @@ try {
     $form.Close()
     $form.Dispose()
     $form = $null
-    [void][HoverNative]::SetForegroundWindow($hwnd)
     Start-Sleep -Milliseconds 400
-    if ([HoverNative]::GetForegroundWindow() -ne $hwnd) { throw 'could not bring the window to the foreground' }
+    if (-not [HoverNative]::ForceForeground($hwnd)) { throw 'could not bring the window to the foreground' }
 
     # The click has to land as a click: if the window was not active it only activates, the
     # tab never opens, and the move below would exercise the ordinary pointer-exit path. The
@@ -248,7 +291,7 @@ try {
     $failed = $true
 } finally {
     if ($form) {
-        [void][HoverNative]::SetForegroundWindow($hwnd)
+        $null = [HoverNative]::ForceForeground($hwnd)
         $form.Close()
         $form.Dispose()
     }

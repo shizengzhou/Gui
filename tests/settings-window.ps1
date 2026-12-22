@@ -45,6 +45,46 @@ using System.Runtime.InteropServices;
 public static class SettingsWindowProbe {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr handle);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr handle);
+    [DllImport("user32.dll")] public static extern IntPtr SetFocus(IntPtr handle);
+    [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint attach, uint attachTo, bool on);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr handle, out uint pid);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr handle);
+    [DllImport("user32.dll")] public static extern bool PeekMessage(out MSG msg, IntPtr handle,
+        uint min, uint max, uint remove);
+    [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int x, y; }
+    [StructLayout(LayoutKind.Sequential)] public struct MSG {
+        public IntPtr hwnd; public uint message; public UIntPtr wParam, lParam;
+        public uint time; public POINT pt;
+    }
+    // SetForegroundWindow is refused while another process owns the foreground; sharing its
+    // input queue for the call lets the window take the keyboard the synthetic keys target.
+    public static bool ForceForeground(IntPtr handle) {
+        MSG msg;
+        PeekMessage(out msg, IntPtr.Zero, 0, 0, 0);
+        for (int attempt = 0; attempt < 20; attempt++) {
+            if (GetForegroundWindow() == handle) return true;
+            if (IsIconic(handle)) ShowWindow(handle, 9);
+            SetWindowPos(handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040);
+            IntPtr foreground = GetForegroundWindow();
+            uint pid;
+            uint foregroundThread = GetWindowThreadProcessId(foreground, out pid);
+            uint current = GetCurrentThreadId();
+            bool attached = foregroundThread != 0 && foregroundThread != current &&
+                AttachThreadInput(current, foregroundThread, true);
+            try {
+                BringWindowToTop(handle);
+                SetForegroundWindow(handle);
+                SetFocus(handle);
+            } finally {
+                if (attached) AttachThreadInput(current, foregroundThread, false);
+            }
+            if (GetForegroundWindow() == handle) return true;
+            System.Threading.Thread.Sleep(100);
+        }
+        return false;
+    }
     [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr parent, EnumProc cb, IntPtr l);
     public delegate bool EnumProc(IntPtr handle, IntPtr param);
     public static IntPtr[] Children(IntPtr parent) {
@@ -145,19 +185,14 @@ function Get-TabCount([IntPtr]$handle) {
 }
 
 function Focus-Window([IntPtr]$handle) {
-    $topmost = New-Object IntPtr(-1)
-    $flags = 0x0001 -bor 0x0002 -bor 0x0040 # no size, no move, show
-    [SettingsWindowProbe]::ShowWindow($handle, 9) | Out-Null # SW_RESTORE
-    [SettingsWindowProbe]::SetWindowPos($handle, $topmost, 0, 0, 0, 0, $flags) | Out-Null
-    [SettingsWindowProbe]::SwitchToThisWindow($handle, $true)
-    [SettingsWindowProbe]::SetForegroundWindow($handle) | Out-Null
+    return [SettingsWindowProbe]::ForceForeground($handle)
 }
 
 # Synthetic keys only reach an activated window here, and the first chord after launch can
 # miss while the pane is still wiring its shell. Every step re-activates and retries.
 function Open-Settings([IntPtr]$handle, [int]$processId) {
     for ($attempt = 1; $attempt -le 5; $attempt++) {
-        Focus-Window $handle
+        $null = Focus-Window $handle
         # The foreground switch lands a moment after the call; a chord sent in that gap goes
         # to whatever still owns the keyboard.
         Start-Sleep -Milliseconds 500
@@ -204,7 +239,7 @@ try {
     if ($process.MainWindowHandle -eq 0) { throw 'the window did not appear' }
     $handle = $process.MainWindowHandle
     Start-Sleep -Seconds 6
-    Focus-Window $handle
+    $null = Focus-Window $handle
     [SettingsWindowProbe]::Click($handle)
     Start-Sleep -Milliseconds 600
 
@@ -240,7 +275,7 @@ try {
         # switch would edit the user's own config to prove a path this check does not own.
 
         # A second request reuses the window instead of opening another one.
-        Focus-Window $handle
+        $null = Focus-Window $handle
         Start-Sleep -Milliseconds 500
         [System.Windows.Forms.SendKeys]::SendWait('^,')
         if (-not (Wait-SettingsWindowCount $process.Id 1)) {
@@ -256,7 +291,7 @@ try {
         # keep the --language=en launch flag: a settings window that reloads without it would
         # switch the whole process to the system language and the tab chips would lose their
         # English automation names.
-        Focus-Window $handle
+        $null = Focus-Window $handle
         Start-Sleep -Milliseconds 500
         if ([SettingsWindowProbe]::GetForegroundWindow() -ne $handle) {
             Write-Host 'SKIP: the foreground did not move to the terminal window; reload check skipped'

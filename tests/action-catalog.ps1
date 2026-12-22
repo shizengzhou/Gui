@@ -42,12 +42,53 @@ if (-not ('ActionCatalogWindow' -as [type])) {
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 public static class ActionCatalogWindow {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr handle);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr handle, int command);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr handle, IntPtr after,
         int x, int y, int width, int height, uint flags);
-    [DllImport("user32.dll")] public static extern void SwitchToThisWindow(IntPtr handle, bool alt);
+    [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr handle);
+    [DllImport("user32.dll")] public static extern IntPtr SetFocus(IntPtr handle);
+    [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint attach, uint attachTo, bool on);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr handle, out uint pid);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr handle);
+    [DllImport("user32.dll")] public static extern bool PeekMessage(out MSG msg, IntPtr handle,
+        uint min, uint max, uint remove);
+    [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int x, y; }
+    [StructLayout(LayoutKind.Sequential)] public struct MSG {
+        public IntPtr hwnd; public uint message; public UIntPtr wParam, lParam;
+        public uint time; public POINT pt;
+    }
+    // SetForegroundWindow is refused while another process owns the foreground; sharing its
+    // input queue for the call lets the window take the keyboard the synthetic keys target.
+    public static bool ForceForeground(IntPtr handle) {
+        MSG msg;
+        PeekMessage(out msg, IntPtr.Zero, 0, 0, 0);
+        for (int attempt = 0; attempt < 20; attempt++) {
+            if (GetForegroundWindow() == handle) return true;
+            if (IsIconic(handle)) ShowWindow(handle, 9);
+            SetWindowPos(handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040);
+            IntPtr foreground = GetForegroundWindow();
+            uint pid;
+            uint foregroundThread = GetWindowThreadProcessId(foreground, out pid);
+            uint current = GetCurrentThreadId();
+            bool attached = foregroundThread != 0 && foregroundThread != current &&
+                AttachThreadInput(current, foregroundThread, true);
+            try {
+                BringWindowToTop(handle);
+                SetForegroundWindow(handle);
+                SetFocus(handle);
+            } finally {
+                if (attached) AttachThreadInput(current, foregroundThread, false);
+            }
+            if (GetForegroundWindow() == handle) return true;
+            Thread.Sleep(100);
+        }
+        return false;
+    }
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern void mouse_event(uint flag, uint dx, uint dy,
         uint data, UIntPtr extra);
@@ -122,19 +163,14 @@ function Test-PaletteOpen([IntPtr]$handle) {
 }
 
 function Focus-Window([IntPtr]$handle) {
-    $topmost = New-Object IntPtr(-1)
-    $flags = 0x0001 -bor 0x0002 -bor 0x0040 # no size, no move, show
-    [ActionCatalogWindow]::ShowWindow($handle, 9) | Out-Null # SW_RESTORE
-    [ActionCatalogWindow]::SetWindowPos($handle, $topmost, 0, 0, 0, 0, $flags) | Out-Null
-    [ActionCatalogWindow]::SwitchToThisWindow($handle, $true)
-    [ActionCatalogWindow]::SetForegroundWindow($handle) | Out-Null
+    return [ActionCatalogWindow]::ForceForeground($handle)
 }
 
 # Synthetic keys only reach an activated window here, and the first chord after launch can
 # miss while the pane is still wiring its shell. Every step re-activates and retries.
 function Open-Palette([IntPtr]$handle) {
     for ($attempt = 1; $attempt -le 5; $attempt++) {
-        Focus-Window $handle
+        $null = Focus-Window $handle
         [System.Windows.Forms.SendKeys]::SendWait('^+p')
         Start-Sleep -Milliseconds 900
         if (Test-PaletteOpen $handle) { return $true }
@@ -174,7 +210,7 @@ try {
     if ($process.MainWindowHandle -eq 0) { throw 'the window did not appear' }
     $handle = $process.MainWindowHandle
     Start-Sleep -Seconds 6
-    Focus-Window $handle
+    $null = Focus-Window $handle
     [ActionCatalogWindow]::Click($handle)
     Start-Sleep -Milliseconds 600
 
@@ -238,7 +274,7 @@ try {
     }
 
     # The default chord reaches the same registry.
-    Focus-Window $handle
+    $null = Focus-Window $handle
     [System.Windows.Forms.SendKeys]::SendWait('^+t')
     if (-not (Wait-TabCount $handle ($tabsBefore + 2))) {
         Write-Host "FAIL: Ctrl+Shift+T left $(Get-TabCount $handle) tabs, expected $($tabsBefore + 2)"
