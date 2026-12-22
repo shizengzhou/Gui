@@ -15,8 +15,6 @@
   <!-- Compile the shipped P/Invoke declarations and cell reader themselves, not a copy, so the
        benchmark follows the product's hot path instead of drifting from it. -->
   <ItemGroup>
-    <Compile Include="../../Gui/Gui/Term/GhosttyNative.cs" Link="GhosttyNative.cs" />
-    <Compile Include="../../Gui/Gui/Term/CellText.cs" Link="CellText.cs" />
-    <Compile Include="../../Gui/Gui/Term/TerminalTheme.cs" Link="TerminalTheme.cs" />
+    <ProjectReference Include="../../Gui/Gui.Core/Gui.Core.csproj" />
   </ItemGroup>
 </Project>

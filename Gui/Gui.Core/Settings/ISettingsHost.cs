@@ -1,4 +1,5 @@
-﻿using System.Threading.Tasks;
+﻿using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace Gui.Term;
 
@@ -15,6 +16,12 @@ internal interface ISettingsHost
 
     /// <summary>The config file SaveValue/SaveList write to.</summary>
     string ConfigFile { get; }
+
+    /// <summary>The platform's default "font-family" when the config leaves it unset.</summary>
+    string DefaultFontFamily { get; }
+
+    /// <summary>The monospace families the platform offers for the terminal.</summary>
+    IReadOnlyList<FontFamilyChoice> MonospaceFontFamilies();
 
     /// <summary>How action labels are rendered for the current tab placement.</summary>
     ActionLabelContext LabelContext { get; }

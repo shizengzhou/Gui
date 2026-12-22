@@ -111,10 +111,10 @@ internal sealed partial class TerminalSettingsViewModel : SettingsPageViewModel
             });
 
         FontFamily = new Setting<string>(
-            () => Cfg.FontFamily.Length > 0 ? Cfg.FontFamily : FontCache.DefaultFamily,
+            () => Cfg.FontFamily.Length > 0 ? Cfg.FontFamily : Host.DefaultFontFamily,
             family =>
             {
-                string name = family.Length > 0 ? family : FontCache.DefaultFamily;
+                string name = family.Length > 0 ? family : Host.DefaultFontFamily;
                 Cfg.FontFamily = name;
                 Cfg.FontFamilies.Clear();
                 Cfg.FontFamilies.Add(name);
@@ -241,8 +241,7 @@ internal sealed partial class TerminalSettingsViewModel : SettingsPageViewModel
             });
     }
 
-    internal IReadOnlyList<FontCache.FontFamilyChoice> FontFamilies =>
-        FontCache.MonospaceFamilies(FontCache.DefaultFamily);
+    internal IReadOnlyList<FontFamilyChoice> FontFamilies => Host.MonospaceFontFamilies();
 
     public IReadOnlyList<string> NewTabProfileNames => _newTabProfileNames;
     public bool HasNewTabProfile => _newTabProfileNames.Count > 0;

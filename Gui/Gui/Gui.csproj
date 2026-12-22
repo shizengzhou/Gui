@@ -94,8 +94,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Gui.Core\Gui.Core.csproj" />
     <!-- Build the companion CLI with the app and ship it next to Gui.exe. ReferenceOutputAssembly
-         keeps it out of the WinUI app's references; the CLI links the config sources itself. -->
+         keeps it out of the WinUI app's references; the CLI references Gui.Core and links
+         the Windows font sources itself. -->
     <ProjectReference Include="..\Gui.Cli\Gui.Cli.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 

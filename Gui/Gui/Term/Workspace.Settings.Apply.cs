@@ -27,7 +27,7 @@ public sealed partial class Workspace
     }
 
     /// <summary>Every installed monospaced family plus the bundled face, cached in FontCache.</summary>
-    private static IReadOnlyList<FontCache.FontFamilyChoice> MonospaceFontFamilies() =>
+    private static IReadOnlyList<FontFamilyChoice> MonospaceFontFamilies() =>
         FontCache.MonospaceFamilies(DefaultFontFamily);
 
     /// <summary>The command palette's language picker uses the same save-and-reload path.</summary>
@@ -254,6 +254,9 @@ public sealed partial class Workspace
 
         public Config Config => _ws._config;
         public string ConfigFile => Term.Config.ConfigFile();
+        public string DefaultFontFamily => FontCache.DefaultFamily;
+        public IReadOnlyList<FontFamilyChoice> MonospaceFontFamilies() =>
+            FontCache.MonospaceFamilies(FontCache.DefaultFamily);
         public ActionLabelContext LabelContext => _ws.LabelContext;
         public string CurrentTabPosition => _ws._placement switch
         {

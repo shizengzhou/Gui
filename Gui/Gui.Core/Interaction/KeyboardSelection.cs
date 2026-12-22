@@ -1,5 +1,4 @@
 ﻿using System;
-using Windows.System;
 
 namespace Gui.Term;
 
@@ -16,10 +15,10 @@ internal static class KeyboardSelection
     /// selection's moving endpoint and later plain arrow keys continue from there. Vertical
     /// movement has no shell equivalent and forwards nothing.
     /// </summary>
-    public static VirtualKey? CursorSyncKey(int dx, int dy, bool fromCursor)
+    public static TerminalKey? CursorSyncKey(int dx, int dy, bool fromCursor)
     {
         if (!fromCursor || dy != 0 || dx == 0) return null;
-        return dx < 0 ? VirtualKey.Left : VirtualKey.Right;
+        return dx < 0 ? TerminalKey.ArrowLeft : TerminalKey.ArrowRight;
     }
 
     /// <summary>

@@ -6,11 +6,19 @@ This file provides guidance to CodeBuddy Code when working with code in this rep
 
 ```
 Gui.slnx                          # solution (new XML .slnx format), platforms: ARM64 / x64 / x86
-Gui/Gui/                          # WinUI 3 application project (Gui.csproj) — the only project
+Gui/Gui.Core/                     # platform-neutral layer (Gui.Core.csproj, net10.0, AnyCPU)
+  Config/                         #   config parser/schema, terminal profiles
+  Interaction/                    #   selection, palette and pointer rules
+  Keys/                           #   TerminalKey, KeyMap, keybinds, action catalog
+  Settings/                       #   settings view models (no UI types)
+  Terminal/                       #   GhosttyNative, themes, snapshots, IPC, window state
+  Text/                           #   cell widths, box drawing, block elements, font catalog
+  Theme/                          #   ThemeTokens design tokens, TerminalTheme, Contrast, Rgba
+  Diag.cs, Strings.cs             #   startup/crash logging and localized strings
+Gui/Gui/                          # WinUI 3 application project (Gui.csproj) — references Gui.Core
   App.xaml(.cs)                   # Application entry point; resolves config/theme, creates MainWindow
   MainWindow.xaml(.cs)            # thin shell: sizes/centers the window, attaches the Workspace
-  Diag.cs                         # startup/crash logging (%TEMP%\gui-startup.log)
-  Term/                           # the terminal application (see the table below)
+  Term/                           # the WinUI/Windows half of the terminal app (see the table below)
   Assets/app.ico                  # app icon, embedded in Gui.exe and the setup
   Assets/Fonts/                   # bundled Symbols Nerd Font icon face
   Assets/Themes/light|dark/       # ~890 bundled Ghostty themes, split by background brightness
@@ -27,11 +35,19 @@ SDK (`WindowsAppSDKSelfContained=true`), the same deployment shape as the native
 was ported from. There is no MSIX, no deploy step and no `shell:AppsFolder` activation: building
 the project and running the exe is the whole story.
 
+`Gui.Core` holds everything that has no UI or Windows dependency so another front end can reuse
+it; the WinUI app supplies the platform half (`WindowsKeyMap`, `WindowsFontCatalog`,
+`WindowsSystemTheme`, and `Term/Theme.cs`, the `Windows.UI.Color` facade over `ThemeTokens`).
+`tests/Gui.LogicTests/CoreBoundaryTests.cs` fails if a WinUI/WinRT/Windows SDK reference leaks
+into `Gui.Core`'s assembly references. The app, the CLI and the test projects reference
+`Gui.Core` as a project instead of linking its sources.
+
 ## Commands
 
 Always pass an explicit `Platform` (x64 is the practical default); the solution has no AnyCPU
-configuration and the csproj `Platforms` are `x86;x64;ARM64`. The RuntimeIdentifier follows
-`Platform` (`win-x64` / `win-x86` / `win-arm64`), so the output lands in a RID subfolder.
+configuration and the app/CLI csproj `Platforms` are `x86;x64;ARM64` (`Gui.Core` builds AnyCPU
+and the solution maps each platform onto it). The RuntimeIdentifier follows `Platform`
+(`win-x64` / `win-x86` / `win-arm64`), so the output lands in a RID subfolder.
 `x86` builds but has no native core, so it is not packageable — see
 "Native dependency: libghostty-vt".
 
@@ -108,7 +124,7 @@ dotnet run --project tests/Gui.PerfTests -c Release
 # The action catalog's parity, from the outside: the palette must list every catalog row
 # with the chord the key map leaves active, the New Tab row must add a tab when clicked, and
 # the Ctrl+Shift+T default chord must run the same registry. The rows and the shortcut
-# groups come from one table (Term/ActionCatalog.cs), so a missing entry fails only here.
+# groups come from one table (Gui.Core/Keys/ActionCatalog.cs), so a missing entry fails only here.
 ./tests/action-catalog.ps1
 
 # Tab rename, from the outside: the tab menu's Rename row opens the same text prompt as the
@@ -168,23 +184,27 @@ dotnet run --project tests/Gui.PerfTests -c Release
 ./native/get-ghostty-vt.ps1
 ```
 
-`tests/Gui.AbiTests` compiles the real `Term/GhosttyNative.cs` and verifies every struct
+`tests/Gui.AbiTests` compiles the real `Gui.Core/Terminal/GhosttyNative.cs` (through the
+`Gui.Core` project reference) and verifies every struct
 layout and option constant against `ghostty_type_json()` from
 `Gui/Gui/native/x64/ghostty-vt.dll`. It then runs a behavioural smoke check on the same DLL:
 a terminal is fed 5,000 lines (CRLF, plus a bare-LF run that must wrap into more rows) and the
 scrollback caps are asserted through `ghostty_terminal_set` / `ghostty_terminal_get`. Set `GUI_GHOSTTY_DLL` to test a different
 build of the DLL. Exit code 0 = pass, 1 = ABI mismatch.
 
-`tests/Gui.LogicTests` compiles the shipped sources themselves — the config parser and schema,
+`tests/Gui.LogicTests` references `Gui.Core` — the config parser and schema,
 the key map and its bindings, the theme helpers, the cell-width rules, shell integration and
-profile discovery, the OSC 7501 tracker, window state, the IPC protocol and the CLI's commands
-— so a test breaks when the code it covers breaks. It covers the config surface, keybindings,
+profile discovery, the OSC 7501 tracker, window state, the IPC protocol — and links the few
+Windows-only sources that stay in the app (`WindowsKeyMap`, `WindowsSystemTheme`, `DragBar`,
+`GlobalHotkey`, `RegistryPath`) plus the CLI's commands, so a test breaks when the code it
+covers breaks. It covers the config surface, keybindings,
 theme resolution, cell widths, the pointer's click-repeat and drag rules, the log level
-parsing and the UTF-8 BOM + CRLF rule for every source file in the repo. A DirectWrite
-shaping test also proves the OpenType tag packed for `font-feature` is one the renderer
-accepts: Arial's `smcp` changes the glyph, while a byte-swapped tag is silently dropped.
+parsing, the UTF-8 BOM + CRLF rule for every source file in the repo and the `Gui.Core`
+boundary (`CoreBoundaryTests`: no WinUI/WinRT/Windows SDK references in the core assembly). A
+DirectWrite shaping test also proves the OpenType tag packed for `font-feature` is one the
+renderer accepts: Arial's `smcp` changes the glyph, while a byte-swapped tag is silently dropped.
 
-`tests/Gui.PerfTests` is the release performance harness: it compiles the same
+`tests/Gui.PerfTests` is the release performance harness: it references `Gui.Core` for the same
 `GhosttyNative.cs` / `CellText.cs` the app uses and measures parse throughput for plain, SGR and
 Unicode output, the cost of the per-frame render-state walk (rows, cells, style, colours, text)
 and scrollback trimming plus the retained private bytes. `--only <prefix>` limits a run,
@@ -271,7 +291,7 @@ compile.
 
 ## Diagnostics
 
-`Diag.cs` writes one record per line to `%TEMP%\gui-startup.log`:
+`Gui.Core/Diag.cs` writes one record per line to `%TEMP%\gui-startup.log`:
 
 ```
 2026-11-05 22:05:08.319 INFO  [tap] in 30 | 1B 5B 3F 32 35 6C ... |.[?25l...|
@@ -301,17 +321,18 @@ resulting cell grid is drawn with Win2D.
 
 | Path | Role |
 | --- | --- |
-| `Term/Config.cs` | Ghostty-shaped text config in `%APPDATA%\gui\config` |
-| `Term/Theme.cs` | Design tokens; two app palettes plus a separately resolved window palette |
-| `Term/TerminalTheme.cs` | Loads bundled and user Ghostty themes into a 256-color palette |
+| `Gui.Core/Config/Config.cs` | Ghostty-shaped text config in `%APPDATA%\gui\config` |
+| `Gui.Core/Theme/ThemeTokens.cs` (+ `Term/Theme.cs`) | Design tokens; two app palettes plus a separately resolved window palette (WinUI colour facade in the app) |
+| `Gui.Core/Theme/TerminalTheme.cs` | Loads bundled and user Ghostty themes into a 256-color palette |
 | `Term/TerminalSession.cs` | libghostty-vt facade + ConPTY + shell process + reader thread |
 | `Term/ConPty.cs` | `CreatePseudoConsole` + `CreateProcess`, pipe reader/writer |
-| `Term/GhosttyNative.cs` | P/Invoke surface for `ghostty-vt.dll` |
-| `Term/ShellIntegration.cs` | PowerShell and bash prompt hooks (OSC 133 + OSC 7) and the OSC 133 mark parser |
+| `Gui.Core/Terminal/GhosttyNative.cs` | P/Invoke surface for `ghostty-vt.dll` |
+| `Gui.Core/Terminal/ShellIntegration.cs` | PowerShell and bash prompt hooks (OSC 133 + OSC 7) and the OSC 133 mark parser |
 | `Term/ShellProfiles.cs` | Git for Windows' own `bash.exe`, found through the registry the way Windows Terminal finds it |
 | `Assets/shell/bash.bash` | The bash rc file: login profile, prompt marks, OSC 7 from `PROMPT_COMMAND`, `PS0` command mark |
-| `Term/KeyMap.cs` | `VirtualKey` → libghostty-vt physical key codes |
-| `Term/ActionCatalog.cs` | One entry per action a `keybind` line can name: id, label, shortcut hint, palette membership, shortcut group, `all:` scope and `performable:` precondition |
+| `Gui.Core/Keys/KeyMap.cs` (+ `Keys/TerminalKey.cs`) | Platform-neutral key identity → libghostty-vt physical key codes |
+| `Term/WindowsKeyMap.cs` | `VirtualKey` → `TerminalKey` and the active layout's text/unshifted codepoint |
+| `Gui.Core/Keys/ActionCatalog.cs` | One entry per action a `keybind` line can name: id, label, shortcut hint, palette membership, shortcut group, `all:` scope and `performable:` precondition |
 | `Term/ShellIcon.cs` | Extracts the shell's own icon for the pane header / tab chip; used as Windows supplies it — never recolored per theme, and no plate or outline is put behind it |
 | `Term/TerminalRenderer.cs` | Win2D renderer for a render state |
 | `Term/TerminalPane.cs` (+ `.Search`, `.Input`, `.Mouse` partials) | One terminal surface: frame, header, session, selection, focus |
@@ -468,7 +489,7 @@ choices still reach the terminal windows through the usual broadcast.
 The quick terminal (the palette's Quick terminal row, or a `global:` keybind the user adds)
 is a second, frameless window anchored to a screen edge that is hidden rather than closed, so
 its shell and scrollback survive between toggles.
-`Term/QuickTerminal.cs` owns it, `Term/QuickTerminalGeometry.cs` (no WinRT types, covered by
+`Term/QuickTerminal.cs` owns it, `Gui.Core/Terminal/QuickTerminalGeometry.cs` (no WinRT types, covered by
 `tests/Gui.LogicTests`) decides where it lands.
 
 - The chord is a global keybind: `Keybinds.Global()` reports the `global:` lines still in
@@ -548,7 +569,7 @@ three-dot grab handle could not start a pane drag.
 ## Configuration and theming
 
 `%APPDATA%\gui\config` is ghostty-shaped: one `key = value` per line, `#` starts a comment.
-Every Ghostty 1.4 key is recognized — `Term/ConfigSchema.cs` lists them; some are parsed without
+Every Ghostty 1.4 key is recognized — `Gui.Core/Config/ConfigSchema.cs` lists them; some are parsed without
 behavior behind them yet. On top of Ghostty's surface the app adds `tab-position`, `pane-header`
 (`show` / `hidden`, collapsing every pane's header band), `compact`,
 `sidebar-width-left`, `sidebar-width-right` (written by the app when each rail's edge is
@@ -617,7 +638,7 @@ dragged, 120..480), `window-backdrop`, `debug-tap` and `crash-dumps`.
   sequences under it; `global:` / `all:` sequences are rejected; `/` key tables and
   `performable:` are still unsupported. A trigger that is exactly one character outside
   the key-name table is a Unicode codepoint binding (`ctrl+π` → `ctrl+u+03c0`): lookup
-  probes the active layout with `KeyMap.UnshiftedCodepoint` and folds case, with physical
+  probes the active layout with `WindowsKeyMap.UnshiftedCodepoint` and folds case, with physical
   names taking priority. That probe only runs while `_hasCodepoints` is set.
 - Key tables (`keybind = foo/ctrl+a=new_window`, Ghostty 1.3+) are a `BindingSet` per table
   next to the default set in `Keybinds`; a lookup walks the focused surface's stack
@@ -654,7 +675,7 @@ dragged, 120..480), `window-backdrop`, `debug-tap` and `crash-dumps`.
   chord is now encoded to the pane like any other unhandled key (`keyPane.KeyDown`), which is
   what makes both `ctrl+a=` and `ctrl+a=unbind` hand the key to the shell.
 - `text:` sends its value to the shell decoded with the Zig string-literal escapes Ghostty
-  reuses from its config parser (`Term/ActionText.cs`: `\n \r \t \\ \' \" \xNN
+  reuses from its config parser (`Gui.Core/Keys/ActionText.cs`: `\n \r \t \\ \' \" \xNN
   \u{...}`). `csi:` decodes the same escapes and prepends `ESC [`; only `esc:` keeps its
   value literal (upstream behaviour). All three go through `TerminalPane.SendRaw`, which
   writes one `WriteInput` so the
@@ -699,7 +720,7 @@ dragged, 120..480), `window-backdrop`, `debug-tap` and `crash-dumps`.
   A login shell ignores `--rcfile`, so `bash -i -l` (the command Git's Windows Terminal
   profile runs) is rewritten to `--rcfile … -i`: the login flag is dropped and the rc file
   runs `/etc/profile` itself. A WSL launcher cannot open a Windows rc path and is left
-  alone. The wrapper also emits OSC 133 A/B/C/D: `Term/ShellIntegration.cs`'s
+  alone. The wrapper also emits OSC 133 A/B/C/D: `Gui.Core/Terminal/ShellIntegration.cs`'s
   mark parser turns C/D into `TerminalSession.CommandRunning` and an `OnCommandFinished`
   callback. `shell-integration-features` drives the `cursor` (bar cursor at the prompt, with
   `cursor:steady`) and `title` (cwd as the title) parts; `sudo`, `ssh-*` and `path` are parsed
@@ -769,7 +790,7 @@ dragged, 120..480), `window-backdrop`, `debug-tap` and `crash-dumps`.
 
 ### Surface colours
 
-The chrome and the settings page are built from one surface ramp in `Term/Theme.cs`: every
+The chrome and the settings page are built from one surface ramp in `Gui.Core/Theme/ThemeTokens.cs`: every
 layer is the layer under it with a translucent wash on top (`Wash`), never a surface picked
 from a different base. Dark themes lift with white and light themes sink with black, so a
 nested surface keeps moving away from the base in the same direction on both palettes, and a
@@ -845,7 +866,7 @@ libraries and the headers.
   `build-installer.ps1` offers only x64 and ARM64.
 - Upstream tests the x86_64 zip at release and has never run the aarch64 one, and an x64 test
   process cannot load that either, so the ARM64 core is only checked for its PE machine type.
-  `tests/Gui.AbiTests` is what proves `Term/GhosttyNative.cs`, against the x64 DLL.
+  `tests/Gui.AbiTests` is what proves `Gui.Core/Terminal/GhosttyNative.cs`, against the x64 DLL.
 - A new libghostty-vt release may move the ABI, which is exactly what the contract test
   catches: run it after changing the version and expect `GhosttyNative.cs` to need the same
   change.

@@ -11,6 +11,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../Gui/Gui.Core/Gui.Core.csproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
@@ -25,65 +26,16 @@
   <!-- Compile the shipped sources themselves, not copies: the tests must break when the
        real code breaks. None of these files pull in WinUI or Win2D. -->
   <ItemGroup>
-    <Compile Include="../../Gui/Gui/Strings.cs" Link="Strings.cs" />
-    <Compile Include="../../Gui/Gui/Diag.cs" Link="Diag.cs" />
+    <Compile Include="../../Gui/Gui/Term/WindowsSystemTheme.cs" Link="WindowsSystemTheme.cs" />
+    <Compile Include="../../Gui/Gui/Term/WindowsKeyMap.cs" Link="WindowsKeyMap.cs" />
     <Compile Include="../../Gui/Gui.Cli/ShowConfig.cs" Link="ShowConfig.cs" />
     <Compile Include="../../Gui/Gui.Cli/ListKeybinds.cs" Link="ListKeybinds.cs" />
     <Compile Include="../../Gui/Gui.Cli/ThemeCatalog.cs" Link="ThemeCatalog.cs" />
     <Compile Include="../../Gui/Gui.Cli/NewTab.cs" Link="NewTab.cs" />
     <Compile Include="../../Gui/Gui.Cli/Launch.cs" Link="Launch.cs" />
     <Compile Include="../../Gui/Gui.Cli/AppChannel.cs" Link="AppChannel.cs" />
-    <Compile Include="../../Gui/Gui/Term/IpcProtocol.cs" Link="IpcProtocol.cs" />
-    <Compile Include="../../Gui/Gui/Term/RestoreText.cs" Link="RestoreText.cs" />
-    <Compile Include="../../Gui/Gui/Term/SnapshotCache.cs" Link="SnapshotCache.cs" />
-    <Compile Include="../../Gui/Gui/Term/PendingOutput.cs" Link="PendingOutput.cs" />
-    <Compile Include="../../Gui/Gui/Term/BoxDrawing.cs" Link="BoxDrawing.cs" />
     <Compile Include="../../Gui/Gui/Term/DragBar.cs" Link="DragBar.cs" />
-    <Compile Include="../../Gui/Gui/Term/BlockElements.cs" Link="BlockElements.cs" />
-    <Compile Include="../../Gui/Gui/Term/BuiltinGlyphs.cs" Link="BuiltinGlyphs.cs" />
-    <Compile Include="../../Gui/Gui/Term/BuiltinGlyphs.Table.cs" Link="BuiltinGlyphs.Table.cs" />
-    <Compile Include="../../Gui/Gui/Term/Contrast.cs" Link="Contrast.cs" />
-    <Compile Include="../../Gui/Gui/Term/KeyRemap.cs" Link="KeyRemap.cs" />
-    <Compile Include="../../Gui/Gui/Term/FontCatalog.cs" Link="FontCatalog.cs" />
-    <Compile Include="../../Gui/Gui/Term/FontFeatureTag.cs" Link="FontFeatureTag.cs" />
-    <Compile Include="../../Gui/Gui/Term/Config.cs" Link="Config.cs" />
-    <Compile Include="../../Gui/Gui/Term/TerminalProfiles.cs" Link="TerminalProfiles.cs" />
-    <Compile Include="../../Gui/Gui/Term/NewTabLaunch.cs" Link="NewTabLaunch.cs" />
-    <Compile Include="../../Gui/Gui/Term/ClipboardPaths.cs" Link="ClipboardPaths.cs" />
     <Compile Include="../../Gui/Gui/Term/RegistryPath.cs" Link="RegistryPath.cs" />
-    <Compile Include="../../Gui/Gui/Term/KittyImageFit.cs" Link="KittyImageFit.cs" />
-    <Compile Include="../../Gui/Gui/Term/WindowSizeQueries.cs" Link="WindowSizeQueries.cs" />
-    <Compile Include="../../Gui/Gui/Term/ConfigSchema.cs" Link="ConfigSchema.cs" />
-    <Compile Include="../../Gui/Gui/Term/ColorReport.cs" Link="ColorReport.cs" />
-    <Compile Include="../../Gui/Gui/Term/FontStyleNames.cs" Link="FontStyleNames.cs" />
-    <Compile Include="../../Gui/Gui/Term/GhosttyNative.cs" Link="GhosttyNative.cs" />
-    <Compile Include="../../Gui/Gui/Term/KeyMap.cs" Link="KeyMap.cs" />
-    <Compile Include="../../Gui/Gui/Term/ActionText.cs" Link="ActionText.cs" />
-    <Compile Include="../../Gui/Gui/Term/ActionCatalog.cs" Link="ActionCatalog.cs" />
-    <Compile Include="../../Gui/Gui/Term/Keybinds.cs" Link="Keybinds.cs" />
-    <Compile Include="../../Gui/Gui/Term/QuickTerminalGeometry.cs" Link="QuickTerminalGeometry.cs" />
     <Compile Include="../../Gui/Gui/Term/GlobalHotkey.cs" Link="GlobalHotkey.cs" />
-    <Compile Include="../../Gui/Gui/Term/ShellIntegration.cs" Link="ShellIntegration.cs" />
-    <Compile Include="../../Gui/Gui/Term/PaletteSelection.cs" Link="PaletteSelection.cs" />
-    <Compile Include="../../Gui/Gui/Term/PaletteSearch.cs" Link="PaletteSearch.cs" />
-    <Compile Include="../../Gui/Gui/Term/ThemeWindow.cs" Link="ThemeWindow.cs" />
-    <Compile Include="../../Gui/Gui/Term/ProgramStatus.cs" Link="ProgramStatus.cs" />
-    <Compile Include="../../Gui/Gui/Term/TabSelection.cs" Link="TabSelection.cs" />
-    <Compile Include="../../Gui/Gui/Term/TabSeparators.cs" Link="TabSeparators.cs" />
-    <Compile Include="../../Gui/Gui/Term/TerminalTheme.cs" Link="TerminalTheme.cs" />
-    <Compile Include="../../Gui/Gui/Term/Theme.cs" Link="Theme.cs" />
-    <Compile Include="../../Gui/Gui/Term/WideText.cs" Link="WideText.cs" />
-    <Compile Include="../../Gui/Gui/Term/CursorOverlay.cs" Link="CursorOverlay.cs" />
-    <Compile Include="../../Gui/Gui/Term/KeyboardSelection.cs" Link="KeyboardSelection.cs" />
-    <Compile Include="../../Gui/Gui/Term/FontLocale.cs" Link="FontLocale.cs" />
-    <Compile Include="../../Gui/Gui/Term/Surrogates.cs" Link="Surrogates.cs" />
-    <Compile Include="../../Gui/Gui/Term/EmojiPresentation.cs" Link="EmojiPresentation.cs" />
-    <Compile Include="../../Gui/Gui/Term/WindowState.cs" Link="WindowState.cs" />
-    <Compile Include="../../Gui/Gui/Term/RestoredCommand.cs" Link="RestoredCommand.cs" />
-    <Compile Include="../../Gui/Gui/Term/KeybindEdit.cs" Link="KeybindEdit.cs" />
-    <Compile Include="../../Gui/Gui/Term/WordSelection.cs" Link="WordSelection.cs" />
-    <Compile Include="../../Gui/Gui/Term/WrappedSelection.cs" Link="WrappedSelection.cs" />
-    <Compile Include="../../Gui/Gui/Term/PointerGesture.cs" Link="PointerGesture.cs" />
-    <Compile Include="../../Gui/Gui/Term/LinkMatcher.cs" Link="LinkMatcher.cs" />
   </ItemGroup>
 </Project>

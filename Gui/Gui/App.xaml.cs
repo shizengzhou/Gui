@@ -93,6 +93,10 @@ public partial class App : Application
 
     public App()
     {
+        // The platform appearance probe has to be installed before the first config load:
+        // "window-theme = system" resolves through it.
+        Term.SystemAppearance.UsesLightTheme = Term.WindowsSystemTheme.UsesLightTheme;
+
         // The bundled faces have to be known to DirectWrite before any window (and with it
         // Win2D's text stack) exists, or the terminal falls back to a system font even though
         // the font ships next to the exe.

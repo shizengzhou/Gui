@@ -4,7 +4,6 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Threading;
-using Microsoft.Win32;
 
 namespace Gui.Term;
 
@@ -1688,7 +1687,7 @@ public sealed class Config
         else
         {
             WindowThemeMode = "system";
-            WindowLight = SystemUsesLightTheme();
+            WindowLight = SystemAppearance.UsesLightTheme();
         }
     }
 
@@ -2967,22 +2966,6 @@ public sealed class Config
         catch
         {
             // Discovery of the config file is best effort.
-        }
-    }
-
-    /// <summary>Windows' app light/dark setting, used by "window-theme = system".</summary>
-    public static bool SystemUsesLightTheme()
-    {
-        try
-        {
-            using RegistryKey? key = Registry.CurrentUser.OpenSubKey(
-                @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-            object? value = key?.GetValue("AppsUseLightTheme");
-            return value is not int number || number != 0;
-        }
-        catch
-        {
-            return true;
         }
     }
 

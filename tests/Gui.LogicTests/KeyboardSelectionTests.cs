@@ -106,9 +106,9 @@ public class KeyboardSelectionTests
         // the program's real cursor moves with the endpoint and later plain arrows continue
         // from there. Vertical movement and adjustments of an existing mouse selection do
         // not forward keys.
-        Assert.Equal(Windows.System.VirtualKey.Left,
+        Assert.Equal(TerminalKey.ArrowLeft,
             KeyboardSelection.CursorSyncKey(dx: -1, dy: 0, fromCursor: true));
-        Assert.Equal(Windows.System.VirtualKey.Right,
+        Assert.Equal(TerminalKey.ArrowRight,
             KeyboardSelection.CursorSyncKey(dx: 1, dy: 0, fromCursor: true));
         Assert.Null(KeyboardSelection.CursorSyncKey(dx: 0, dy: -1, fromCursor: true));
         Assert.Null(KeyboardSelection.CursorSyncKey(dx: -1, dy: 0, fromCursor: false));

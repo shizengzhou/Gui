@@ -1586,9 +1586,9 @@ public sealed partial class Workspace
         // per surface, so the focused pane's stack is what the lookup walks.
         TerminalPane? keyPane = _tabs.Count > 0 ? _tabs[_active].Focused : null;
         IReadOnlyList<string>? keyTables = keyPane is { HasKeyTables: true } ? keyPane.KeyTableNames : null;
-        uint codepoint = _keybinds.HasCodepoints ? KeyMap.UnshiftedCodepoint(args.Key) : 0;
+        uint codepoint = _keybinds.HasCodepoints ? WindowsKeyMap.UnshiftedCodepoint(args.Key) : 0;
         Func<string, bool>? canPerform = _keybinds.HasPerformable ? _canPerform ??= CanPerform : null;
-        KeybindStep step = _keybinds.Step(_pendingSequence, mods, args.Key,
+        KeybindStep step = _keybinds.Step(_pendingSequence, mods, WindowsKeyMap.ToKey(args.Key),
             out string? sequenceAction, out string sequenceNext, codepoint, keyTables,
             out KeybindMatchInfo sequenceInfo, canPerform);
         switch (step)
@@ -1638,7 +1638,7 @@ public sealed partial class Workspace
 
         // A "keybind" line wins over the built-in chord, and an explicit unbind hands the
         // key back to the shell instead of running the default action.
-        KeybindMatch match = _keybinds.Resolve(mods, args.Key, out string? boundAction, codepoint,
+        KeybindMatch match = _keybinds.Resolve(mods, WindowsKeyMap.ToKey(args.Key), out string? boundAction, codepoint,
             keyTables, out KeybindMatchInfo boundInfo, canPerform);
         if (match == KeybindMatch.Action)
         {

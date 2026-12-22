@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
-using Windows.System;
 
 namespace Gui.Term;
 
@@ -443,7 +442,7 @@ internal sealed class Keybinds
     }
 
     /// <summary>Looks up the chord the event describes, including the "ctrl+plus" spelling.</summary>
-    public KeybindMatch Resolve(int mods, VirtualKey key, out string? action, uint codepoint = 0)
+    public KeybindMatch Resolve(int mods, TerminalKey key, out string? action, uint codepoint = 0)
         => Resolve(mods, key, out action, codepoint, null, out _);
 
     /// <summary>
@@ -452,7 +451,7 @@ internal sealed class Keybinds
     /// is where the winning line lives (null for the default set), which is what the caller
     /// needs to drop a "once" table after it fires.
     /// </summary>
-    public KeybindMatch Resolve(int mods, VirtualKey key, out string? action, uint codepoint,
+    public KeybindMatch Resolve(int mods, TerminalKey key, out string? action, uint codepoint,
         IReadOnlyList<string>? tables, out KeybindMatchInfo info, Func<string, bool>? canPerform = null)
     {
         action = null;
@@ -488,12 +487,12 @@ internal sealed class Keybinds
     /// pends when a longer sequence starts with it, which is Ghostty's rule that a prefix
     /// overrides a plain binding of the same chord.
     /// </summary>
-    public KeybindStep Step(string? pending, int mods, VirtualKey key,
+    public KeybindStep Step(string? pending, int mods, TerminalKey key,
         out string? action, out string next, uint codepoint = 0)
         => Step(pending, mods, key, out action, out next, codepoint, null, out _);
 
     /// <summary>The same step with the surface's active key tables.</summary>
-    public KeybindStep Step(string? pending, int mods, VirtualKey key,
+    public KeybindStep Step(string? pending, int mods, TerminalKey key,
         out string? action, out string next, uint codepoint,
         IReadOnlyList<string>? tables, out KeybindMatchInfo info, Func<string, bool>? canPerform = null)
     {
@@ -726,7 +725,7 @@ internal sealed class Keybinds
     /// The config spelling of a key press, or null when this build cannot name the key. The
     /// settings page uses it to turn a captured press into a "keybind" trigger.
     /// </summary>
-    public static string? Format(int mods, VirtualKey key, uint codepoint = 0)
+    public static string? Format(int mods, TerminalKey key, uint codepoint = 0)
     {
         string? name = KeyName(key);
         if (name is null)
@@ -1005,57 +1004,47 @@ internal sealed class Keybinds
     }
 
     /// <summary>Maps the pressed key to the name the config uses, if we understand it.</summary>
-    private static string? KeyName(VirtualKey key)
+    private static string? KeyName(TerminalKey key)
     {
         int code = (int)key;
 
-        if (code >= (int)VirtualKey.A && code <= (int)VirtualKey.Z)
-            return ((char)('a' + code - (int)VirtualKey.A)).ToString();
-        if (code >= (int)VirtualKey.Number0 && code <= (int)VirtualKey.Number9)
-            return ((char)('0' + code - (int)VirtualKey.Number0)).ToString();
-        if (code >= (int)VirtualKey.NumberPad0 && code <= (int)VirtualKey.NumberPad9)
-            return "kp_" + (char)('0' + code - (int)VirtualKey.NumberPad0);
-        if (code >= (int)VirtualKey.F1 && code <= (int)VirtualKey.F24)
-            return "f" + (code - (int)VirtualKey.F1 + 1);
+        if (key >= TerminalKey.A && key <= TerminalKey.Z)
+            return ((char)('a' + code - (int)TerminalKey.A)).ToString();
+        if (key >= TerminalKey.Digit0 && key <= TerminalKey.Digit9)
+            return ((char)('0' + code - (int)TerminalKey.Digit0)).ToString();
+        if (key >= TerminalKey.Numpad0 && key <= TerminalKey.Numpad9)
+            return "kp_" + (char)('0' + code - (int)TerminalKey.Numpad0);
+        if (key >= TerminalKey.F1 && key <= TerminalKey.F24)
+            return "f" + (code - (int)TerminalKey.F1 + 1);
 
-        switch (key)
+        return key switch
         {
-            case VirtualKey.Left: return "left";
-            case VirtualKey.Right: return "right";
-            case VirtualKey.Up: return "up";
-            case VirtualKey.Down: return "down";
-            case VirtualKey.Home: return "home";
-            case VirtualKey.End: return "end";
-            case VirtualKey.PageUp: return "page_up";
-            case VirtualKey.PageDown: return "page_down";
-            case VirtualKey.Insert: return "insert";
-            case VirtualKey.Delete: return "delete";
-            case VirtualKey.Back: return "backspace";
-            case VirtualKey.Enter: return "enter";
-            case VirtualKey.Tab: return "tab";
-            case VirtualKey.Escape: return "escape";
-            case VirtualKey.Space: return "space";
-            case VirtualKey.Add: return "plus";
-            case VirtualKey.Subtract: return "minus";
-            case VirtualKey.Decimal: return "period";
-            case VirtualKey.Divide: return "slash";
-        }
-
-        // OEM punctuation is named by the glyph on a US layout, which is how the config
-        // spells the same keys.
-        return code switch
-        {
-            0xBB => "plus",
-            0xBD => "minus",
-            0xBC => "comma",
-            0xBE => "period",
-            0xBF => "slash",
-            0xC0 => "backquote",
-            0xDB => "bracket_left",
-            0xDC => "backslash",
-            0xDD => "bracket_right",
-            0xBA => "semicolon",
-            0xDE => "apostrophe",
+            TerminalKey.ArrowLeft => "left",
+            TerminalKey.ArrowRight => "right",
+            TerminalKey.ArrowUp => "up",
+            TerminalKey.ArrowDown => "down",
+            TerminalKey.Home => "home",
+            TerminalKey.End => "end",
+            TerminalKey.PageUp => "page_up",
+            TerminalKey.PageDown => "page_down",
+            TerminalKey.Insert => "insert",
+            TerminalKey.Delete => "delete",
+            TerminalKey.Backspace => "backspace",
+            TerminalKey.Enter => "enter",
+            TerminalKey.Tab => "tab",
+            TerminalKey.Escape => "escape",
+            TerminalKey.Space => "space",
+            TerminalKey.NumpadAdd or TerminalKey.Equal => "plus",
+            TerminalKey.NumpadSubtract or TerminalKey.Minus => "minus",
+            TerminalKey.NumpadDecimal or TerminalKey.Period => "period",
+            TerminalKey.NumpadDivide or TerminalKey.Slash => "slash",
+            TerminalKey.Comma => "comma",
+            TerminalKey.Quote => "apostrophe",
+            TerminalKey.Backquote => "backquote",
+            TerminalKey.BracketLeft => "bracket_left",
+            TerminalKey.BracketRight => "bracket_right",
+            TerminalKey.Backslash => "backslash",
+            TerminalKey.Semicolon => "semicolon",
             _ => null,
         };
     }
@@ -1066,7 +1055,7 @@ internal sealed class Keybinds
     /// it on most layouts. A codepoint binding comes last: Ghostty gives physical keys
     /// priority over codepoints for the same press.
     /// </summary>
-    private IEnumerable<(int Mods, string Name)> Candidates(int mods, VirtualKey key, uint codepoint)
+    private IEnumerable<(int Mods, string Name)> Candidates(int mods, TerminalKey key, uint codepoint)
     {
         string? name = KeyName(key);
         if (name is not null)

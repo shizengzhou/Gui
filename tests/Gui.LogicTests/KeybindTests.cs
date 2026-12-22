@@ -1,7 +1,6 @@
 ﻿using System;
 using System.IO;
 using Gui.Term;
-using Windows.System;
 using Xunit;
 
 namespace Gui.LogicTests;
@@ -42,7 +41,7 @@ public class KeybindTests : IDisposable
     {
         Keybinds binds = Load("keybind = ctrl+shift+y=new_tab");
 
-        Assert.Equal(KeybindMatch.Action, binds.Resolve(CtrlShift, VirtualKey.Y, out string? action));
+        Assert.Equal(KeybindMatch.Action, binds.Resolve(CtrlShift, TerminalKey.Y, out string? action));
         Assert.Equal("new_tab", action);
     }
 
@@ -74,7 +73,7 @@ public class KeybindTests : IDisposable
     {
         Keybinds binds = Load("keybind = ctrl+shift+t=");
 
-        Assert.Equal(KeybindMatch.Unbound, binds.Resolve(CtrlShift, VirtualKey.T, out _));
+        Assert.Equal(KeybindMatch.Unbound, binds.Resolve(CtrlShift, TerminalKey.T, out _));
     }
 
     [Fact]
@@ -119,12 +118,12 @@ public class KeybindTests : IDisposable
     {
         Keybinds binds = Load("keybind = ctrl+plus=increase_font_size:1");
         Assert.Equal(KeybindMatch.Action, binds.Resolve(
-            GhosttyNative.MODS_CTRL | GhosttyNative.MODS_SHIFT, (VirtualKey)0xBB, out string? action));
+            GhosttyNative.MODS_CTRL | GhosttyNative.MODS_SHIFT, TerminalKey.Equal, out string? action));
         Assert.Equal("increase_font_size:1", action);
 
         Keybinds equal = Load("keybind = ctrl+equal=increase_font_size:1");
         Assert.Equal(KeybindMatch.Action, equal.Resolve(
-            GhosttyNative.MODS_CTRL, (VirtualKey)0xBB, out _));
+            GhosttyNative.MODS_CTRL, TerminalKey.Equal, out _));
     }
 
     [Fact]
@@ -132,7 +131,7 @@ public class KeybindTests : IDisposable
     {
         Keybinds binds = Load("keybind = physical:control+shift+t=new_tab");
 
-        Assert.Equal(KeybindMatch.Action, binds.Resolve(CtrlShift, VirtualKey.T, out string? action));
+        Assert.Equal(KeybindMatch.Action, binds.Resolve(CtrlShift, TerminalKey.T, out string? action));
         Assert.Equal("new_tab", action);
     }
 
@@ -142,14 +141,14 @@ public class KeybindTests : IDisposable
         Keybinds binds = Load("keybind = ctrl+a>n=new_tab");
 
         Assert.Equal(KeybindStep.Pending,
-            binds.Step(null, GhosttyNative.MODS_CTRL, VirtualKey.A, out _, out string? next));
+            binds.Step(null, GhosttyNative.MODS_CTRL, TerminalKey.A, out _, out string? next));
         Assert.Equal("ctrl+a", next);
 
         // The first chord alone runs nothing, and it is not a plain binding either.
         Assert.Equal(KeybindMatch.None,
-            binds.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.A, out _));
+            binds.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.A, out _));
 
-        Assert.Equal(KeybindStep.Action, binds.Step(next, 0, VirtualKey.N, out string? action, out _));
+        Assert.Equal(KeybindStep.Action, binds.Step(next, 0, TerminalKey.N, out string? action, out _));
         Assert.Equal("new_tab", action);
     }
 
@@ -159,11 +158,11 @@ public class KeybindTests : IDisposable
         Keybinds binds = Load("keybind = ctrl+a>ctrl+b>c=close_window");
 
         Assert.Equal(KeybindStep.Pending,
-            binds.Step(null, GhosttyNative.MODS_CTRL, VirtualKey.A, out _, out string? one));
+            binds.Step(null, GhosttyNative.MODS_CTRL, TerminalKey.A, out _, out string? one));
         Assert.Equal(KeybindStep.Pending,
-            binds.Step(one, GhosttyNative.MODS_CTRL, VirtualKey.B, out _, out string? two));
+            binds.Step(one, GhosttyNative.MODS_CTRL, TerminalKey.B, out _, out string? two));
         Assert.Equal("ctrl+a>ctrl+b", two);
-        Assert.Equal(KeybindStep.Action, binds.Step(two, 0, VirtualKey.C, out string? action, out _));
+        Assert.Equal(KeybindStep.Action, binds.Step(two, 0, TerminalKey.C, out string? action, out _));
         Assert.Equal("close_window", action);
     }
 
@@ -175,7 +174,7 @@ public class KeybindTests : IDisposable
             "keybind = ctrl+a>n=new_tab");
 
         Assert.Equal(KeybindStep.Pending,
-            binds.Step(null, GhosttyNative.MODS_CTRL, VirtualKey.A, out _, out _));
+            binds.Step(null, GhosttyNative.MODS_CTRL, TerminalKey.A, out _, out _));
         // The overridden single binding is not advertised by the palette or +list-keybinds.
         Assert.DoesNotContain(("ctrl+a", "new_window"), binds.Effective());
     }
@@ -189,11 +188,11 @@ public class KeybindTests : IDisposable
 
         // The sequence is gone, so the chord is a plain binding Resolve answers.
         Assert.Equal(KeybindStep.None,
-            binds.Step(null, GhosttyNative.MODS_CTRL, VirtualKey.A, out _, out _));
+            binds.Step(null, GhosttyNative.MODS_CTRL, TerminalKey.A, out _, out _));
         Assert.Equal(KeybindMatch.Action,
-            binds.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.A, out string? action));
+            binds.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.A, out string? action));
         Assert.Equal("new_window", action);
-        Assert.Equal(KeybindStep.None, binds.Step(null, 0, VirtualKey.N, out _, out _));
+        Assert.Equal(KeybindStep.None, binds.Step(null, 0, TerminalKey.N, out _, out _));
     }
 
     [Fact]
@@ -201,7 +200,7 @@ public class KeybindTests : IDisposable
     {
         Keybinds binds = Load("keybind = ctrl+a>n=new_tab");
 
-        Assert.Equal(KeybindStep.Miss, binds.Step("ctrl+a", 0, VirtualKey.X, out _, out _));
+        Assert.Equal(KeybindStep.Miss, binds.Step("ctrl+a", 0, TerminalKey.X, out _, out _));
     }
 
     [Fact]
@@ -210,7 +209,7 @@ public class KeybindTests : IDisposable
         Keybinds binds = Load("keybind = ctrl+a>n=");
 
         Assert.Equal(KeybindStep.None,
-            binds.Step(null, GhosttyNative.MODS_CTRL, VirtualKey.A, out _, out _));
+            binds.Step(null, GhosttyNative.MODS_CTRL, TerminalKey.A, out _, out _));
     }
 
     [Fact]
@@ -240,7 +239,7 @@ public class KeybindTests : IDisposable
         Keybinds binds = Load("keybind = global:ctrl+a>n=new_tab");
 
         Assert.Equal(KeybindStep.None,
-            binds.Step(null, GhosttyNative.MODS_CTRL, VirtualKey.A, out _, out _));
+            binds.Step(null, GhosttyNative.MODS_CTRL, TerminalKey.A, out _, out _));
         Assert.Empty(binds.Global());
     }
 
@@ -310,14 +309,14 @@ public class KeybindTests : IDisposable
         // Any key that produces π on the active layout resolves to the binding; the probe
         // is handed in so the test does not depend on the machine's keyboard layout.
         Assert.Equal(KeybindMatch.Action,
-            binds.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.Y, out string? action, 0x03C0));
+            binds.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.Y, out string? action, 0x03C0));
         Assert.Equal("open_directory", action);
 
         // Case folding: Π (U+03A0) folds to π, so it matches the same trigger.
         Assert.Equal(KeybindMatch.Action,
-            binds.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.Y, out _, 0x03A0));
+            binds.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.Y, out _, 0x03A0));
         Assert.Equal(KeybindMatch.None,
-            binds.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.Y, out _, 0x03B1));
+            binds.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.Y, out _, 0x03B1));
     }
 
     [Fact]
@@ -329,7 +328,7 @@ public class KeybindTests : IDisposable
 
         // Even when this key produces π, the physical "ctrl+a" binding answers first.
         Assert.Equal(KeybindMatch.Action,
-            binds.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.A, out string? action, 0x03C0));
+            binds.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.A, out string? action, 0x03C0));
         Assert.Equal("open_directory", action);
     }
 
@@ -338,7 +337,7 @@ public class KeybindTests : IDisposable
     {
         Keybinds binds = Load("keybind = ctrl+a>π=open_directory");
 
-        Assert.Equal(KeybindStep.Action, binds.Step("ctrl+a", 0, VirtualKey.Y,
+        Assert.Equal(KeybindStep.Action, binds.Step("ctrl+a", 0, TerminalKey.Y,
             out string? action, out _, 0x03C0));
         Assert.Equal("open_directory", action);
     }
@@ -362,10 +361,10 @@ public class KeybindTests : IDisposable
 
         // Inactive: the default set has no ctrl+a line, so nothing answers.
         Assert.Equal(KeybindMatch.None,
-            binds.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.A, out _, 0, null, out _));
+            binds.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.A, out _, 0, null, out _));
 
         // Active: the table answers, and it reports the table the line came from.
-        Assert.Equal(KeybindMatch.Action, binds.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.A,
+        Assert.Equal(KeybindMatch.Action, binds.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.A,
             out string? action, 0, new[] { "foo" }, out KeybindMatchInfo info));
         Assert.Equal("new_window", action);
         Assert.Equal("foo", info.Table);
@@ -380,11 +379,11 @@ public class KeybindTests : IDisposable
             "keybind = inner/ctrl+a=new_tab");
 
         Assert.Equal(KeybindMatch.Action,
-            binds.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.A, out string? outer, 0, new[] { "outer" }, out _));
+            binds.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.A, out string? outer, 0, new[] { "outer" }, out _));
         Assert.Equal("close_window", outer);
 
         // The innermost table is last in the activation order.
-        Assert.Equal(KeybindMatch.Action, binds.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.A,
+        Assert.Equal(KeybindMatch.Action, binds.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.A,
             out string? inner, 0, new[] { "outer", "inner" }, out _));
         Assert.Equal("new_tab", inner);
 
@@ -393,7 +392,7 @@ public class KeybindTests : IDisposable
             "keybind = ctrl+a=open_directory",
             "keybind = inner/ctrl+a=");
         Assert.Equal(KeybindMatch.Unbound,
-            shadow.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.A, out _, 0, new[] { "inner" }, out _));
+            shadow.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.A, out _, 0, new[] { "inner" }, out _));
     }
 
     [Fact]
@@ -401,12 +400,12 @@ public class KeybindTests : IDisposable
     {
         Keybinds binds = Load("keybind = foo/ctrl+a>n=new_tab");
 
-        Assert.Equal(KeybindStep.None, binds.Step(null, GhosttyNative.MODS_CTRL, VirtualKey.A,
+        Assert.Equal(KeybindStep.None, binds.Step(null, GhosttyNative.MODS_CTRL, TerminalKey.A,
             out _, out _, 0, null, out _));
-        Assert.Equal(KeybindStep.Pending, binds.Step(null, GhosttyNative.MODS_CTRL, VirtualKey.A,
+        Assert.Equal(KeybindStep.Pending, binds.Step(null, GhosttyNative.MODS_CTRL, TerminalKey.A,
             out _, out string? next, 0, new[] { "foo" }, out _));
         Assert.Equal("ctrl+a", next);
-        Assert.Equal(KeybindStep.Action, binds.Step(next, 0, VirtualKey.N,
+        Assert.Equal(KeybindStep.Action, binds.Step(next, 0, TerminalKey.N,
             out string? action, out _, 0, new[] { "foo" }, out KeybindMatchInfo info));
         Assert.Equal("new_tab", action);
         Assert.Equal("foo", info.Table);
@@ -419,7 +418,7 @@ public class KeybindTests : IDisposable
 
         Assert.True(binds.HasTable("foo"));
         Assert.Equal(KeybindMatch.None,
-            binds.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.A, out _, 0, new[] { "foo" }, out _));
+            binds.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.A, out _, 0, new[] { "foo" }, out _));
         Assert.DoesNotContain(("foo/ctrl+a", "new_window"), binds.Effective());
     }
 
@@ -445,12 +444,12 @@ public class KeybindTests : IDisposable
         Assert.True(binds.HasPerformable);
         Assert.Contains(("performable:ctrl+a", "copy_to_clipboard"), binds.Effective());
 
-        Assert.Equal(KeybindMatch.Action, binds.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.A,
+        Assert.Equal(KeybindMatch.Action, binds.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.A,
             out string? action, 0, null, out _, _ => true));
         Assert.Equal("copy_to_clipboard", action);
 
         // The action cannot run, so the key is not consumed by this line.
-        Assert.Equal(KeybindMatch.None, binds.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.A,
+        Assert.Equal(KeybindMatch.None, binds.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.A,
             out _, 0, null, out _, _ => false));
     }
 
@@ -461,7 +460,7 @@ public class KeybindTests : IDisposable
             "keybind = ctrl+a=open_directory",
             "keybind = foo/performable:ctrl+a=copy_to_clipboard");
 
-        Assert.Equal(KeybindMatch.Action, binds.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.A,
+        Assert.Equal(KeybindMatch.Action, binds.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.A,
             out string? action, 0, new[] { "foo" }, out KeybindMatchInfo info, _ => false));
         Assert.Equal("open_directory", action);
         Assert.Null(info.Table);
@@ -472,11 +471,11 @@ public class KeybindTests : IDisposable
     {
         Keybinds binds = Load("keybind = performable:ctrl+a>n=copy_to_clipboard");
 
-        Assert.Equal(KeybindStep.Pending, binds.Step(null, GhosttyNative.MODS_CTRL, VirtualKey.A,
+        Assert.Equal(KeybindStep.Pending, binds.Step(null, GhosttyNative.MODS_CTRL, TerminalKey.A,
             out _, out string? next, 0, null, out _, _ => false));
-        Assert.Equal(KeybindStep.Miss, binds.Step(next, 0, VirtualKey.N,
+        Assert.Equal(KeybindStep.Miss, binds.Step(next, 0, TerminalKey.N,
             out _, out _, 0, null, out _, _ => false));
-        Assert.Equal(KeybindStep.Action, binds.Step(next, 0, VirtualKey.N,
+        Assert.Equal(KeybindStep.Action, binds.Step(next, 0, TerminalKey.N,
             out string? action, out _, 0, null, out _, _ => true));
         Assert.Equal("copy_to_clipboard", action);
     }
@@ -500,13 +499,13 @@ public class KeybindTests : IDisposable
         Assert.Contains(("all:ctrl+a", "new_window"), binds.Effective());
         Assert.True(binds.HasAll);
 
-        Assert.Equal(KeybindMatch.Action, binds.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.A,
+        Assert.Equal(KeybindMatch.Action, binds.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.A,
             out _, 0, null, out KeybindMatchInfo info));
         Assert.True(info.All);
 
         Keybinds plain = Load("keybind = ctrl+a=new_window");
         Assert.False(plain.HasAll);
-        Assert.Equal(KeybindMatch.Action, plain.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.A,
+        Assert.Equal(KeybindMatch.Action, plain.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.A,
             out _, 0, null, out KeybindMatchInfo plainInfo));
         Assert.False(plainInfo.All);
     }
@@ -517,7 +516,7 @@ public class KeybindTests : IDisposable
         Keybinds binds = Load("keybind = global:ctrl+a=new_window");
 
         Assert.Contains(("all:ctrl+a", "new_window"), binds.Effective());
-        Assert.Equal(KeybindMatch.Action, binds.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.A,
+        Assert.Equal(KeybindMatch.Action, binds.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.A,
             out _, 0, null, out KeybindMatchInfo info));
         Assert.True(info.All);
     }
@@ -528,7 +527,7 @@ public class KeybindTests : IDisposable
         Keybinds binds = Load("keybind = all:performable:ctrl+a=copy_to_clipboard");
 
         Assert.Contains(("all:performable:ctrl+a", "copy_to_clipboard"), binds.Effective());
-        Assert.Equal(KeybindMatch.Action, binds.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.A,
+        Assert.Equal(KeybindMatch.Action, binds.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.A,
             out _, 0, null, out KeybindMatchInfo info, _ => true));
         Assert.True(info.All);
         Assert.True(info.Performable);
@@ -541,7 +540,7 @@ public class KeybindTests : IDisposable
 
         Assert.Contains(("physical:ctrl+a", "new_window"), binds.Effective());
         Assert.Equal(KeybindMatch.Action,
-            binds.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.A, out string? action));
+            binds.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.A, out string? action));
         Assert.Equal("new_window", action);
     }
 
@@ -564,7 +563,7 @@ public class KeybindTests : IDisposable
         Keybinds binds = Load("keybind = all:physical:ctrl+a=new_window");
 
         Assert.Contains(("all:physical:ctrl+a", "new_window"), binds.Effective());
-        Assert.Equal(KeybindMatch.Action, binds.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.A,
+        Assert.Equal(KeybindMatch.Action, binds.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.A,
             out _, 0, null, out KeybindMatchInfo info));
         Assert.True(info.All);
     }
@@ -575,7 +574,7 @@ public class KeybindTests : IDisposable
         Keybinds binds = Load("keybind = unconsumed:ctrl+a=new_window");
 
         Assert.Contains(("unconsumed:ctrl+a", "new_window"), binds.Effective());
-        Assert.Equal(KeybindMatch.Action, binds.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.A,
+        Assert.Equal(KeybindMatch.Action, binds.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.A,
             out _, 0, null, out KeybindMatchInfo info));
         Assert.True(info.Unconsumed);
     }
@@ -587,7 +586,7 @@ public class KeybindTests : IDisposable
         Keybinds binds = Load("keybind = all:unconsumed:ctrl+a=new_window");
 
         Assert.Contains(("all:ctrl+a", "new_window"), binds.Effective());
-        Assert.Equal(KeybindMatch.Action, binds.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.A,
+        Assert.Equal(KeybindMatch.Action, binds.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.A,
             out _, 0, null, out KeybindMatchInfo info));
         Assert.False(info.Unconsumed);
     }
@@ -598,7 +597,7 @@ public class KeybindTests : IDisposable
         Keybinds binds = Load("keybind = physical:unconsumed:ctrl+a=new_window");
 
         Assert.Contains(("physical:unconsumed:ctrl+a", "new_window"), binds.Effective());
-        Assert.Equal(KeybindMatch.Action, binds.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.A,
+        Assert.Equal(KeybindMatch.Action, binds.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.A,
             out _, 0, null, out KeybindMatchInfo info));
         Assert.True(info.Unconsumed);
     }
@@ -610,7 +609,7 @@ public class KeybindTests : IDisposable
 
         Assert.Contains(("ctrl+a", "ignore"), binds.Effective());
         Assert.Equal(KeybindMatch.Action,
-            binds.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.A, out string? action));
+            binds.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.A, out string? action));
         Assert.Equal("ignore", action);
     }
 
@@ -620,7 +619,7 @@ public class KeybindTests : IDisposable
         Keybinds binds = Load("keybind = ctrl+a=new_tab", "keybind = ctrl+a=unbind");
 
         Assert.Equal(KeybindMatch.Unbound,
-            binds.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.A, out _));
+            binds.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.A, out _));
         Assert.DoesNotContain(("ctrl+a", "new_tab"), binds.Effective());
     }
 
@@ -631,7 +630,7 @@ public class KeybindTests : IDisposable
             "keybind = ctrl+a=open_directory",
             "keybind = foo/ctrl+a=unbind");
 
-        Assert.Equal(KeybindMatch.Unbound, binds.Resolve(GhosttyNative.MODS_CTRL, VirtualKey.A,
+        Assert.Equal(KeybindMatch.Unbound, binds.Resolve(GhosttyNative.MODS_CTRL, TerminalKey.A,
             out _, 0, new[] { "foo" }, out _));
     }
 
@@ -644,7 +643,7 @@ public class KeybindTests : IDisposable
             "keybind = ctrl+shift+y=close_window",
             "keybind = ctrl+shift+z=new_tab");
 
-        Assert.Equal(KeybindMatch.Action, binds.Resolve(CtrlShift, VirtualKey.Y, out string? action));
+        Assert.Equal(KeybindMatch.Action, binds.Resolve(CtrlShift, TerminalKey.Y, out string? action));
         Assert.Equal("close_window", action);
         Assert.Equal("Ctrl+Shift+Z", binds.Label("new_tab", string.Empty));
     }
@@ -652,9 +651,9 @@ public class KeybindTests : IDisposable
     [Fact]
     public void FormatSpellsAPressedChordTheConfigWay()
     {
-        Assert.Equal("ctrl+shift+t", Keybinds.Format(CtrlShift, VirtualKey.T));
+        Assert.Equal("ctrl+shift+t", Keybinds.Format(CtrlShift, TerminalKey.T));
         Assert.Equal("ctrl+alt+left", Keybinds.Format(
-            GhosttyNative.MODS_CTRL | GhosttyNative.MODS_ALT, VirtualKey.Left));
+            GhosttyNative.MODS_CTRL | GhosttyNative.MODS_ALT, TerminalKey.ArrowLeft));
     }
 
     [Fact]
@@ -689,10 +688,10 @@ public class KeybindTests : IDisposable
         Keybinds after = new Keybinds(Config.LoadRaw(path));
 
         Assert.Equal(KeybindMatch.Action, after.Resolve(
-            GhosttyNative.MODS_CTRL | GhosttyNative.MODS_ALT, VirtualKey.N, out string? action));
+            GhosttyNative.MODS_CTRL | GhosttyNative.MODS_ALT, TerminalKey.N, out string? action));
         Assert.Equal("new_tab", action);
-        Assert.Equal(KeybindMatch.Unbound, after.Resolve(CtrlShift, VirtualKey.T, out _));
+        Assert.Equal(KeybindMatch.Unbound, after.Resolve(CtrlShift, TerminalKey.T, out _));
         // The user's other chord for the same action is still there.
-        Assert.Equal(KeybindMatch.Action, after.Resolve(CtrlShift, VirtualKey.Y, out _));
+        Assert.Equal(KeybindMatch.Action, after.Resolve(CtrlShift, TerminalKey.Y, out _));
     }
 }

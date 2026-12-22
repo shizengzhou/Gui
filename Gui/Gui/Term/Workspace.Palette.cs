@@ -136,7 +136,7 @@ public sealed partial class Workspace
         else
         {
             _config.WindowThemeMode = "system";
-            Theme.WindowLight = Config.SystemUsesLightTheme();
+            Theme.WindowLight = SystemAppearance.UsesLightTheme();
         }
         _config.WindowLight = Theme.WindowLight;
 
@@ -183,7 +183,7 @@ public sealed partial class Workspace
     internal void ApplySystemTheme()
     {
         if (_config.WindowThemeMode != "system") return;
-        bool light = Config.SystemUsesLightTheme();
+        bool light = SystemAppearance.UsesLightTheme();
         if (light == _config.WindowLight && light == Theme.WindowLight) return;
 
         Theme.WindowLight = light;

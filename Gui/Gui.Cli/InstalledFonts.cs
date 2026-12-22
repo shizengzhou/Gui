@@ -45,7 +45,7 @@ internal static class InstalledFonts
 
         // DirectWrite normally lists the bundled faces once they are registered; if a build is
         // run where it does not, the families are still offered from the registry's view.
-        if (families.Count == 0) families = FontCatalog.FromRegistry();
+        if (families.Count == 0) families = WindowsFontCatalog.FromRegistry();
 
         // Windows Terminal sorts its font list by the family name with an ordinal comparison.
         families.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.Ordinal));
@@ -74,7 +74,7 @@ internal static class InstalledFonts
     private static Dictionary<string, string> RegistryFiles()
     {
         var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (FontFamilyInfo family in FontCatalog.FromRegistry())
+        foreach (FontFamilyInfo family in WindowsFontCatalog.FromRegistry())
         {
             string file = family.Primary().File;
             if (file.Length > 0) files[family.Name] = file;

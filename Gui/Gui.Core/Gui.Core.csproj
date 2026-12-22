@@ -1,0 +1,22 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>Gui</RootNamespace>
+    <AssemblyName>Gui.Core</AssemblyName>
+    <Platforms>AnyCPU;x86;x64;ARM64</Platforms>
+  </PropertyGroup>
+
+  <!-- Core stays UI- and platform-neutral; the App and the test projects see its internals
+       until the public surface is widened for another UI. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Gui" />
+    <InternalsVisibleTo Include="Gui.LogicTests" />
+    <InternalsVisibleTo Include="Gui.AbiTests" />
+    <InternalsVisibleTo Include="Gui.PerfTests" />
+    <InternalsVisibleTo Include="gui-cli" />
+  </ItemGroup>
+</Project>

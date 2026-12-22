@@ -45,7 +45,7 @@ public sealed partial class TerminalPane
         bool ctrl = (mods & GhosttyNative.MODS_CTRL) != 0;
         bool alt = (mods & GhosttyNative.MODS_ALT) != 0;
 
-        int key = KeyMap.FromVirtualKey(args.Key);
+        int key = WindowsKeyMap.FromVirtualKey(args.Key);
         if (key == KeyMap.Unidentified) return false;
 
         int kitty = _session.KittyKeyboardFlags();
@@ -63,7 +63,7 @@ public sealed partial class TerminalPane
         {
             if (reportAll)
             {
-                string typed = KeyMap.Text(args.Key);
+                string typed = WindowsKeyMap.Text(args.Key);
                 if (typed.Length > 0)
                 {
                     _pendingText = new PendingText
@@ -71,7 +71,7 @@ public sealed partial class TerminalPane
                         Pressed = args.Key,
                         Key = key,
                         Mods = mods,
-                        Unshifted = KeyMap.UnshiftedCodepoint(args.Key),
+                        Unshifted = WindowsKeyMap.UnshiftedCodepoint(args.Key),
                         Text = typed,
                         Repeat = args.KeyStatus.WasKeyDown,
                     };
@@ -79,13 +79,13 @@ public sealed partial class TerminalPane
                 else if (reportEvents)
                 {
                     // A dead key has no character of its own; its release still counts.
-                    RememberKey(args.Key, key, mods, KeyMap.UnshiftedCodepoint(args.Key));
+                    RememberKey(args.Key, key, mods, WindowsKeyMap.UnshiftedCodepoint(args.Key));
                 }
             }
             else if (reportEvents)
             {
                 // Its release is still reported when "report event types" is on.
-                RememberKey(args.Key, key, mods, KeyMap.UnshiftedCodepoint(args.Key));
+                RememberKey(args.Key, key, mods, WindowsKeyMap.UnshiftedCodepoint(args.Key));
             }
             return false;
         }
@@ -94,10 +94,10 @@ public sealed partial class TerminalPane
         byte[]? utf8 = null;
         if (KeyMap.IsTextKey(key))
         {
-            unshifted = KeyMap.UnshiftedCodepoint(args.Key);
+            unshifted = WindowsKeyMap.UnshiftedCodepoint(args.Key);
             string text = ctrl && !alt && key >= KeyMap.KeyA && key <= KeyMap.KeyZ
                 ? ((char)('a' + (key - KeyMap.KeyA))).ToString()
-                : KeyMap.Text(args.Key);
+                : WindowsKeyMap.Text(args.Key);
             // A dead key has no text of its own: leave the composition to the IME.
             if (text.Length == 0) return false;
             utf8 = System.Text.Encoding.UTF8.GetBytes(text);
@@ -202,7 +202,7 @@ public sealed partial class TerminalPane
         if (ReadOnly) return;
         if (KamBlocksKeyboard()) return;
 
-        int key = KeyMap.FromVirtualKey(pressed);
+        int key = WindowsKeyMap.FromVirtualKey(pressed);
         if (key == KeyMap.Unidentified) return;
 
         int kitty = _session.KittyKeyboardFlags();
@@ -216,10 +216,10 @@ public sealed partial class TerminalPane
         byte[]? utf8 = null;
         if (KeyMap.IsTextKey(key))
         {
-            unshifted = KeyMap.UnshiftedCodepoint(pressed);
+            unshifted = WindowsKeyMap.UnshiftedCodepoint(pressed);
             string text = ctrl && !alt && key >= KeyMap.KeyA && key <= KeyMap.KeyZ
                 ? ((char)('a' + (key - KeyMap.KeyA))).ToString()
-                : KeyMap.Text(pressed);
+                : WindowsKeyMap.Text(pressed);
             if (text.Length == 0) return;
             utf8 = System.Text.Encoding.UTF8.GetBytes(text);
         }
@@ -599,10 +599,10 @@ public sealed partial class TerminalPane
             _session.ScrollTo(target);
     }
 
-    private void SendSelectionCursorKey(Windows.System.VirtualKey key)
+    private void SendSelectionCursorKey(TerminalKey key)
     {
         if (!_ready || ReadOnly || KamBlocksKeyboard()) return;
-        int mapped = KeyMap.FromVirtualKey(key);
+        int mapped = KeyMap.FromTerminalKey(key);
         if (mapped == KeyMap.Unidentified) return;
         _session.SendKey(mapped, 0, null, GhosttyNative.KEY_ACTION_PRESS, 0);
         if (_config.ScrollToBottomKeystroke) _session.ScrollToBottom();

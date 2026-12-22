@@ -62,12 +62,6 @@ internal static class FontCache
     }
 
     /// <summary>
-    /// A picker entry: <paramref name="Name"/> is the en-us family name a config stores and the
-    /// renderer resolves, <paramref name="DisplayName"/> is the localized name shown for it.
-    /// </summary>
-    internal readonly record struct FontFamilyChoice(string Name, string DisplayName);
-
-    /// <summary>
     /// Every family DirectWrite marks as monospaced, sorted by its localized name the way
     /// Windows Terminal sorts its font list, plus the default family.
     /// A cache left stale by removed fonts is a tolerated, logged failure here, never a
@@ -96,7 +90,7 @@ internal static class FontCache
                 // Windows has installed, so the picker never ends up empty.
                 if (choices.Count == 0)
                 {
-                    foreach (FontFamilyInfo family in FontCatalog.FromRegistry())
+                    foreach (FontFamilyInfo family in WindowsFontCatalog.FromRegistry())
                     {
                         if (seen.Add(family.Name))
                             choices.Add(new FontFamilyChoice(family.Name, family.Name));

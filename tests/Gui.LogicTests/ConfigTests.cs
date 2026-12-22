@@ -503,31 +503,34 @@ public class ConfigTests : IDisposable
         // every such flip to the same resolution, so this registry key is the contract. The
         // write is restored and never broadcast, so the running desktop does not change.
         const string keyPath = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+        Func<bool> originalProbe = SystemAppearance.UsesLightTheme;
+        SystemAppearance.UsesLightTheme = WindowsSystemTheme.UsesLightTheme;
         using RegistryKey key = Registry.CurrentUser.CreateSubKey(keyPath);
         object? original = key.GetValue("AppsUseLightTheme");
         try
         {
             key.SetValue("AppsUseLightTheme", 0, RegistryValueKind.DWord);
-            Assert.False(Config.SystemUsesLightTheme());
+            Assert.False(SystemAppearance.UsesLightTheme());
             Config dark = Config.Load(Write("theme = light:Gui Light,dark:Gui Dark\nwindow-theme = system\n"));
             Assert.Equal("system", dark.WindowThemeMode);
             Assert.False(dark.WindowLight);
             Assert.Equal(Config.DarkThemeName, dark.ThemeMode);
 
             key.SetValue("AppsUseLightTheme", 1, RegistryValueKind.DWord);
-            Assert.True(Config.SystemUsesLightTheme());
+            Assert.True(SystemAppearance.UsesLightTheme());
             Config light = Config.Load(Write("theme = light:Gui Light,dark:Gui Dark\nwindow-theme = system\n"));
             Assert.True(light.WindowLight);
             Assert.Equal(Config.LightThemeName, light.ThemeMode);
 
             // A missing value falls back to light instead of failing the load.
             key.DeleteValue("AppsUseLightTheme", throwOnMissingValue: false);
-            Assert.True(Config.SystemUsesLightTheme());
+            Assert.True(SystemAppearance.UsesLightTheme());
         }
         finally
         {
             if (original is int value) key.SetValue("AppsUseLightTheme", value, RegistryValueKind.DWord);
             else key.DeleteValue("AppsUseLightTheme", throwOnMissingValue: false);
+            SystemAppearance.UsesLightTheme = originalProbe;
         }
     }
 

@@ -15,10 +15,6 @@
   <!-- Compile the shipped P/Invoke declarations themselves, not a copy of them. Both files
        are plain BCL C# so the test needs neither WinUI nor any NuGet package. -->
   <ItemGroup>
-    <Compile Include="../../Gui/Gui/Term/GhosttyNative.cs" Link="GhosttyNative.cs" />
-    <Compile Include="../../Gui/Gui/Term/TerminalTheme.cs" Link="TerminalTheme.cs" />
-    <Compile Include="../../Gui/Gui/Term/SnapshotVt.cs" Link="SnapshotVt.cs" />
-    <Compile Include="../../Gui/Gui/Term/CellText.cs" Link="CellText.cs" />
-    <Compile Include="../../Gui/Gui/Diag.cs" Link="Diag.cs" />
+    <ProjectReference Include="../../Gui/Gui.Core/Gui.Core.csproj" />
   </ItemGroup>
 </Project>

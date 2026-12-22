@@ -394,7 +394,7 @@ public sealed partial class Workspace
             return true;
         }
 
-        string? chord = Keybinds.Format(CurrentMods(), args.Key, KeyMap.UnshiftedCodepoint(args.Key));
+        string? chord = Keybinds.Format(CurrentMods(), WindowsKeyMap.ToKey(args.Key), WindowsKeyMap.UnshiftedCodepoint(args.Key));
         if (chord is null) return true;
 
         // A chord another action already fires would silently shadow that shortcut, so the

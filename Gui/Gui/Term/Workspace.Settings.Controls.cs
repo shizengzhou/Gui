@@ -106,7 +106,7 @@ public sealed partial class Workspace
     /// name the renderer resolves; a name typed by hand is taken literally.
     /// </summary>
     private ComboBox SettingsFontSelect(
-        IReadOnlyList<FontCache.FontFamilyChoice> items, Setting<string> setting)
+        IReadOnlyList<FontFamilyChoice> items, Setting<string> setting)
     {
         var box = new ComboBox
         {
@@ -115,7 +115,7 @@ public sealed partial class Workspace
             IsEditable = true,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        foreach (FontCache.FontFamilyChoice item in items) box.Items.Add(item.DisplayName);
+        foreach (FontFamilyChoice item in items) box.Items.Add(item.DisplayName);
 
         // The text has to be set after the items: adding to an empty editable ComboBox
         // clears whatever Text was assigned in the initializer.
@@ -178,9 +178,9 @@ public sealed partial class Workspace
     }
 
     /// <summary>The localized name of a family, or the value itself when it is not listed.</summary>
-    private static string DisplayNameFor(IReadOnlyList<FontCache.FontFamilyChoice> items, string name)
+    private static string DisplayNameFor(IReadOnlyList<FontFamilyChoice> items, string name)
     {
-        foreach (FontCache.FontFamilyChoice item in items)
+        foreach (FontFamilyChoice item in items)
         {
             if (string.Equals(item.Name, name, StringComparison.Ordinal)) return item.DisplayName;
         }
@@ -192,13 +192,13 @@ public sealed partial class Workspace
     /// (the list shows localized names), then a family name, and otherwise is kept as typed so
     /// a family the enumeration missed can still be used.
     /// </summary>
-    private static string NameFor(IReadOnlyList<FontCache.FontFamilyChoice> items, string text)
+    private static string NameFor(IReadOnlyList<FontFamilyChoice> items, string text)
     {
-        foreach (FontCache.FontFamilyChoice item in items)
+        foreach (FontFamilyChoice item in items)
         {
             if (string.Equals(item.DisplayName, text, StringComparison.Ordinal)) return item.Name;
         }
-        foreach (FontCache.FontFamilyChoice item in items)
+        foreach (FontFamilyChoice item in items)
         {
             if (string.Equals(item.Name, text, StringComparison.Ordinal)) return item.Name;
         }
