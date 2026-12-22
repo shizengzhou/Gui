@@ -618,7 +618,7 @@ public sealed partial class TerminalPane
         return text;
     }
 
-    private static void OpenLink(string url) => ShellLaunch.Open(url, "pane.openLink");
+    private void OpenLink(string url) => _platform.Launcher.Open(url, "pane.openLink");
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern int ShowCursor(bool show);

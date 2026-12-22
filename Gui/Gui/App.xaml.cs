@@ -287,7 +287,8 @@ public partial class App : Application
             Microsoft.UI.Dispatching.DispatcherQueue? queue =
                 Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
             if (queue is not null)
-                _ipc = Term.IpcServer.Start(Term.IpcProtocol.PipeName(), queue, HandleIpcRequest);
+                _ipc = Term.IpcServer.Start(Term.IpcProtocol.PipeName(),
+                    action => queue.TryEnqueue(() => action()), HandleIpcRequest);
 
             Diag.Log("App.OnLaunched", "activated");
         }

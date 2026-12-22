@@ -4,7 +4,6 @@ using System.IO.Pipes;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.UI.Dispatching;
 
 namespace Gui.Term;
 
@@ -19,22 +18,22 @@ namespace Gui.Term;
 internal sealed partial class IpcServer : IDisposable
 {
     private readonly string _pipeName;
-    private readonly DispatcherQueue _queue;
+    private readonly Func<Action, bool> _dispatch;
     private readonly Func<IpcProtocol.Request, string?> _handle;
     private readonly CancellationTokenSource _cancel = new();
     private NamedPipeServerStream? _waiting;
 
-    private IpcServer(string pipeName, DispatcherQueue queue, Func<IpcProtocol.Request, string?> handle)
+    private IpcServer(string pipeName, Func<Action, bool> dispatch, Func<IpcProtocol.Request, string?> handle)
     {
         _pipeName = pipeName;
-        _queue = queue;
+        _dispatch = dispatch;
         _handle = handle;
     }
 
-    internal static IpcServer? Start(string pipeName, DispatcherQueue queue,
+    internal static IpcServer? Start(string pipeName, Func<Action, bool> dispatch,
         Func<IpcProtocol.Request, string?> handle)
     {
-        var server = new IpcServer(pipeName, queue, handle);
+        var server = new IpcServer(pipeName, dispatch, handle);
         try
         {
             _ = server.LoopAsync();
@@ -109,7 +108,7 @@ internal sealed partial class IpcServer : IDisposable
             return new IpcProtocol.Response { Ok = false, Error = "malformed request" };
 
         var done = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (!_queue.TryEnqueue(() =>
+        if (!_dispatch(() =>
             {
                 try
                 {

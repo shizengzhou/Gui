@@ -7,4 +7,5 @@ public sealed class WindowsTerminalPlatform : ITerminalPlatform
     public ITerminalClipboard Clipboard { get; } = new WindowsClipboard();
     public IPngDecoder PngDecoder { get; } = new WindowsPngDecoder();
     public IShellCatalog Shells { get; } = new WindowsShellCatalog();
+    public IFileLauncher Launcher { get; } = new WindowsFileLauncher();
 }

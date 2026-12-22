@@ -45,6 +45,12 @@ public interface IPngDecoder
     bool TryDecode(byte[] png, out byte[] rgba, out int width, out int height);
 }
 
+/// <summary>Opens a URL or file with the OS association.</summary>
+public interface IFileLauncher
+{
+    void Open(string target, string scope, Action? onError = null);
+}
+
 /// <summary>Platform shell discovery and command-path resolution.</summary>
 public interface IShellCatalog
 {
@@ -63,4 +69,5 @@ public interface ITerminalPlatform
     ITerminalClipboard Clipboard { get; }
     IPngDecoder PngDecoder { get; }
     IShellCatalog Shells { get; }
+    IFileLauncher Launcher { get; }
 }

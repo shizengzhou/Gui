@@ -2754,7 +2754,7 @@ public sealed partial class Workspace
     }
 
     /// <summary>Opens a public link in the default browser.</summary>
-    private static void LaunchUrl(string url) => ShellLaunch.Open(url, "workspace.launchUrl");
+    private static void LaunchUrl(string url) => App.Platform.Launcher.Open(url, "workspace.launchUrl");
 
     /// <summary>Lets the user pick a folder and opens a new tab started in it.</summary>
     private async Task OpenDirectoryAsync()
