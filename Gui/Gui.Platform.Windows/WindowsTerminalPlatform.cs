@@ -8,4 +8,5 @@ public sealed class WindowsTerminalPlatform : ITerminalPlatform
     public IPngDecoder PngDecoder { get; } = new WindowsPngDecoder();
     public IShellCatalog Shells { get; } = new WindowsShellCatalog();
     public IFileLauncher Launcher { get; } = new WindowsFileLauncher();
+    public IShellIconProvider Icons { get; } = new WindowsShellIconProvider();
 }

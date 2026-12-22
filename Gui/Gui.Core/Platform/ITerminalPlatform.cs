@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace Gui.Term;
 
@@ -51,6 +52,20 @@ public interface IFileLauncher
     void Open(string target, string scope, Action? onError = null);
 }
 
+/// <summary>Straight-alpha BGRA pixels of an extracted shell icon.</summary>
+public sealed class IconPixels
+{
+    public required byte[] Pixels;
+    public required int Width;
+    public required int Height;
+}
+
+/// <summary>Extracts the icon the OS supplies for an executable.</summary>
+public interface IShellIconProvider
+{
+    Task<IconPixels?> GetAsync(string executable);
+}
+
 /// <summary>Platform shell discovery and command-path resolution.</summary>
 public interface IShellCatalog
 {
@@ -70,4 +85,5 @@ public interface ITerminalPlatform
     IPngDecoder PngDecoder { get; }
     IShellCatalog Shells { get; }
     IFileLauncher Launcher { get; }
+    IShellIconProvider Icons { get; }
 }
