@@ -20,6 +20,7 @@ public class CoreBoundaryTests
         Assert.Equal("Gui.Core", core.GetName().Name);
         Assert.Equal("Gui.Core", typeof(Config).Assembly.GetName().Name);
         Assert.Equal("Gui.Core", typeof(ThemeTokens).Assembly.GetName().Name);
+        Assert.Equal("Gui.Core", typeof(TerminalSession).Assembly.GetName().Name);
 
         string[] uiReferences = core.GetReferencedAssemblies()
             .Select(reference => reference.Name ?? string.Empty)
@@ -29,6 +30,24 @@ public class CoreBoundaryTests
                            name.StartsWith("Microsoft.Win32", StringComparison.Ordinal) ||
                            name.StartsWith("WinRT", StringComparison.Ordinal) ||
                            name.StartsWith("System.Runtime.WindowsRuntime", StringComparison.Ordinal))
+            .ToArray();
+
+        Assert.Empty(uiReferences);
+    }
+
+    [Fact]
+    public void WindowsPlatformCarriesNoUiReferences()
+    {
+        Assembly platform = typeof(ConPty).Assembly;
+
+        Assert.Equal("Gui.Platform.Windows", platform.GetName().Name);
+        Assert.Equal("Gui.Platform.Windows", typeof(WindowsTerminalPlatform).Assembly.GetName().Name);
+
+        string[] uiReferences = platform.GetReferencedAssemblies()
+            .Select(reference => reference.Name ?? string.Empty)
+            .Where(name => name.StartsWith("Microsoft.UI", StringComparison.Ordinal) ||
+                           name.StartsWith("Microsoft.WindowsAppSDK", StringComparison.Ordinal) ||
+                           name.StartsWith("Microsoft.Graphics", StringComparison.Ordinal))
             .ToArray();
 
         Assert.Empty(uiReferences);

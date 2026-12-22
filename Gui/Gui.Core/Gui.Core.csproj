@@ -14,6 +14,7 @@
        until the public surface is widened for another UI. -->
   <ItemGroup>
     <InternalsVisibleTo Include="Gui" />
+    <InternalsVisibleTo Include="Gui.Platform.Windows" />
     <InternalsVisibleTo Include="Gui.LogicTests" />
     <InternalsVisibleTo Include="Gui.AbiTests" />
     <InternalsVisibleTo Include="Gui.PerfTests" />

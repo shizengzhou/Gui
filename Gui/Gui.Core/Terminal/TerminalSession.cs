@@ -51,7 +51,8 @@ public sealed unsafe partial class TerminalSession : IDisposable
     private IntPtr _search;
     private IntPtr _rowIterator;
     private IntPtr _cells;
-    private ConPty? _pty;
+    private IPtyProcess? _pty;
+    private readonly ITerminalPlatform _platform;
     private bool _disposed;
 
     /// <summary>
@@ -182,17 +183,14 @@ public sealed unsafe partial class TerminalSession : IDisposable
     /// <summary>True when the terminal came from a saved snapshot rather than a blank screen.</summary>
     internal bool Restored { get; private set; }
 
-    public TerminalSession() : this(null)
-    {
-    }
-
     /// <summary>
     /// A session whose terminal is rebuilt from a saved snapshot ("window-save-state"): the
     /// screen and scrollback come back, then the shell starts fresh on top. A snapshot that
     /// cannot be read falls back to an empty terminal.
     /// </summary>
-    public TerminalSession(byte[]? snapshot)
+    public TerminalSession(ITerminalPlatform platform, byte[]? snapshot = null)
     {
+        _platform = platform;
         _writePty = OnWritePty;
         _titleChanged = OnTitleChanged;
         _enquiry = OnEnquiry;
@@ -214,7 +212,7 @@ public sealed unsafe partial class TerminalSession : IDisposable
 
         // The PNG decoder is a process-global sys option, so it has to be installed before the
         // terminal accepts Kitty graphics payloads.
-        KittyGraphics.Install();
+        KittyGraphics.Install(platform.PngDecoder);
 
         if (GhosttyNative.ghostty_terminal_new(IntPtr.Zero, out _terminal, 80, 24) != GhosttyNative.SUCCESS)
             throw new InvalidOperationException("ghostty_terminal_new failed");
@@ -247,7 +245,7 @@ public sealed unsafe partial class TerminalSession : IDisposable
         SetFunctionPointer(GhosttyNative.OPT_DESKTOP_NOTIFICATION, _desktopNotificationFn);
         SetFunctionPointer(GhosttyNative.OPT_RESIZE_WINDOW, _resizeWindowFn);
 
-        ApplyTheme(Theme.Terminal);
+        ApplyTheme(ThemeTokens.Terminal);
         SetKittyImageStorageLimit(320_000_000);
     }
 
@@ -293,7 +291,7 @@ public sealed unsafe partial class TerminalSession : IDisposable
 
         if (theme.Design)
         {
-            bool light = Theme.PerceivedLuminance(background) > 0.5;
+            bool light = ThemeTokens.PerceivedLuminance(background) > 0.5;
             fixed (Rgb* palette = TerminalTheme.DesignPalette(light))
                 ApplyColors(background, foreground, theme.CursorSet, cursor, palette);
         }
@@ -337,7 +335,7 @@ public sealed unsafe partial class TerminalSession : IDisposable
             _renderState = IntPtr.Zero;
     }
 
-    /// <summary>Spawns the shell inside a ConPTY of the given character grid size.</summary>
+    /// <summary>Spawns the shell inside a pseudoterminal of the given character grid size.</summary>
     public bool Start(string command, string workingDirectory, ushort cols, ushort rows, CellMetrics metrics,
         IReadOnlyList<(string Name, string Value)>? environment, string term, string input,
         string shellIntegration, ShellIntegrationFeatures shellFeatures)
@@ -348,8 +346,8 @@ public sealed unsafe partial class TerminalSession : IDisposable
         _rows = rows;
         _cellMetrics = metrics;
 
-        if (string.IsNullOrEmpty(command)) command = DefaultShellPath();
-        command = PreferGitBash(command);
+        if (string.IsNullOrEmpty(command)) command = _platform.Shells.DefaultShellPath();
+        command = _platform.Shells.PreferGitBash(command);
         string executable = ExecutableToken(command);
         _shellExecutable = executable;
         // The wrapper decides for itself whether it can add anything: a shell with arguments
@@ -371,8 +369,8 @@ public sealed unsafe partial class TerminalSession : IDisposable
             environment = merged;
             // A restored terminal already holds the saved output and the divider, so the
             // console takes the terminal's cursor as its own and the prompt lands below.
-            _pty = ConPty.Start(command, (short)cols, (short)rows, workingDirectory, environment, term,
-                inheritCursor: Restored);
+            _pty = _platform.PtyFactory.Start(command, (short)cols, (short)rows, workingDirectory,
+                environment, term, inheritCursor: Restored);
         }
         catch (Exception error)
         {
@@ -516,7 +514,7 @@ public sealed unsafe partial class TerminalSession : IDisposable
         // Stop() on the UI thread and the orphan path on the reader thread can reach this
         // for the same session. Only the caller that actually clears the field may
         // unsubscribe and dispose; a second Dispose would close the pseudo console twice.
-        ConPty? pty = Interlocked.Exchange(ref _pty, null);
+        IPtyProcess? pty = Interlocked.Exchange(ref _pty, null);
         if (pty is null) return;
 
         pty.OutputReceived -= OnPtyOutput;
@@ -643,12 +641,12 @@ public sealed unsafe partial class TerminalSession : IDisposable
         Reply(request, write.Reply, &reply);
     }
 
-    private static unsafe int WriteClipboard(in GhosttyNative.GhosttyClipboardWrite request)
+    private unsafe int WriteClipboard(in GhosttyNative.GhosttyClipboardWrite request)
     {
         // An empty write clears the destination.
         if (request.ContentsLen == 0)
         {
-            return ClipboardAccess.TryClear()
+            return _platform.Clipboard.TryClear()
                 ? GhosttyNative.CLIPBOARD_WRITE_SUCCESS
                 : GhosttyNative.CLIPBOARD_WRITE_IO_ERROR;
         }
@@ -659,7 +657,7 @@ public sealed unsafe partial class TerminalSession : IDisposable
         {
             GhosttyNative.GhosttyClipboardContent item = contents[i];
             if (!IsTextMime(ReadString(item.Mime))) continue;
-            return ClipboardAccess.TryWriteText(ReadString(item.Data))
+            return _platform.Clipboard.TryWriteText(ReadString(item.Data))
                 ? GhosttyNative.CLIPBOARD_WRITE_SUCCESS
                 : GhosttyNative.CLIPBOARD_WRITE_IO_ERROR;
         }
@@ -699,7 +697,7 @@ public sealed unsafe partial class TerminalSession : IDisposable
             return;
         }
 
-        if (!ClipboardAccess.TryReadText(out string text))
+        if (!_platform.Clipboard.TryReadText(out string text))
         {
             var ioError = NewReadReply(GhosttyNative.CLIPBOARD_READ_IO_ERROR);
             Reply(request, read.Reply, &ioError);
@@ -2023,46 +2021,15 @@ public sealed unsafe partial class TerminalSession : IDisposable
     /// </summary>
     public bool CurrentDirectory(out string directory)
     {
-        directory = string.Empty;
         if (_oscPwd.Length > 0)
         {
             directory = _oscPwd;
             return true;
         }
 
-        IntPtr process = _pty?.ProcessHandle ?? IntPtr.Zero;
-        if (process == IntPtr.Zero) return false;
-
-        PROCESS_BASIC_INFORMATION info = default;
-        if (NtQueryInformationProcess(process, 0, &info, (uint)sizeof(PROCESS_BASIC_INFORMATION), out _) != 0)
-            return false;
-        if (info.PebBaseAddress == IntPtr.Zero) return false;
-
-        // The PEB prefix: ProcessParameters is the fifth pointer-sized field on x64.
-        var peb = new byte[0x30];
-        fixed (byte* pebPtr = peb)
-        {
-            if (!ReadProcessMemory(process, info.PebBaseAddress, pebPtr, (nuint)peb.Length, out _))
-                return false;
-        }
-        IntPtr parameters = MemoryMarshal.Read<IntPtr>(peb.AsSpan(0x20));
-        if (parameters == IntPtr.Zero) return false;
-
-        ProcessParametersPrefix prefix = default;
-        if (!ReadProcessMemory(process, parameters, (byte*)&prefix, (nuint)sizeof(ProcessParametersPrefix), out _))
-            return false;
-        if (prefix.CurrentDirectoryLength == 0 || prefix.CurrentDirectoryBuffer == IntPtr.Zero)
-            return false;
-
-        var buffer = new byte[prefix.CurrentDirectoryLength];
-        fixed (byte* target = buffer)
-        {
-            if (!ReadProcessMemory(process, prefix.CurrentDirectoryBuffer, target, (nuint)buffer.Length, out _))
-                return false;
-        }
-
-        directory = Encoding.Unicode.GetString(buffer);
-        return directory.Length > 0;
+        if (_pty is not null) return _pty.TryGetCurrentDirectory(out directory);
+        directory = string.Empty;
+        return false;
     }
 
     /// <summary>Path of the executable the session spawned, for the pane header icon.</summary>
@@ -2073,134 +2040,6 @@ public sealed unsafe partial class TerminalSession : IDisposable
     }
 
     // ---------------- shell resolution ----------------
-
-    /// <summary>
-    /// The executable a pane will run, resolved without starting it: the configured command
-    /// when there is one, the default shell otherwise. A command word such as "pwsh" is looked
-    /// up through PATH, because the pane's icon needs a file to read, not a command to run.
-    /// </summary>
-    internal static string PreferredShellPath(string command)
-    {
-        string path = string.IsNullOrEmpty(command) ? DefaultShellPath() : ExecutableToken(PreferGitBash(command));
-        return FollowAlias(ResolveExecutable(path));
-    }
-
-    /// <summary>
-    /// Windows resolves a bare "bash" to the WSL launcher in System32 before it looks at
-    /// PATH, so a profile that names bash would quietly start WSL. When Git for Windows is
-    /// installed, the command is pointed at its bash.exe; everything after the shell word
-    /// (flags, scripts) is kept as the user wrote it.
-    /// </summary>
-    private static string PreferGitBash(string command)
-    {
-        string trimmed = command.Trim();
-        string token = FirstToken(trimmed);
-        if (token.Length == 0) return command;
-        if (token.IndexOf('\\') >= 0 || token.IndexOf('/') >= 0) return command;
-        if (!Path.GetFileNameWithoutExtension(token).Equals("bash", StringComparison.OrdinalIgnoreCase))
-            return command;
-        // Only a leading, unquoted token is replaced; anything else is left alone.
-        if (!trimmed.StartsWith(token, StringComparison.OrdinalIgnoreCase)) return command;
-        if (ShellProfiles.GitBashExecutable() is not { } bash) return command;
-
-        string rest = trimmed.Length > token.Length ? trimmed[token.Length..] : string.Empty;
-        return "\"" + bash + "\"" + rest;
-    }
-
-    private static string ResolveExecutable(string path)
-    {
-        if (path.Length == 0 || Path.IsPathRooted(path)) return path;
-
-        // .exe is appended only when the name has no extension of its own, so "cmd" and
-        // "cmd.exe" both land on the real file.
-        var buffer = new StringBuilder(1024);
-        uint length = SearchPath(null, path, ".exe", (uint)buffer.Capacity, buffer, out _);
-        return length > 0 && length < buffer.Capacity ? buffer.ToString(0, (int)length) : path;
-    }
-
-    /// <summary>
-    /// An app-execution alias ("%LOCALAPPDATA%\Microsoft\WindowsApps\pwsh.exe") is a
-    /// zero-length stub that has no icon of its own: extracting from it yields the generic
-    /// application icon. The alias names the real executable in its reparse data, so the icon
-    /// comes from there; a restored tab would otherwise show the generic glyph until its shell
-    /// started and reported the real path.
-    /// </summary>
-    private static string FollowAlias(string path)
-    {
-        if (path.Length == 0 || !File.Exists(path)) return path;
-        try
-        {
-            if (new FileInfo(path).Length != 0) return path;
-        }
-        catch (Exception)
-        {
-            return path;
-        }
-
-        string? target = AliasTarget(path);
-        return target is not null && File.Exists(target) ? target : path;
-    }
-
-    private const uint FSCTL_GET_REPARSE_POINT = 0x000900A8;
-    private const uint IO_REPARSE_TAG_APPEXECLINK = 0x8000001B;
-    private const uint FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000;
-    private const uint FILE_FLAG_BACKUP_SEMANTICS = 0x02000000;
-
-    private static string? AliasTarget(string path)
-    {
-        IntPtr handle = CreateFileW(path, 0, 7, IntPtr.Zero, 3,
-            FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, IntPtr.Zero);
-        if (handle == new IntPtr(-1)) return null;
-
-        try
-        {
-            var data = new byte[16 * 1024];
-            if (!DeviceIoControl(handle, FSCTL_GET_REPARSE_POINT, IntPtr.Zero, 0, data, data.Length,
-                    out int written, IntPtr.Zero))
-                return null;
-
-            if (written < 20 || BitConverter.ToUInt32(data, 0) != IO_REPARSE_TAG_APPEXECLINK) return null;
-
-            // Header (4 tag + 2 length + 2 reserved), a 4-byte version, then NUL-terminated
-            // UTF-16 strings; the executable's full path is the first rooted one.
-            var text = new StringBuilder();
-            for (int i = 16; i + 1 < written; i += 2)
-            {
-                char c = (char)(data[i] | (data[i + 1] << 8));
-                if (c != '\0')
-                {
-                    text.Append(c);
-                    continue;
-                }
-
-                string candidate = text.ToString();
-                text.Clear();
-                if (candidate.Length > 0 && Path.IsPathRooted(candidate)) return candidate;
-            }
-
-            return null;
-        }
-        finally
-        {
-            Win32.CloseHandle(handle);
-        }
-    }
-
-    public static string DefaultShellPath()
-    {
-        var buffer = new StringBuilder(1024);
-        foreach (string name in new[] { "pwsh.exe", "powershell.exe" })
-        {
-            buffer.Clear();
-            uint length = SearchPath(null, name, null, (uint)buffer.Capacity, buffer, out _);
-            if (length > 0 && length < buffer.Capacity)
-                return buffer.ToString(0, (int)length);
-        }
-
-        string? comspec = Environment.GetEnvironmentVariable("COMSPEC");
-        if (!string.IsNullOrEmpty(comspec)) return comspec;
-        return "cmd.exe";
-    }
 
     /// <summary>
     /// The shell path for the pane icon: quoted paths stay intact, otherwise the first
@@ -2392,48 +2231,4 @@ public sealed unsafe partial class TerminalSession : IDisposable
 
         GC.SuppressFinalize(this);
     }
-
-    // ---------------- Win32 ----------------
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct PROCESS_BASIC_INFORMATION
-    {
-        public IntPtr Reserved1;
-        public IntPtr PebBaseAddress;
-        public IntPtr Reserved2a;
-        public IntPtr Reserved2b;
-        public IntPtr UniqueProcessId;
-        public IntPtr Reserved3;
-    }
-
-    // Mirrors RTL_USER_PROCESS_PARAMETERS up to CurrentDirectory.
-    [StructLayout(LayoutKind.Explicit, Size = 80)]
-    private struct ProcessParametersPrefix
-    {
-        [FieldOffset(0)] public uint MaximumLength;
-        [FieldOffset(4)] public uint Length;
-        [FieldOffset(56)] public ushort CurrentDirectoryLength;
-        [FieldOffset(58)] public ushort CurrentDirectoryMaximumLength;
-        [FieldOffset(64)] public IntPtr CurrentDirectoryBuffer;
-    }
-
-    [DllImport("ntdll.dll")]
-    private static extern int NtQueryInformationProcess(IntPtr process, int infoClass, void* info, uint infoLength, out uint returned);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern unsafe bool ReadProcessMemory(IntPtr process, IntPtr address, void* buffer, nuint size, out nuint read);
-
-    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    private static extern uint SearchPath(string? path, string fileName, string? extension, uint bufferLength, StringBuilder buffer, out IntPtr filePart);
-
-    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    private static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr attributes,
-        uint disposition, uint flags, IntPtr template);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool DeviceIoControl(IntPtr device, uint code, IntPtr input, uint inputSize,
-        byte[] output, int outputSize, out int returned, IntPtr overlapped);
-
 }

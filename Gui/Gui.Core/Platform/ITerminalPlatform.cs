@@ -1,0 +1,66 @@
+﻿using System;
+using System.Collections.Generic;
+
+namespace Gui.Term;
+
+/// <summary>A child process hosted in a platform pseudoterminal.</summary>
+public interface IPtyProcess : IDisposable
+{
+    event Action<byte[], int>? OutputReceived;
+    event Action? Exited;
+    event Action? ProcessExited;
+
+    int ProcessId { get; }
+    int ExitCode { get; }
+    TimeSpan Runtime { get; }
+    bool HasChildProcesses { get; }
+
+    void BeginRead();
+    void Write(ReadOnlySpan<byte> data);
+    void Resize(short cols, short rows);
+    string ExecutablePath();
+
+    /// <summary>The shell's current directory, when the platform can read it from the child.</summary>
+    bool TryGetCurrentDirectory(out string directory);
+}
+
+/// <summary>Starts a child process in the platform's pseudoterminal.</summary>
+public interface IPtyFactory
+{
+    IPtyProcess Start(string commandLine, short cols, short rows, string? workingDirectory,
+        IReadOnlyList<(string Name, string Value)>? environment, string term, bool inheritCursor);
+}
+
+/// <summary>Synchronous text clipboard for OSC 52 and the kitty clipboard protocol.</summary>
+public interface ITerminalClipboard
+{
+    bool TryReadText(out string text);
+    bool TryWriteText(string text);
+    bool TryClear();
+}
+
+/// <summary>Decodes a PNG payload into straight RGBA pixels for the Kitty graphics protocol.</summary>
+public interface IPngDecoder
+{
+    bool TryDecode(byte[] png, out byte[] rgba, out int width, out int height);
+}
+
+/// <summary>Platform shell discovery and command-path resolution.</summary>
+public interface IShellCatalog
+{
+    string DefaultShellPath();
+    string PreferredShellPath(string command);
+    string PreferGitBash(string command);
+}
+
+/// <summary>
+/// The platform services a <see cref="TerminalSession"/> needs. A UI composes one of these
+/// for its OS and passes it to every session; Gui.Core itself has no OS implementation.
+/// </summary>
+public interface ITerminalPlatform
+{
+    IPtyFactory PtyFactory { get; }
+    ITerminalClipboard Clipboard { get; }
+    IPngDecoder PngDecoder { get; }
+    IShellCatalog Shells { get; }
+}

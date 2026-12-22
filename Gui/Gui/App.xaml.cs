@@ -91,8 +91,14 @@ public partial class App : Application
     private const long LaunchGraceMilliseconds = 6000;
     private readonly long _launchTicks = Environment.TickCount64;
 
+    /// <summary>The platform services every terminal session and shell lookup uses.</summary>
+    internal static Term.ITerminalPlatform Platform { get; private set; } = null!;
+
     public App()
     {
+        // The composition root builds the platform once; Core has no OS implementation.
+        Platform = new Term.WindowsTerminalPlatform();
+
         // The platform appearance probe has to be installed before the first config load:
         // "window-theme = system" resolves through it.
         Term.SystemAppearance.UsesLightTheme = Term.WindowsSystemTheme.UsesLightTheme;
@@ -250,7 +256,7 @@ public partial class App : Application
             // restored background tab is drawn long before its shell starts, and a cold icon
             // extraction would land after it. Warming the cache here lets the chip take the
             // finished icon straight out of it.
-            _ = Term.ShellIcon.GetAsync(Term.TerminalSession.PreferredShellPath(_config.Command));
+            _ = Term.ShellIcon.GetAsync(Platform.Shells.PreferredShellPath(_config.Command));
 
             // "gui +new-tab" starts this process with -e when no window was running, and the
             // window it opens runs that command instead of restoring the saved session (the

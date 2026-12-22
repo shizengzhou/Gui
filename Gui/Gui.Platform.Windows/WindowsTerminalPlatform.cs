@@ -1,0 +1,10 @@
+﻿namespace Gui.Term;
+
+/// <summary>The Windows implementation of the services a terminal session needs.</summary>
+public sealed class WindowsTerminalPlatform : ITerminalPlatform
+{
+    public IPtyFactory PtyFactory { get; } = new WindowsPtyFactory();
+    public ITerminalClipboard Clipboard { get; } = new WindowsClipboard();
+    public IPngDecoder PngDecoder { get; } = new WindowsPngDecoder();
+    public IShellCatalog Shells { get; } = new WindowsShellCatalog();
+}

@@ -30,6 +30,7 @@ namespace Gui.Term;
 public sealed partial class TerminalPane
 {
     private readonly Config _config;
+    private readonly ITerminalPlatform _platform;
     private float _fontSizeDip = 13.0f;
     private TerminalSession _session;
     private readonly TerminalRenderer _renderer = new();
@@ -456,16 +457,17 @@ public sealed partial class TerminalPane
         UpdateBlinkAnimation();
     }
 
-    public TerminalPane(Config config, byte[]? snapshot = null, string? restoreBanner = null,
-        string? restoredSnapshot = null)
+    public TerminalPane(Config config, ITerminalPlatform platform, byte[]? snapshot = null,
+        string? restoreBanner = null, string? restoredSnapshot = null)
     {
         _config = config;
+        _platform = platform;
         _keybinds = new Keybinds(config);
         _restoreBanner = restoreBanner;
         RestoredSnapshotName = restoredSnapshot;
         if (config.FontSize > 0) _fontSizeDip = config.FontSizeDip;
 
-        _session = new TerminalSession(snapshot);
+        _session = new TerminalSession(platform, snapshot);
         _session.SetScrollbackLimit(config.ScrollbackLimit);
         _session.SetScrollbackLimitLines(config.ScrollbackLimitLines);
         _session.SetKittyImageStorageLimit(config.ImageStorageLimit);
@@ -2779,7 +2781,7 @@ public sealed partial class TerminalPane
     private void UpdateShellIcon()
     {
         string executable = _session.ShellExecutable();
-        if (executable.Length == 0) executable = TerminalSession.PreferredShellPath(_config.Command);
+        if (executable.Length == 0) executable = _platform.Shells.PreferredShellPath(_config.Command);
         if (executable == _shellIconPath) return;
 
         _shellIconPath = executable;

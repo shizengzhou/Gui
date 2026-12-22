@@ -2813,7 +2813,7 @@ public sealed partial class Workspace
             return;
         }
 
-        string path = TerminalSession.PreferredShellPath(editor);
+        string path = _platform.Shells.PreferredShellPath(editor);
         bool console = RunsInConsole(path);
         Diag.Log("editor", $"open_config: editor='{editor}' resolved='{path}' console={console}");
         if (console)

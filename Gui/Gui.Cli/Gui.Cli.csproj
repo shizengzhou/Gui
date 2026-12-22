@@ -45,7 +45,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Gui.Core\Gui.Core.csproj" />
-    <Compile Include="../Gui/Term/WindowsFontCatalog.cs" Link="WindowsFontCatalog.cs" />
-    <Compile Include="../Gui/Term/DirectWriteFonts.cs" Link="DirectWriteFonts.cs" />
+    <ProjectReference Include="..\Gui.Platform.Windows\Gui.Platform.Windows.csproj" />
   </ItemGroup>
 </Project>

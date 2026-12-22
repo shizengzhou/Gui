@@ -208,6 +208,7 @@ public sealed partial class Workspace
     }
 
     private readonly Config _config;
+    private readonly ITerminalPlatform _platform = App.Platform;
 
     /// <summary>Ghostty-style launch flags, re-applied after every reload of the file.</summary>
     private readonly IReadOnlyList<string>? _launchOverrides;
@@ -2579,7 +2580,7 @@ public sealed partial class Workspace
         string executable;
         if (string.IsNullOrEmpty(command))
         {
-            executable = TerminalSession.DefaultShellPath();
+            executable = App.Platform.Shells.DefaultShellPath();
         }
         else if (File.Exists(command))
         {
@@ -2918,7 +2919,7 @@ public sealed partial class Workspace
         NewTabLaunch.Apply(config, profile, profile is null ? null : ProfileDirectory(profile),
             workingDirectory, command);
 
-        var pane = new TerminalPane(config);
+        var pane = new TerminalPane(config, _platform);
         WirePane(pane);
 
         bool named = !string.IsNullOrWhiteSpace(title);
@@ -3172,7 +3173,7 @@ public sealed partial class Workspace
             };
         }
 
-        var pane = new TerminalPane(source.Config);
+        var pane = new TerminalPane(source.Config, _platform);
         built.Add(pane);
         pane.Title = source.Title;
         WirePane(pane);
@@ -3288,7 +3289,7 @@ public sealed partial class Workspace
                 config.Command = saved.Command;
 
             byte[]? snapshot = WindowStateStore.ReadSnapshot(saved.Snapshot);
-            var pane = new TerminalPane(config, snapshot, snapshot is null ? null : RestoreBanner(),
+            var pane = new TerminalPane(config, _platform, snapshot, snapshot is null ? null : RestoreBanner(),
                 saved.Snapshot)
             {
                 Restored = true,
@@ -4598,7 +4599,7 @@ public sealed partial class Workspace
         {
             if (!ReferenceEquals(node.Pane, target)) return false;
 
-            var pane = new TerminalPane(childConfig);
+            var pane = new TerminalPane(childConfig, _platform);
             WirePane(pane);
             created = pane;
 

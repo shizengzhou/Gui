@@ -12,7 +12,7 @@ namespace Gui.Term;
 /// <summary>
 /// Hosts a child shell inside a Windows pseudoconsole (ConPTY, Windows 10 1809+).
 /// </summary>
-internal sealed partial class ConPty : IDisposable
+internal sealed partial class ConPty : IPtyProcess
 {
     private const uint EXTENDED_STARTUPINFO_PRESENT = 0x00080000;
     private const uint CREATE_UNICODE_ENVIRONMENT = 0x00000400;
@@ -540,6 +540,78 @@ internal sealed partial class ConPty : IDisposable
             return buffer.ToString(0, (int)size);
         return string.Empty;
     }
+
+    /// <summary>
+    /// Reads the shell's current directory straight from its process environment block.
+    /// PowerShell does not emit OSC 7 by default, so this is the only reliable source
+    /// without modifying the user's prompt.
+    /// </summary>
+    public unsafe bool TryGetCurrentDirectory(out string directory)
+    {
+        directory = string.Empty;
+        IntPtr process = _process;
+        if (process == IntPtr.Zero) return false;
+
+        PROCESS_BASIC_INFORMATION info = default;
+        if (NtQueryInformationProcess(process, 0, &info, (uint)sizeof(PROCESS_BASIC_INFORMATION), out _) != 0)
+            return false;
+        if (info.PebBaseAddress == IntPtr.Zero) return false;
+
+        // The PEB prefix: ProcessParameters is the fifth pointer-sized field on x64.
+        var peb = new byte[0x30];
+        fixed (byte* pebPtr = peb)
+        {
+            if (!ReadProcessMemory(process, info.PebBaseAddress, pebPtr, (nuint)peb.Length, out _))
+                return false;
+        }
+        IntPtr parameters = MemoryMarshal.Read<IntPtr>(peb.AsSpan(0x20));
+        if (parameters == IntPtr.Zero) return false;
+
+        ProcessParametersPrefix prefix = default;
+        if (!ReadProcessMemory(process, parameters, (byte*)&prefix, (nuint)sizeof(ProcessParametersPrefix), out _))
+            return false;
+        if (prefix.CurrentDirectoryLength == 0 || prefix.CurrentDirectoryBuffer == IntPtr.Zero)
+            return false;
+
+        var buffer = new byte[prefix.CurrentDirectoryLength];
+        fixed (byte* target = buffer)
+        {
+            if (!ReadProcessMemory(process, prefix.CurrentDirectoryBuffer, target, (nuint)buffer.Length, out _))
+                return false;
+        }
+
+        directory = Encoding.Unicode.GetString(buffer);
+        return directory.Length > 0;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PROCESS_BASIC_INFORMATION
+    {
+        public IntPtr Reserved1;
+        public IntPtr PebBaseAddress;
+        public IntPtr Reserved2a;
+        public IntPtr Reserved2b;
+        public IntPtr UniqueProcessId;
+        public IntPtr Reserved3;
+    }
+
+    // Mirrors RTL_USER_PROCESS_PARAMETERS up to CurrentDirectory.
+    [StructLayout(LayoutKind.Explicit, Size = 80)]
+    private struct ProcessParametersPrefix
+    {
+        [FieldOffset(0)] public uint MaximumLength;
+        [FieldOffset(4)] public uint Length;
+        [FieldOffset(56)] public ushort CurrentDirectoryLength;
+        [FieldOffset(58)] public ushort CurrentDirectoryMaximumLength;
+        [FieldOffset(64)] public IntPtr CurrentDirectoryBuffer;
+    }
+
+    [DllImport("ntdll.dll")]
+    private static unsafe extern int NtQueryInformationProcess(IntPtr process, int infoClass, void* info, uint infoLength, out uint returned);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern unsafe bool ReadProcessMemory(IntPtr process, IntPtr address, void* buffer, nuint size, out nuint read);
 
     public void Dispose()
     {

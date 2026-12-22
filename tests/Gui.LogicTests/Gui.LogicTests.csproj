@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../Gui/Gui.Core/Gui.Core.csproj" />
+    <ProjectReference Include="../../Gui/Gui.Platform.Windows/Gui.Platform.Windows.csproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
@@ -26,8 +27,6 @@
   <!-- Compile the shipped sources themselves, not copies: the tests must break when the
        real code breaks. None of these files pull in WinUI or Win2D. -->
   <ItemGroup>
-    <Compile Include="../../Gui/Gui/Term/WindowsSystemTheme.cs" Link="WindowsSystemTheme.cs" />
-    <Compile Include="../../Gui/Gui/Term/WindowsKeyMap.cs" Link="WindowsKeyMap.cs" />
     <Compile Include="../../Gui/Gui.Cli/ShowConfig.cs" Link="ShowConfig.cs" />
     <Compile Include="../../Gui/Gui.Cli/ListKeybinds.cs" Link="ListKeybinds.cs" />
     <Compile Include="../../Gui/Gui.Cli/ThemeCatalog.cs" Link="ThemeCatalog.cs" />
@@ -35,7 +34,5 @@
     <Compile Include="../../Gui/Gui.Cli/Launch.cs" Link="Launch.cs" />
     <Compile Include="../../Gui/Gui.Cli/AppChannel.cs" Link="AppChannel.cs" />
     <Compile Include="../../Gui/Gui/Term/DragBar.cs" Link="DragBar.cs" />
-    <Compile Include="../../Gui/Gui/Term/RegistryPath.cs" Link="RegistryPath.cs" />
-    <Compile Include="../../Gui/Gui/Term/GlobalHotkey.cs" Link="GlobalHotkey.cs" />
   </ItemGroup>
 </Project>
