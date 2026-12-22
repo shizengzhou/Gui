@@ -33,6 +33,5 @@
     <Compile Include="../../Gui/Gui.Cli/NewTab.cs" Link="NewTab.cs" />
     <Compile Include="../../Gui/Gui.Cli/Launch.cs" Link="Launch.cs" />
     <Compile Include="../../Gui/Gui.Cli/AppChannel.cs" Link="AppChannel.cs" />
-    <Compile Include="../../Gui/Gui/Term/DragBar.cs" Link="DragBar.cs" />
   </ItemGroup>
 </Project>
