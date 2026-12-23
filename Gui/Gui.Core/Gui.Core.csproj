@@ -10,6 +10,10 @@
     <Platforms>AnyCPU;x86;x64;ARM64</Platforms>
   </PropertyGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\shell\bash.bash" LogicalName="Gui.Term.bash-integration.bash" />
+  </ItemGroup>
+
   <!-- Core stays UI- and platform-neutral; the App and the test projects see its internals
        until the public surface is widened for another UI. -->
   <ItemGroup>

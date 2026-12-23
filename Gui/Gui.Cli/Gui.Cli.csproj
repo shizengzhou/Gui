@@ -3,8 +3,9 @@
     <!-- A console-subsystem companion so stdout reaches the calling shell (a WinExe/GUI
          subsystem binary cannot write to a parent console). Ships next to Gui.exe. -->
     <OutputType>Exe</OutputType>
-    <!-- The Windows TFM, not plain net10.0: Term/Keybinds.cs reads VirtualKey, which comes
-         from the Windows SDK projection. No Windows App SDK or WinUI package is involved. -->
+    <!-- The Windows TFM, not plain net10.0: the CLI links the Windows platform's DirectWrite
+         and font-registry discovery, which come from the Windows SDK projection. No Windows
+         App SDK or WinUI package is involved. -->
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <AssemblyName>gui-cli</AssemblyName>
     <RootNamespace>Gui.Cli</RootNamespace>
@@ -19,8 +20,9 @@
     <InformationalVersion Condition="'$(Version)' == ''">dev</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
 
-    <!-- Config.cs uses the Windows registry under Resolve(), which the CLI never calls.
-         Under a plain net10.0 TFM the platform analyzer still flags those call sites. -->
+    <!-- Config lives in Gui.Core and never reads the registry under the CLI's LoadRaw path;
+         this only keeps the platform analyzer quiet about the Windows platform project's
+         Windows-only references when they are inspected from the CLI target. -->
     <NoWarn>$(NoWarn);CA1416</NoWarn>
 
     <!-- Follow the solution's Platform so the RID (and therefore the output folder) matches
@@ -31,15 +33,14 @@
     <RuntimeIdentifier Condition="'$(Platform)' == 'ARM64'">win-arm64</RuntimeIdentifier>
   </PropertyGroup>
 
-  <!-- Compile the shipped config sources themselves, not copies. These are plain BCL C#,
-       so the CLI needs no WinUI, Win2D or NuGet packages and stays independent of the app's
-       runtime bootstrap. LoadRaw() keeps parsing free of any libghostty-vt call. -->
+  <!-- Gui.Core and Gui.Platform.Windows carry the config, keybind, IPC and native surface;
+       all of their reachable code is linked into the AOT image through the project references. -->
   <ItemGroup>
     <!-- The installer ships gui-cli trimmed, and this assembly is rooted whole: it is 177 KB,
          so trimming it saves nothing worth the risk of a reflection or interop member
          disappearing. IPC's JSON does not need the root - IpcProtocol carries its own
-         generated JsonSerializerContext - so what the root now protects is the rest of what
-         the CLI links: Config, Keybinds and the GhosttyNative P/Invoke surface. -->
+         generated JsonSerializerContext - so what the root protects is the CLI's own command
+         entry points and the platform launcher/font paths they call. -->
     <TrimmerRootAssembly Include="gui-cli" />
   </ItemGroup>
 

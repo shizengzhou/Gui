@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -103,33 +102,23 @@ internal static class ShellIntegration
         }
     }
 
-    /// <summary>The template next to the app, or from the source tree in a test run.</summary>
+    /// <summary>The bash template embedded in this assembly, normalised to LF.</summary>
     private static string BashTemplate()
     {
-        foreach (string path in BashTemplateCandidates())
+        const string resource = "Gui.Term.bash-integration.bash";
+        try
         {
-            try
-            {
-                if (!File.Exists(path)) continue;
-                // bash chokes on CRLF: a stray \r becomes part of the command.
-                return File.ReadAllText(path).Replace("\r\n", "\n");
-            }
-            catch
-            {
-                // Try the next candidate.
-            }
+            using Stream? stream = typeof(ShellIntegration).Assembly.GetManifestResourceStream(resource);
+            if (stream is null) return string.Empty;
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            // bash chokes on CRLF: a stray \r becomes part of the command.
+            return reader.ReadToEnd().Replace("\r\n", "\n");
         }
-
-        return string.Empty;
-    }
-
-    private static IEnumerable<string> BashTemplateCandidates()
-    {
-        yield return Path.Combine(AppContext.BaseDirectory, "Assets", "shell", "bash.bash");
-
-        // Tests run from the test output directory; walk up to the repository root.
-        for (DirectoryInfo? dir = new(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-            yield return Path.Combine(dir.FullName, "Gui", "Gui", "Assets", "shell", "bash.bash");
+        catch (Exception error)
+        {
+            Diag.Warn("shell-integration", "bash template: " + error.Message);
+            return string.Empty;
+        }
     }
 
     /// <summary>File name stem of an executable path, without quotes or extension.</summary>
