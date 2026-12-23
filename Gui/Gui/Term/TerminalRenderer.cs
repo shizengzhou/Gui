@@ -985,9 +985,9 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
 
         foreach (string feature in _config.FontFeatures)
         {
-            if (!TryParseFontFeature(feature, out uint tag, out uint parameter)) continue;
+            if (!FontFeatureTag.TryParse(feature, out uint tag, out uint parameter)) continue;
 
-            named.Add(FeatureTag(feature));
+            named.Add(FontFeatureTag.Name(feature));
             typography ??= DirectWriteText.TryCreateTypography();
             if (typography is null) return;
             AddFontFeature(typography, tag, parameter);
@@ -1002,7 +1002,7 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
         foreach (string tag in DefaultOnFeatures)
         {
             if (named.Contains(tag)) continue;
-            if (!TryParseFontFeature(tag, out uint value, out uint parameter)) continue;
+            if (!FontFeatureTag.TryParse(tag, out uint value, out uint parameter)) continue;
             AddFontFeature(typography, value, parameter);
         }
 
@@ -1023,60 +1023,6 @@ public sealed unsafe partial class TerminalRenderer : IDisposable
         {
             // A duplicate feature DirectWrite rejects must not take the renderer down.
         }
-    }
-
-    /// <summary>The OpenType tag of a "font-feature" entry: a sign and an "=value" are stripped.</summary>
-    private static string FeatureTag(string text)
-    {
-        string value = text.Trim();
-        if (value.Length == 0) return string.Empty;
-        if (value[0] is '+' or '-') value = value[1..].TrimStart();
-
-        int separator = value.IndexOf('=');
-        if (separator < 0) separator = value.IndexOf(':');
-        if (separator >= 0) value = value[..separator];
-        return value.Trim().ToLowerInvariant();
-    }
-
-    /// <summary>
-    /// The OpenType tag and value a "font-feature" entry names. Every four-character tag is
-    /// accepted, so stylistic sets (ss01..ss20) and character variants (cv01..cv99) reach
-    /// DirectWrite the same way the named features do.
-    /// </summary>
-    private static bool TryParseFontFeature(string text, out uint tag, out uint parameter)
-    {
-        tag = 0;
-        parameter = 1;
-
-        string value = text.Trim();
-        if (value.Length == 0) return false;
-
-        if (value[0] == '+')
-        {
-            value = value[1..].TrimStart();
-        }
-        else if (value[0] == '-')
-        {
-            value = value[1..].TrimStart();
-            parameter = 0;
-        }
-
-        int separator = value.IndexOf('=');
-        if (separator < 0) separator = value.IndexOf(':');
-        if (separator >= 0)
-        {
-            if (uint.TryParse(value[(separator + 1)..].Trim(), NumberStyles.Integer,
-                    CultureInfo.InvariantCulture, out uint parsed))
-            {
-                parameter = parsed;
-            }
-            value = value[..separator].Trim();
-        }
-
-        string name = value.ToLowerInvariant();
-        if (!FontFeatureTag.IsTag(name)) return false;
-        tag = FontFeatureTag.OpenTypeTag(name);
-        return true;
     }
 
     private CachedLayout? GetLayout(string text, bool bold, bool italic, string? family = null)

@@ -32,4 +32,37 @@ public class FontFeatureTagTests
     {
         Assert.Equal(expected, FontFeatureTag.IsTag(text));
     }
+
+    [Theory]
+    [InlineData("liga", 0x6167696Cu, 1u)]
+    [InlineData("+liga", 0x6167696Cu, 1u)]
+    [InlineData("-liga", 0x6167696Cu, 0u)]
+    [InlineData("cv01=2", 0x31307663u, 2u)]
+    [InlineData("cv01:3", 0x31307663u, 3u)]
+    [InlineData(" SS01 ", 0x31307373u, 1u)]
+    public void TryParseReadsTheTagAndValue(string entry, uint expectedTag, uint expectedValue)
+    {
+        Assert.True(FontFeatureTag.TryParse(entry, out uint tag, out uint parameter));
+        Assert.Equal(expectedTag, tag);
+        Assert.Equal(expectedValue, parameter);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("ab")]
+    [InlineData("abcdef")]
+    public void TryParseRejectsNamesThatAreNotTags(string entry)
+    {
+        Assert.False(FontFeatureTag.TryParse(entry, out _, out _));
+    }
+
+    [Theory]
+    [InlineData("+liga", "liga")]
+    [InlineData("-ss01=2", "ss01")]
+    [InlineData("cv01:3", "cv01")]
+    [InlineData("  calt  ", "calt")]
+    public void NameStripsSignAndValue(string entry, string expected)
+    {
+        Assert.Equal(expected, FontFeatureTag.Name(entry));
+    }
 }
