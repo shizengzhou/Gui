@@ -596,27 +596,8 @@ public sealed partial class TerminalPane
     /// Ghostty resolves a relative path match against the terminal's working directory and
     /// only uses the result when it exists; everything else goes to the opener unchanged.
     /// </summary>
-    private string ResolveForOpening(string text)
-    {
-        if (System.IO.Path.IsPathRooted(text)) return text;
-
-        string directory = WorkingDirectory();
-        if (string.IsNullOrEmpty(directory)) return text;
-
-        try
-        {
-            string resolved = System.IO.Path.GetFullPath(System.IO.Path.Combine(directory, text));
-            if (System.IO.File.Exists(resolved) || System.IO.Directory.Exists(resolved))
-                return resolved;
-        }
-        catch (Exception error) when (error is ArgumentException or NotSupportedException or
-                                          System.IO.PathTooLongException)
-        {
-            // Not something the file system can resolve; open the raw match instead.
-        }
-
-        return text;
-    }
+    private string ResolveForOpening(string text) =>
+        LinkPath.ResolveForOpening(text, WorkingDirectory());
 
     private void OpenLink(string url) => _platform.Launcher.Open(url, "pane.openLink");
 
