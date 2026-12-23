@@ -103,7 +103,7 @@ public sealed partial class TerminalPane
         if (args.Key == VirtualKey.Enter)
         {
             args.Handled = true;
-            NavigateSearch(!ModifierKeys.IsDown(VirtualKey.Shift));
+            NavigateSearch(!WindowsModifierKeys.IsDown(VirtualKey.Shift));
         }
     }
 

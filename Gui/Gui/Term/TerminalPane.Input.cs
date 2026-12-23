@@ -25,7 +25,7 @@ public sealed partial class TerminalPane
 
     private int CurrentMods()
     {
-        int mods = ModifierKeys.Chord(_config.KeyRemaps);
+        int mods = WindowsModifierKeys.Chord(_config.KeyRemaps);
         // The kitty protocol reports the latched locks in its modifier field; the encoder
         // only forwards these bits and never treats them as a chord.
         if (IsLocked(VirtualKey.CapitalLock)) mods |= GhosttyNative.MODS_CAPS_LOCK;

@@ -252,7 +252,7 @@ public sealed partial class TerminalPane
 
     // ---------------- mouse reporting and links ----------------
 
-    private int PointerMods() => ModifierKeys.Chord(_config.KeyRemaps) &
+    private int PointerMods() => WindowsModifierKeys.Chord(_config.KeyRemaps) &
         (GhosttyNative.MODS_CTRL | GhosttyNative.MODS_ALT | GhosttyNative.MODS_SHIFT);
 
     /// <summary>

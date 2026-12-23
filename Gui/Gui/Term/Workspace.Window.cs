@@ -1482,7 +1482,7 @@ public sealed partial class Workspace
         pane?.SetImeComposition(text);    }
 
     /// <summary>The chord modifiers, with "key-remap" applied to each physical key.</summary>
-    private int CurrentMods() => ModifierKeys.Chord(_config.KeyRemaps);
+    private int CurrentMods() => WindowsModifierKeys.Chord(_config.KeyRemaps);
 
     private static bool IsModifierKey(VirtualKey key) =>
         key is VirtualKey.Control or VirtualKey.Shift or VirtualKey.Menu or
