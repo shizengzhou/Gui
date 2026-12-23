@@ -3024,7 +3024,7 @@ public sealed partial class Workspace
         if (bytes.Length == 0) return;
 
         string text = System.Text.Encoding.UTF8.GetString(bytes);
-        if (emit == "html") text = TerminalPane.HtmlFromPlain(text);
+        if (emit == "html") text = ClipboardText.HtmlFromPlain(text);
 
         string extension = emit switch { "html" => ".html", "vt" => ".vt", _ => ".txt" };
         string path = Path.Combine(Path.GetTempPath(),

@@ -355,7 +355,7 @@ public sealed partial class TerminalPane
 
         string value = System.Text.Encoding.UTF8.GetString(text);
         if (_config.ClipboardCodepointMap.Count > 0) value = _config.ApplyClipboardCodepointMap(value);
-        if (_config.ClipboardTrimTrailingSpaces) value = TrimTrailingSpaces(value);
+        if (_config.ClipboardTrimTrailingSpaces) value = ClipboardText.TrimTrailingSpaces(value);
         App.Platform.Clipboard.TryWriteText(value);
         ClearSelectionAfterCopy();
     }
@@ -399,7 +399,7 @@ public sealed partial class TerminalPane
         {
             var package = new DataPackage();
             package.SetText(plain);
-            package.SetHtmlFormat(HtmlFormatHelper.CreateHtmlFormat(HtmlFromPlain(plain)));
+            package.SetHtmlFormat(HtmlFormatHelper.CreateHtmlFormat(ClipboardText.HtmlFromPlain(plain)));
             Clipboard.SetContent(package);
         }
         catch
@@ -418,14 +418,6 @@ public sealed partial class TerminalPane
         Redraw();
     }
 
-    /// <summary>Wraps terminal text into a preformatted HTML document.</summary>
-    internal static string HtmlFromPlain(string plain)
-    {
-        string body = System.Net.WebUtility.HtmlEncode(plain);
-        return "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head>" +
-               "<body><pre style=\"font-family:Consolas,monospace;white-space:pre-wrap\">" +
-               body + "</pre></body></html>";
-    }
 
     /// <summary>Scrolls the viewport to the oldest row ("scroll_to_top").</summary>
     public void ScrollToTop() => _session.ScrollTo(0);
@@ -693,14 +685,6 @@ public sealed partial class TerminalPane
         if (_session.SelectedRow(out ulong row)) _session.ScrollTo(row);
     }
 
-    /// <summary>Trims the whitespace that ends every line, leaving leading indentation alone.</summary>
-    private static string TrimTrailingSpaces(string value)
-    {
-        string[] lines = value.Split('\n');
-        for (int i = 0; i < lines.Length; i++)
-            lines[i] = lines[i].TrimEnd(' ', '\t', '\r');
-        return string.Join("\n", lines);
-    }
 
     /// <summary>An empty bracketed paste: a program that reads the clipboard takes it as one.</summary>
     private static readonly byte[] EmptyBracketedPaste = "\u001b[200~\u001b[201~"u8.ToArray();
@@ -784,7 +768,7 @@ public sealed partial class TerminalPane
     {
         if (!_config.PasteProtection) return true;
         if (bracketed && _config.PasteBracketedSafe) return true;
-        if (!IsUnsafePaste(text)) return true;
+        if (!ClipboardText.IsUnsafePaste(text)) return true;
 
         XamlRoot? root = _canvas.XamlRoot;
         if (root is null) return true;
@@ -817,15 +801,6 @@ public sealed partial class TerminalPane
         }
     }
 
-    private static bool IsUnsafePaste(string text)
-    {
-        foreach (char c in text)
-        {
-            if (c is '\n' or '\r') return true;
-            if (char.IsControl(c) && c != '\t') return true;
-        }
-        return false;
-    }
 
     private bool CellAt(Point point, out ushort x, out ushort y)
     {
