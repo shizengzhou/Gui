@@ -7,6 +7,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Tasks;
 using Gui.Term;
 
 namespace Gui.AbiTests;
@@ -78,6 +79,7 @@ internal static class Program
             CheckSnapshotSmoke();
             CheckRestoreTextSmoke();
             CheckRestoreWrapSmoke();
+            CheckPlatformInjectionSmoke();
         }
         catch (Exception error)
         {
@@ -1729,6 +1731,208 @@ internal static class Program
             GhosttyNative.ghostty_terminal_free(destination);
             GhosttyNative.ghostty_terminal_free(source);
         }
+    }
+
+    /// <summary>
+    /// A session only touches the platform through its injected services: shell lookup, PTY
+    /// start/resize/write/current-directory/executable, clipboard and disposal.
+    /// </summary>
+    private static void CheckPlatformInjectionSmoke()
+    {
+        Section("platform injection smoke");
+
+        var platform = new FakePlatform();
+        using var session = new TerminalSession(platform);
+        session.Post = action => action();
+
+        bool started = session.Start(string.Empty, @"C:\work", 80, 24, new CellMetrics(8, 16), null,
+            "xterm-256color", "hello", "none", ShellIntegrationFeatures.Default);
+        FakePty? pty = platform.Pty.Last;
+        Check("session starts through injected pty factory", started && pty is not null);
+        Check("default shell comes from injected shell catalog", pty?.StartedCommand == "fake-shell",
+            pty?.StartedCommand ?? "(none)");
+        Check("pty is sized to the pane grid", pty is { ResizedCols: 80, ResizedRows: 24 });
+        Check("initial input is written to the pty",
+            pty is not null && Encoding.UTF8.GetString(pty.Written.ToArray()) == "hello");
+
+        pty!.HasChildProcesses = true;
+        Check("current directory reads through the injected pty",
+            session.CurrentDirectory(out string directory) && directory == @"C:\fake\cwd", directory);
+        Check("shell executable reads through the injected pty",
+            session.ShellExecutable() == @"C:\fake\shell.exe");
+        Check("command-running follows the injected pty", session.CommandRunning);
+
+        pty.Emit(Encoding.ASCII.GetBytes("\x1b]52;c;SGVsbG8=\x07"));
+        Check("OSC 52 write reaches the injected clipboard",
+            platform.Clipboard.LastWrite == "Hello", platform.Clipboard.LastWrite ?? "(none)");
+
+        session.Dispose();
+        Check("disposing the session disposes the injected pty", pty.Disposed);
+    }
+
+    private sealed class FakePlatform : ITerminalPlatform
+    {
+        public FakePtyFactory Pty { get; } = new();
+        public FakeClipboard Clipboard { get; } = new();
+        public FakePngDecoder PngDecoder { get; } = new();
+        public FakeShellCatalog Shells { get; } = new();
+        public FakeLauncher Launcher { get; } = new();
+        public FakeIcons Icons { get; } = new();
+        public FakeGlobalHotkeys GlobalHotkeys { get; } = new();
+        public FakeCrashDumps CrashDumps { get; } = new();
+        public FakeSystemAppearance SystemAppearance { get; } = new();
+
+        IPtyFactory ITerminalPlatform.PtyFactory => Pty;
+        ITerminalClipboard ITerminalPlatform.Clipboard => Clipboard;
+        IPngDecoder ITerminalPlatform.PngDecoder => PngDecoder;
+        IShellCatalog ITerminalPlatform.Shells => Shells;
+        IFileLauncher ITerminalPlatform.Launcher => Launcher;
+        IShellIconProvider ITerminalPlatform.Icons => Icons;
+        IGlobalHotkeyRegistry ITerminalPlatform.GlobalHotkeys => GlobalHotkeys;
+        ICrashDumpService ITerminalPlatform.CrashDumps => CrashDumps;
+        ISystemAppearance ITerminalPlatform.SystemAppearance => SystemAppearance;
+    }
+
+    private sealed class FakeShellCatalog : IShellCatalog
+    {
+        public string DefaultShellPath() => "fake-shell";
+        public string PreferredShellPath(string command) => "fake-shell";
+        public string PreferGitBash(string command) => command;
+    }
+
+    private sealed class FakePtyFactory : IPtyFactory
+    {
+        public FakePty? Last { get; private set; }
+
+        public IPtyProcess Start(string commandLine, short cols, short rows, string? workingDirectory,
+            IReadOnlyList<(string Name, string Value)>? environment, string term, bool inheritCursor)
+        {
+            Last = new FakePty(commandLine);
+            return Last;
+        }
+    }
+
+    private sealed class FakePty : IPtyProcess
+    {
+        public FakePty(string command) => StartedCommand = command;
+
+        public string StartedCommand { get; }
+        public List<byte> Written { get; } = new();
+        public short ResizedCols { get; private set; }
+        public short ResizedRows { get; private set; }
+        public bool Disposed { get; private set; }
+        public bool HasChildProcesses { get; set; }
+        public int ProcessId => 4242;
+        public int ExitCode => 0;
+        public TimeSpan Runtime => TimeSpan.FromMilliseconds(10);
+
+        public event Action<byte[], int>? OutputReceived;
+        public event Action? Exited;
+        public event Action? ProcessExited;
+
+        public void BeginRead()
+        {
+        }
+
+        public void Write(ReadOnlySpan<byte> data)
+        {
+            for (int i = 0; i < data.Length; i++) Written.Add(data[i]);
+        }
+
+        public void Resize(short cols, short rows)
+        {
+            ResizedCols = cols;
+            ResizedRows = rows;
+        }
+
+        public string ExecutablePath() => @"C:\fake\shell.exe";
+
+        public bool TryGetCurrentDirectory(out string directory)
+        {
+            directory = @"C:\fake\cwd";
+            return true;
+        }
+
+        public void Emit(byte[] data) => OutputReceived?.Invoke(data, data.Length);
+
+        public void Dispose()
+        {
+            Disposed = true;
+            Exited?.Invoke();
+            ProcessExited?.Invoke();
+        }
+    }
+
+    private sealed class FakeClipboard : ITerminalClipboard
+    {
+        public string? LastWrite { get; private set; }
+
+        public bool TryReadText(out string text)
+        {
+            text = string.Empty;
+            return false;
+        }
+
+        public bool TryWriteText(string text)
+        {
+            LastWrite = text;
+            return true;
+        }
+
+        public bool TryClear() => true;
+    }
+
+    private sealed class FakePngDecoder : IPngDecoder
+    {
+        public bool TryDecode(byte[] png, out byte[] rgba, out int width, out int height)
+        {
+            rgba = Array.Empty<byte>();
+            width = 0;
+            height = 0;
+            return false;
+        }
+    }
+
+    private sealed class FakeLauncher : IFileLauncher
+    {
+        public void Open(string target, string scope, Action? onError = null)
+        {
+        }
+
+        public void Start(System.Diagnostics.ProcessStartInfo info, string scope, Action? onError = null)
+        {
+        }
+
+        public void Start(string fileName, string arguments, string scope, Action? onError = null)
+        {
+        }
+    }
+
+    private sealed class FakeIcons : IShellIconProvider
+    {
+        public Task<IconPixels?> GetAsync(string executable) => Task.FromResult<IconPixels?>(null);
+    }
+
+    private sealed class FakeGlobalHotkeys : IGlobalHotkeyRegistry
+    {
+        public IDisposable? Register(string chord, Action callback, out string failure)
+        {
+            failure = string.Empty;
+            return null;
+        }
+    }
+
+    private sealed class FakeCrashDumps : ICrashDumpService
+    {
+        public bool Enable() => true;
+        public string DumpFolder => string.Empty;
+    }
+
+    private sealed class FakeSystemAppearance : ISystemAppearance
+    {
+        public bool UsesLightTheme => true;
+        public event Action? Changed;
+        public void StartListening() => Changed?.Invoke();
     }
 
     // ---------------- reporting ----------------
