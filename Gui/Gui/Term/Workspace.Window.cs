@@ -29,8 +29,6 @@ public sealed partial class Workspace
     private const uint SWP_NOMOVE = 0x0002;
     private const uint SWP_NOACTIVATE = 0x0010;
 
-    [DllImport("user32.dll")]
-    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
     // ---------------- window · non-client chrome ----------------
 
@@ -69,29 +67,8 @@ public sealed partial class Workspace
     /// window returns to has nothing to restore and it would stay at the screen's bounds; the
     /// placement puts it back, maximized or not.
     /// </summary>
-    private WindowPlacement _windowedPlacement;
+    private Win32.WindowPlacement _windowedPlacement;
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct WindowPlacement
-    {
-        public int Length;
-        public int Flags;
-        public int ShowCommand;
-        public Win32.POINT MinPosition;
-        public Win32.POINT MaxPosition;
-        public int NormalLeft;
-        public int NormalTop;
-        public int NormalRight;
-        public int NormalBottom;
-    }
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetWindowPlacement(IntPtr hwnd, ref WindowPlacement placement);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetWindowPlacement(IntPtr hwnd, ref WindowPlacement placement);
 
     /// <summary>
     /// True while a split boundary is dragged by its grip. The caption regions and the window
@@ -387,7 +364,7 @@ public sealed partial class Workspace
     private void HideIdleDragBars()
     {
         int keep = -1;
-        if (_hwnd != IntPtr.Zero && Win32.GetCursorPos(out Win32.POINT point) && ScreenToClient(_hwnd, ref point))
+        if (_hwnd != IntPtr.Zero && Win32.GetCursorPos(out Win32.POINT point) && Win32.ScreenToClient(_hwnd, ref point))
         {
             for (int i = 0; i < _dragBars.Length && i < _captionRects.Count; i++)
             {
@@ -525,7 +502,7 @@ public sealed partial class Workspace
             {
                 // A resize has to reach WinUI or the panes would not reflow with the frame: only
                 // a pure move is safe to swallow, where DWM already moves the composed surface.
-                GetWindowRect(hwnd, out RECT now);
+                Win32.GetWindowRect(hwnd, out Win32.RECT now);
                 skipChain = now.Right - now.Left == _moveLoopSizeW &&
                             now.Bottom - now.Top == _moveLoopSizeH;
             }
@@ -547,7 +524,7 @@ public sealed partial class Workspace
                 _skipXamlMove = MoveSkipEnabled();
                 if (_skipXamlMove)
                 {
-                    GetWindowRect(hwnd, out RECT loopRect);
+                    Win32.GetWindowRect(hwnd, out Win32.RECT loopRect);
                     _moveLoopSizeW = loopRect.Right - loopRect.Left;
                     _moveLoopSizeH = loopRect.Bottom - loopRect.Top;
                 }
@@ -667,7 +644,7 @@ public sealed partial class Workspace
     /// </summary>
     private void ResyncWindowAfterMove(IntPtr hwnd)
     {
-        GetWindowRect(hwnd, out RECT rect);
+        Win32.GetWindowRect(hwnd, out Win32.RECT rect);
         var position = new WINDOWPOS
         {
             hwnd = hwnd,
@@ -711,7 +688,7 @@ public sealed partial class Workspace
         _dragMoves = 0;
         _dragSizes = 0;
         _dragPosChanges = 0;
-        GetWindowRect(hwnd, out RECT rect);
+        Win32.GetWindowRect(hwnd, out Win32.RECT rect);
         Diag.Log("drag", $"enter rect={rect.Left},{rect.Top} size={rect.Right - rect.Left}x{rect.Bottom - rect.Top}");
     }
 
@@ -723,7 +700,7 @@ public sealed partial class Workspace
         if (gap > _dragMaxGapTicks) _dragMaxGapTicks = gap;
         _dragMoves++;
 
-        GetWindowRect(hwnd, out RECT rect);
+        Win32.GetWindowRect(hwnd, out Win32.RECT rect);
         Win32.GetCursorPos(out Win32.POINT cursor);
         Diag.Log("drag", $"move gap={TicksToMs(gap):F1} rect={rect.Left},{rect.Top} cursor={cursor.X},{cursor.Y}");
     }
@@ -778,7 +755,7 @@ public sealed partial class Workspace
         if (_hwnd == IntPtr.Zero) return null;
         double scale = _root.XamlRoot?.RasterizationScale ?? 0;
         if (scale <= 0) return null;
-        if (!Win32.GetCursorPos(out Win32.POINT point) || !ScreenToClient(_hwnd, ref point)) return null;
+        if (!Win32.GetCursorPos(out Win32.POINT point) || !Win32.ScreenToClient(_hwnd, ref point)) return null;
         return new Point(point.X / scale, point.Y / scale);
     }
 
@@ -902,7 +879,7 @@ public sealed partial class Workspace
         if (hwnd == IntPtr.Zero) return;
 
         _floatOnTop = !_floatOnTop;
-        SetWindowPos(hwnd, _floatOnTop ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+        Win32.SetWindowPos(hwnd, _floatOnTop ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 
@@ -984,8 +961,8 @@ public sealed partial class Workspace
         // The frame's own coordinates, the same ones SetWindowPlacement puts back: the AppWindow
         // size/position pair and this API disagree about DPI, and a round trip through both put
         // the window back at twice its size on a 200% display.
-        var placement = new WindowPlacement { Length = Marshal.SizeOf<WindowPlacement>() };
-        _windowedPlacement = GetWindowPlacement(_hwnd, ref placement) ? placement : default;
+        var placement = new Win32.WindowPlacement { Length = Marshal.SizeOf<Win32.WindowPlacement>() };
+        _windowedPlacement = Win32.GetWindowPlacement(_hwnd, ref placement) ? placement : default;
     }
 
     /// <summary>Puts the window back where it was before fullscreen, maximized or not.</summary>
@@ -995,7 +972,7 @@ public sealed partial class Workspace
 
         try
         {
-            SetWindowPlacement(_hwnd, ref _windowedPlacement);
+            Win32.SetWindowPlacement(_hwnd, ref _windowedPlacement);
         }
         catch (Exception error)
         {
@@ -1036,31 +1013,19 @@ public sealed partial class Workspace
     private void FlashWindow()
     {
         if (_hwnd == IntPtr.Zero || Win32.GetForegroundWindow() == _hwnd) return;
-        var info = new FLASHWINFO
+        var info = new Win32.FLASHWINFO
         {
-            cbSize = (uint)Marshal.SizeOf<FLASHWINFO>(),
+            cbSize = (uint)Marshal.SizeOf<Win32.FLASHWINFO>(),
             hwnd = _hwnd,
             dwFlags = FLASHW_TRAY | FLASHW_TIMERNOFG,
             uCount = 1,
         };
-        FlashWindowEx(ref info);
+        Win32.FlashWindowEx(ref info);
     }
 
     private const uint FLASHW_TRAY = 0x00000002;
     private const uint FLASHW_TIMERNOFG = 0x0000000C;
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct FLASHWINFO
-    {
-        public uint cbSize;
-        public IntPtr hwnd;
-        public uint dwFlags;
-        public uint uCount;
-        public uint dwTimeout;
-    }
-
-    [DllImport("user32.dll")]
-    private static extern bool FlashWindowEx(ref FLASHWINFO info);
 
     // ---------------- command notifications and close confirmation ----------------
 
@@ -2045,18 +2010,6 @@ public sealed partial class Workspace
 
     // ---------------- Win32 ----------------
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct RECT
-    {
-        public int Left;
-        public int Top;
-        public int Right;
-        public int Bottom;
-    }
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
 
     private const int SM_CXSIZEFRAME = 32;
     private const int SM_CYSIZEFRAME = 33;
@@ -2070,8 +2023,6 @@ public sealed partial class Workspace
     /// </summary>
     private static readonly bool Elevated = WindowsProcess.IsElevated();
 
-    [DllImport("user32.dll")]
-    private static extern bool ScreenToClient(IntPtr hwnd, ref Win32.POINT point);
 
     private const int SW_MAXIMIZE = 3;
     private const int SW_MINIMIZE = 6;

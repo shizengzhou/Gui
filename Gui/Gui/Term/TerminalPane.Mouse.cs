@@ -620,11 +620,6 @@ public sealed partial class TerminalPane
 
     private void OpenLink(string url) => _platform.Launcher.Open(url, "pane.openLink");
 
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern int ShowCursor(bool show);
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern bool MessageBeep(uint type);
 
     private const string BellTitlePrefix = "\U0001F514 ";
 
@@ -652,14 +647,14 @@ public sealed partial class TerminalPane
     private void HidePointer()
     {
         if (!_config.MouseHideWhileTyping || _cursorHidden) return;
-        ShowCursor(false);
+        Win32.ShowCursor(false);
         _cursorHidden = true;
     }
 
     private void ShowPointer()
     {
         if (!_cursorHidden) return;
-        ShowCursor(true);
+        Win32.ShowCursor(true);
         _cursorHidden = false;
     }
 

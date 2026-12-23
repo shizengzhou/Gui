@@ -389,7 +389,7 @@ public sealed partial class MainWindow : Window
     internal void BringToFront()
     {
         IntPtr hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-        if (IsIconic(hwnd)) Win32.ShowWindow(hwnd, SW_RESTORE);
+        if (Win32.IsIconic(hwnd)) Win32.ShowWindow(hwnd, SW_RESTORE);
 
         DismissActionCenter();
         if (TryTakeForeground()) Activate();
@@ -412,8 +412,8 @@ public sealed partial class MainWindow : Window
         Win32.GetClassName(foreground, className, className.Capacity);
         if (className.ToString() != "Windows.UI.Core.CoreWindow") return;
 
-        keybd_event(VK_ESCAPE, 0, 0, UIntPtr.Zero);
-        keybd_event(VK_ESCAPE, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+        Win32.keybd_event(VK_ESCAPE, 0, 0, UIntPtr.Zero);
+        Win32.keybd_event(VK_ESCAPE, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
     }
 
     /// <summary>One activation attempt; true once this window really is the foreground one.</summary>
@@ -421,18 +421,18 @@ public sealed partial class MainWindow : Window
     {
         IntPtr hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         IntPtr foreground = Win32.GetForegroundWindow();
-        uint foregroundThread = foreground == IntPtr.Zero ? 0 : GetWindowThreadProcessId(foreground, out _);
-        uint thread = GetCurrentThreadId();
+        uint foregroundThread = foreground == IntPtr.Zero ? 0 : Win32.GetWindowThreadProcessId(foreground, out _);
+        uint thread = Win32.GetCurrentThreadId();
         bool attached = foregroundThread != 0 && foregroundThread != thread &&
-            AttachThreadInput(thread, foregroundThread, true);
+            Win32.AttachThreadInput(thread, foregroundThread, true);
         try
         {
             Win32.SetForegroundWindow(hwnd);
-            BringWindowToTop(hwnd);
+            Win32.BringWindowToTop(hwnd);
         }
         finally
         {
-            if (attached) AttachThreadInput(thread, foregroundThread, false);
+            if (attached) Win32.AttachThreadInput(thread, foregroundThread, false);
         }
 
         bool taken = Win32.GetForegroundWindow() == hwnd;
@@ -464,24 +464,8 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern bool IsIconic(IntPtr hwnd);
 
     private const int SW_MAXIMIZE = 3;
     private const int SW_RESTORE = 9;
 
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern bool AttachThreadInput(uint attach, uint to, bool attachInput);
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern bool BringWindowToTop(IntPtr hwnd);
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extraInfo);
-
-    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
-    private static extern uint GetCurrentThreadId();
 }

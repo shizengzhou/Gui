@@ -1,6 +1,5 @@
 ﻿using System;
 using System.IO;
-using System.Runtime.InteropServices;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -84,7 +83,7 @@ internal sealed class SettingsWindow
         if (_window is { } existing)
         {
             IntPtr open = WinRT.Interop.WindowNative.GetWindowHandle(existing);
-            if (open != IntPtr.Zero && IsIconic(open)) Win32.ShowWindow(open, SW_RESTORE);
+            if (open != IntPtr.Zero && Win32.IsIconic(open)) Win32.ShowWindow(open, SW_RESTORE);
             existing.Activate();
             return;
         }
@@ -178,6 +177,4 @@ internal sealed class SettingsWindow
 
     private const int SW_RESTORE = 9;
 
-    [DllImport("user32.dll")]
-    private static extern bool IsIconic(IntPtr hwnd);
 }

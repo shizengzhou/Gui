@@ -368,7 +368,7 @@ public sealed partial class TerminalPane
     /// </summary>
     public void RingBell()
     {
-        if (_config.BellSystem) MessageBeep(0xFFFFFFFF);
+        if (_config.BellSystem) Win32.MessageBeep(0xFFFFFFFF);
         if (_config.BellAudio) PlayBellAudio();
 
         // The window decides whether it is actually in the background; a focused pane
