@@ -7,14 +7,6 @@ using Windows.UI;
 
 namespace Gui.Term;
 
-/// <summary>Which DWM material a translucent window puts behind its content.</summary>
-internal enum BackdropKind
-{
-    Acrylic,
-    Mica,
-    MicaAlt,
-}
-
 /// <summary>
 /// The window-layer backdrop ("window-backdrop"): the DWM material behind the chrome (title
 /// bar, tab strip and the gaps around the panes), attached only while

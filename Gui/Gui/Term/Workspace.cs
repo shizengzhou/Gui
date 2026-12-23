@@ -1253,28 +1253,11 @@ public sealed partial class Workspace
     /// </summary>
     private BackdropKind? ResolveBackdropKind(bool micaSupported, bool acrylicSupported)
     {
-        string wanted = _config.WindowBackdrop;
-
-        // Windows 11 is the only build with the other materials, and it keeps whatever the user
-        // asked for as long as the system has it.
-        if (Environment.OSVersion.Version.Build >= 22000)
-        {
-            if (wanted == "acrylic") return acrylicSupported ? BackdropKind.Acrylic : null;
-            if (micaSupported) return wanted == "micaalt" ? BackdropKind.MicaAlt : BackdropKind.Mica;
-            if (!acrylicSupported) return null;
-
-            WarnBackdropOnce($"window-backdrop = {wanted} is not available on this build of Windows; " +
-                "the window layer uses acrylic");
-            return BackdropKind.Acrylic;
-        }
-
-        // Windows 10 has neither Mica nor unblurred transparency, so the window layer can only
-        // use acrylic there.
-        if (!acrylicSupported) return null;
-        if (wanted != "acrylic")
-            WarnBackdropOnce($"window-backdrop = {wanted} has no effect on Windows 10; " +
-                "the window layer uses acrylic");
-        return BackdropKind.Acrylic;
+        (BackdropKind? kind, string? warning) = BackdropChoice.Resolve(
+            _config.WindowBackdrop, Environment.OSVersion.Version.Build >= 22000,
+            micaSupported, acrylicSupported);
+        if (warning is not null) WarnBackdropOnce(warning);
+        return kind;
     }
 
     private void WarnBackdropOnce(string message)
