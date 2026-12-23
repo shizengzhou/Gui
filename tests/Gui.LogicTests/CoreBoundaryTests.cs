@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.Versioning;
 using Gui.Term;
 using Xunit;
 
@@ -33,6 +34,18 @@ public class CoreBoundaryTests
             .ToArray();
 
         Assert.Empty(uiReferences);
+    }
+
+    [Fact]
+    public void CoreTargetsPlainNet10()
+    {
+        Assembly core = typeof(LinkMatcher).Assembly;
+
+        TargetFrameworkAttribute? framework = core.GetCustomAttribute<TargetFrameworkAttribute>();
+
+        Assert.NotNull(framework);
+        Assert.Equal(".NETCoreApp,Version=v10.0", framework.FrameworkName);
+        Assert.Null(core.GetCustomAttribute<TargetPlatformAttribute>());
     }
 
     [Fact]
