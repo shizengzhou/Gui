@@ -914,7 +914,7 @@ public sealed partial class Workspace
 
     /// <summary>"Show On-Screen Keyboard": starts the Windows touch keyboard.</summary>
     private static void ShowOnScreenKeyboard() =>
-        ShellLaunch.Start(new ProcessStartInfo("osk.exe") { UseShellExecute = true },
+        App.Platform.Launcher.Start(new ProcessStartInfo("osk.exe") { UseShellExecute = true },
             "Workspace.OnScreenKeyboard");
 
     /// <summary>Ghostty's "close_window": closes this window (still honours confirm-close-surface).</summary>

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading.Tasks;
 
 namespace Gui.Term;
@@ -46,10 +47,12 @@ public interface IPngDecoder
     bool TryDecode(byte[] png, out byte[] rgba, out int width, out int height);
 }
 
-/// <summary>Opens a URL or file with the OS association.</summary>
+/// <summary>Opens a URL or file with the OS association, or starts a process.</summary>
 public interface IFileLauncher
 {
     void Open(string target, string scope, Action? onError = null);
+    void Start(ProcessStartInfo info, string scope, Action? onError = null);
+    void Start(string fileName, string arguments, string scope, Action? onError = null);
 }
 
 /// <summary>Straight-alpha BGRA pixels of an extracted shell icon.</summary>

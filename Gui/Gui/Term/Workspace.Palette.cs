@@ -2790,7 +2790,7 @@ public sealed partial class Workspace
         if (string.IsNullOrEmpty(file)) return;
         Config.EnsureDefault(file);
         // Hand the file to whatever the OS has associated with it.
-        ShellLaunch.Open(file, "Workspace.OpenConfig", () => OpenConfigInNotepad(file));
+        App.Platform.Launcher.Open(file, "Workspace.OpenConfig", () => OpenConfigInNotepad(file));
     }
 
     /// <summary>
@@ -2869,7 +2869,7 @@ public sealed partial class Workspace
     /// the extensionless file directly, so this avoids the OS "choose an app" dialog.
     /// </summary>
     private static void OpenConfigInNotepad(string file) =>
-        ShellLaunch.Start("notepad.exe", '"' + file + '"', "Workspace.OpenConfigNotepad");
+        App.Platform.Launcher.Start("notepad.exe", '"' + file + '"', "Workspace.OpenConfigNotepad");
 
     /// <summary>
     /// The editor named by $EDITOR, then $VISUAL, or null when neither is set. EDITOR is the
@@ -2890,7 +2890,7 @@ public sealed partial class Workspace
     /// handles both, including .cmd/.bat launchers.
     /// </summary>
     private static void TryStartEditor(string path, string file) =>
-        ShellLaunch.Start(new ProcessStartInfo(path, '"' + file + '"') { UseShellExecute = true },
+        App.Platform.Launcher.Start(new ProcessStartInfo(path, '"' + file + '"') { UseShellExecute = true },
             "Workspace.OpenConfigEditor", () => OpenConfigInNotepad(file));
 
     /// <summary>
@@ -3050,7 +3050,7 @@ public sealed partial class Workspace
                 pane.PasteString(path);
                 break;
             default:
-                ShellLaunch.Open(path, "Workspace.OpenTerminalFile");
+                App.Platform.Launcher.Open(path, "Workspace.OpenTerminalFile");
                 break;
         }
     }
@@ -3061,7 +3061,7 @@ public sealed partial class Workspace
     {
         string path = Diag.LogPath;
         if (string.IsNullOrEmpty(path)) return;
-        ShellLaunch.Start("notepad.exe", '"' + path + '"', "Workspace.OpenDiagnosticsLog");
+        App.Platform.Launcher.Start("notepad.exe", '"' + path + '"', "Workspace.OpenDiagnosticsLog");
     }
 
     private void CopyDiagnosticsLog()

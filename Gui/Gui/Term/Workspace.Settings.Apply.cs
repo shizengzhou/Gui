@@ -184,7 +184,7 @@ public sealed partial class Workspace
         // why the command line is spelled out instead of using ArgumentList.
         if (File.Exists(path))
         {
-            ShellLaunch.Start(new ProcessStartInfo("explorer.exe")
+            App.Platform.Launcher.Start(new ProcessStartInfo("explorer.exe")
             {
                 UseShellExecute = true,
                 Arguments = "/select,\"" + path.Replace("\"", string.Empty) + "\"",
@@ -193,7 +193,7 @@ public sealed partial class Workspace
         }
         string? folder = Path.GetDirectoryName(path);
         if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return;
-        ShellLaunch.Start(new ProcessStartInfo("explorer.exe")
+        App.Platform.Launcher.Start(new ProcessStartInfo("explorer.exe")
         {
             UseShellExecute = true,
             Arguments = "\"" + folder.Replace("\"", string.Empty) + "\"",
