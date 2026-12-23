@@ -45,4 +45,13 @@ public class PaletteSearchTests
         Assert.Empty(PaletteSearch.MatchRanges("Split Right", "theme"));
         Assert.Empty(PaletteSearch.MatchRanges(string.Empty, "split"));
     }
+
+    [Fact]
+    public void CompareLabelsIsCaseInsensitiveAndSortsColonsFirst()
+    {
+        Assert.True(PaletteSearch.CompareLabels("Alpha", "alpha") == 0);
+        Assert.True(PaletteSearch.CompareLabels("apple", "Banana") < 0);
+        Assert.True(PaletteSearch.CompareLabels("a:b", "ab") < 0);
+        Assert.True(PaletteSearch.CompareLabels("a", "ab") < 0);
+    }
 }

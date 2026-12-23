@@ -604,7 +604,7 @@ public sealed partial class Workspace
         for (int i = 0; i < order.Length; i++) order[i] = i;
         Array.Sort(order, (left, right) =>
         {
-            int result = ComparePaletteLabels(items[left].DisplayLabel, items[right].DisplayLabel);
+            int result = PaletteSearch.CompareLabels(items[left].DisplayLabel, items[right].DisplayLabel);
             return result != 0 ? result : left.CompareTo(right);
         });
 
@@ -624,20 +624,6 @@ public sealed partial class Workspace
         items.AddRange(sorted);
     }
 
-    private static int ComparePaletteLabels(string left, string right)
-    {
-        int length = Math.Min(left.Length, right.Length);
-        for (int i = 0; i < length; i++)
-        {
-            char a = AsciiLower(left[i] == ':' ? '\t' : left[i]);
-            char b = AsciiLower(right[i] == ':' ? '\t' : right[i]);
-            if (a != b) return a < b ? -1 : 1;
-        }
-        return left.Length.CompareTo(right.Length);
-    }
-
-    private static char AsciiLower(char value) =>
-        value is >= 'A' and <= 'Z' ? (char)(value + ('a' - 'A')) : value;
 
     private void BuildPalette()
     {
@@ -1363,7 +1349,7 @@ public sealed partial class Workspace
         // Only the theme used by the current appearance is marked; the other half stays in
         // the config but is not offered by the list.
         foreach (PaletteThemeOption option in _paletteThemeOptions)
-            option.CheckOpacity = ThemeNameEquals(_config.ThemeMode, option.Name) ? 1 : 0;
+            option.CheckOpacity = ThemeNames.Equal(_config.ThemeMode, option.Name) ? 1 : 0;
         RefreshThemeRowChecks();
     }
 
@@ -1382,18 +1368,6 @@ public sealed partial class Workspace
         }
     }
 
-    /// <summary>Compares the legacy "light"/"dark" spellings with their full names.</summary>
-    private static bool ThemeNameEquals(string configured, string name)
-    {
-        static string Canonical(string value)
-        {
-            string key = value.Trim();
-            if (key.Equals("light", StringComparison.OrdinalIgnoreCase)) return Config.LightThemeName;
-            if (key.Equals("dark", StringComparison.OrdinalIgnoreCase)) return Config.DarkThemeName;
-            return key;
-        }
-        return string.Equals(Canonical(configured), Canonical(name), StringComparison.OrdinalIgnoreCase);
-    }
 
     private void PreviewThemeOption(string value)
     {

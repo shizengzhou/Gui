@@ -15,6 +15,24 @@ internal static class PaletteSearch
         englishLabel.Contains(query, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
+    /// Orders palette rows by label, case-insensitively, with ":" sorting before letters.
+    /// </summary>
+    public static int CompareLabels(string left, string right)
+    {
+        int length = Math.Min(left.Length, right.Length);
+        for (int i = 0; i < length; i++)
+        {
+            char a = AsciiLower(left[i] == ':' ? '\t' : left[i]);
+            char b = AsciiLower(right[i] == ':' ? '\t' : right[i]);
+            if (a != b) return a < b ? -1 : 1;
+        }
+        return left.Length.CompareTo(right.Length);
+    }
+
+    private static char AsciiLower(char value) =>
+        value is >= 'A' and <= 'Z' ? (char)(value + ('a' - 'A')) : value;
+
+    /// <summary>
     /// Every occurrence of <paramref name="query"/> in <paramref name="text"/>, left to right
     /// and case-insensitive, as (start, length) ranges. An empty query has no ranges.
     /// </summary>
