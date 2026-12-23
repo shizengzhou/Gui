@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Runtime.InteropServices;
 using System.Threading;
 using Microsoft.Windows.AppLifecycle;
 using Microsoft.Windows.AppNotifications;
@@ -28,7 +27,7 @@ public static class Program
     {
         // Before any shell starts: the notification registration and the taskbar both
         // read the process AUMID the first time they need it.
-        SetCurrentProcessExplicitAppUserModelID(AppUserModelId);
+        Term.WindowsAppIdentity.SetAppUserModelId(AppUserModelId);
 
         WinRT.ComWrappersSupport.InitializeComWrappers();
 
@@ -43,9 +42,6 @@ public static class Program
             new App();
         });
     }
-
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern int SetCurrentProcessExplicitAppUserModelID(string appUserModelId);
 
     private static void ReadNotificationArgument()
     {

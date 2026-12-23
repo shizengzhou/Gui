@@ -56,14 +56,6 @@ public partial class App : Application
     /// <summary>The CLI control channel, started with the first window.</summary>
     private Term.IpcServer? _ipc;
 
-    /// <summary>
-    /// Windows' own light/dark appearance, watched so "window-theme = system" follows the OS
-    /// without a restart. ColorValuesChanged arrives on a worker thread, so the repaint is
-    /// marshalled through <see cref="_uiQueue"/>.
-    /// </summary>
-    private Windows.UI.ViewManagement.UISettings? _uiSettings;
-    private Microsoft.UI.Dispatching.DispatcherQueue? _uiQueue;
-
     /// <summary>The config read at startup; "window-save-state" and language live here.</summary>
     private readonly Term.Config _config;
 
@@ -666,20 +658,16 @@ public partial class App : Application
     /// </summary>
     private void ListenForSystemTheme()
     {
-        _uiQueue ??= Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
-        if (_uiSettings is not null || _uiQueue is null) return;
+        Microsoft.UI.Dispatching.DispatcherQueue? queue =
+            Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+        if (_systemThemeListening || queue is null) return;
 
-        try
-        {
-            _uiSettings = new Windows.UI.ViewManagement.UISettings();
-            _uiSettings.ColorValuesChanged += (_, _) => _uiQueue.TryEnqueue(ApplySystemTheme);
-            Diag.Log("theme", "listening for system appearance changes");
-        }
-        catch (Exception error)
-        {
-            Diag.Warn("theme", $"system appearance listener unavailable: {error.Message}");
-        }
+        _systemThemeListening = true;
+        Platform.SystemAppearance.Changed += () => queue.TryEnqueue(ApplySystemTheme);
+        Platform.SystemAppearance.StartListening();
     }
+
+    private bool _systemThemeListening;
 
     /// <summary>Repaints every window that follows the OS appearance after it changed.</summary>
     private void ApplySystemTheme()

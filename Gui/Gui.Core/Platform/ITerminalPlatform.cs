@@ -86,6 +86,12 @@ public interface ICrashDumpService
 public interface ISystemAppearance
 {
     bool UsesLightTheme { get; }
+
+    /// <summary>Raised when the OS appearance changes; may arrive on a worker thread.</summary>
+    event Action? Changed;
+
+    /// <summary>Starts reporting live OS appearance changes through <see cref="Changed"/>.</summary>
+    void StartListening();
 }
 
 /// <summary>Platform shell discovery and command-path resolution.</summary>
