@@ -526,6 +526,9 @@ public partial class App : Application
 
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _sessionTimer;
 
+    /// <summary>Set once an end-session save has run, because every top-level window gets WM_ENDSESSION.</summary>
+    private bool _sessionEndSaved;
+
     /// <summary>
     /// Debounced session save for anything that changes the layout while the app stays open:
     /// opening or closing a tab or split, zooming, moving a tab to another window. Without it a
@@ -558,19 +561,42 @@ public partial class App : Application
         _sessionTimer.Start();
     }
 
-    private void SaveSessionNow()
+    /// <summary>
+    /// Saves all open main windows when Windows ends the session (shutdown, restart or logoff).
+    /// WM_ENDSESSION arrives on every top-level window, so only the first call writes. Unlike
+    /// MarkSessionDirty this is not held back by the launch grace period: a shutdown seconds
+    /// after launch still saves what is on screen right now.
+    /// </summary>
+    internal static void SaveForSessionEnd()
+    {
+        if (Current is not App app || app._sessionEndSaved) return;
+        app._sessionEndSaved = true;
+        app._sessionTimer?.Stop();
+        app.SaveSessionNow("end-session");
+    }
+
+    private void SaveSessionNow(string reason = "layout")
     {
         if (_windows.Count == 0 || _noSessionSave) return;
-        if (Term.Config.Load().WindowSaveState == "never") return;
+        if (Term.Config.Load().WindowSaveState == "never")
+        {
+            Diag.Log("window-state", $"{reason}: skipped, window-save-state = never");
+            return;
+        }
 
         var states = new List<Term.WindowState>(_windows.Count);
         foreach (Window window in _windows)
         {
             if (window is MainWindow main && main.CaptureState() is { } state) states.Add(state);
         }
-        if (states.Count == 0) return;
+        if (states.Count == 0)
+        {
+            Diag.Log("window-state", $"{reason}: no capturable window, previous session kept");
+            return;
+        }
 
         Term.WindowStateStore.Save(states);
+        Diag.Log("window-state", $"{reason}: saved {states.Count} window(s)");
     }
 
     /// <summary>

@@ -48,6 +48,9 @@ public sealed partial class Workspace
     /// <summary>Kept in a field: the subclass chain holds this delegate for the window's lifetime.</summary>
     private Win32.SubclassProc? _nonClientProc;
 
+    /// <summary>Shutdown/restart end-session tracking for this window (see SessionEndTracker).</summary>
+    private readonly SessionEndTracker _sessionEnd = new();
+
     private IntPtr[] _dragBars = Array.Empty<IntPtr>();
 
     /// <summary>The strips the bars were last placed on, in client pixels.</summary>
@@ -587,6 +590,18 @@ public sealed partial class Workspace
                 // Presses on the caption never reach XAML now, so the layers XAML would have
                 // dismissed (the palette, an IME composition) are dismissed from here.
                 OnNonClientPress();
+                break;
+
+            case SessionEndTracker.QueryEndSessionMessage:
+                // Shutdown is a different path from Window.Close(): Windows asks first, then
+                // sends WM_ENDSESSION and terminates the process without Window.Closed firing.
+                _sessionEnd.OnWindowMessage(message, sessionEnding: false);
+                break;
+
+            case SessionEndTracker.EndSessionMessage:
+                // wParam == 0 means another application or the user cancelled the shutdown.
+                if (_sessionEnd.OnWindowMessage(message, wParam != IntPtr.Zero))
+                    App.SaveForSessionEnd();
                 break;
 
             case WM_NCDESTROY:
@@ -1174,6 +1189,14 @@ public sealed partial class Workspace
     /// </summary>
     private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
+        // System shutdown/restart must never sit behind a modal confirmation (or hide the
+        // quick terminal instead of closing it). The session was saved on WM_ENDSESSION.
+        if (_sessionEnd.IsSessionEnding)
+        {
+            _allowClose = true;
+            return;
+        }
+
         // Alt+F4 on the drop-down hides it: the shell inside is meant to survive a toggle.
         if (_quickTerminal && !_allowClose)
         {

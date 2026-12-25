@@ -1,4 +1,4 @@
-﻿﻿# CODEBUDDY.md
+﻿# CODEBUDDY.md
 
 This file provides guidance to CodeBuddy Code when working with code in this repository.
 
@@ -164,6 +164,13 @@ dotnet run --project tests/Gui.PerfTests -c Release
 # to the system language. Read back through UI Automation, resolved from the XAML content
 # child window; like the dialog check it needs no other Gui instance running.
 ./tests/settings-window.ps1
+
+# Session saving on system shutdown/restart (WM_QUERYENDSESSION + WM_ENDSESSION, not a normal
+# window close): confirmed shutdown writes window-state.json and pane snapshots without
+# closing the window; a cancelled shutdown or --no-session-save writes nothing. Drives the
+# messages with SendMessageTimeout against a scratch window's HWND and backs up/restores the
+# real session files, so no real shutdown happens and an open Gui can stay open.
+./tests/session-shutdown.ps1
 
 # The companion CLI, as a process: every +action with redirected output must keep its exit
 # code and text — Program's dispatch, +show-config's file selection, +new-tab's parse errors
