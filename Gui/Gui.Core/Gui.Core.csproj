@@ -24,5 +24,6 @@
     <InternalsVisibleTo Include="Gui.PerfTests" />
     <InternalsVisibleTo Include="gui-cli" />
     <InternalsVisibleTo Include="Gui.CoreNativeSmoke" />
+    <InternalsVisibleTo Include="Gui.CoreBench" />
   </ItemGroup>
 </Project>

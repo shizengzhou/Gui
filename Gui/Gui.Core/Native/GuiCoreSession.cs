@@ -7,6 +7,8 @@ using System.Threading;
 
 namespace Gui.Term.Native;
 
+internal unsafe delegate void WriteSpanHandler(ReadOnlySpan<byte> span);
+
 /// <summary>
 /// Managed owner of a guicore terminal session. Callbacks use unmanaged function pointers and
 /// a GCHandle context so the type is compatible with Native AOT.
@@ -22,6 +24,7 @@ public sealed unsafe class GuiCoreSession : IDisposable
     private readonly CallbackContext _context;
     private GCHandle _gcHandle;
     private IPtyProcess? _pty;
+    internal WriteSpanHandler? SpanWriter;
     private Action<byte[], int>? _onPtyOutput;
     private Action? _onPtyExit;
     private readonly object _queueSync = new();
@@ -100,6 +103,13 @@ public sealed unsafe class GuiCoreSession : IDisposable
                 return;
 
             int count = (int)len;
+            WriteSpanHandler? spanWriter = session.SpanWriter;
+            if (spanWriter != null)
+            {
+                spanWriter(new ReadOnlySpan<byte>((void*)data, count));
+                return;
+            }
+
             byte[] bytes = new byte[count];
             new ReadOnlySpan<byte>((void*)data, count).CopyTo(bytes);
 
@@ -180,9 +190,9 @@ public sealed unsafe class GuiCoreSession : IDisposable
         pty.OutputReceived += _onPtyOutput;
         pty.Exited += _onPtyExit;
         pty.ProcessExited += _onPtyExit;
-        WriteOutputHandler = bytes =>
+        SpanWriter = span =>
         {
-            try { pty.Write(bytes); } catch { }
+            try { pty.Write(span); } catch { }
         };
         pty.BeginRead();
     }
@@ -202,6 +212,7 @@ public sealed unsafe class GuiCoreSession : IDisposable
         _onPtyOutput = null;
         _onPtyExit = null;
         WriteOutputHandler = null;
+        SpanWriter = null;
     }
 
     public void StartPty(string command, string? cwd = null, string? term = null,

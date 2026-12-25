@@ -2274,6 +2274,35 @@ impl SessionCore {
         }
     }
 
+    pub fn snapshot_encode_alloc(&self) -> Result<(usize, usize), String> {
+        unsafe {
+            let vt = lock_mutex(&self.vt);
+            let mut ptr_out: *mut u8 = ptr::null_mut();
+            let mut len = 0usize;
+            let status = r::ghostty_snapshot_encode_alloc(
+                vt.term as r::GhosttyTerminal,
+                ptr::null(),
+                &mut ptr_out,
+                &mut len,
+            );
+            if status != r::SUCCESS || ptr_out.is_null() || len == 0 || len > 128 * 1024 * 1024 {
+                if !ptr_out.is_null() && len > 0 {
+                    r::ghostty_free(ptr::null(), ptr_out, len);
+                }
+                return Err(format!("snapshot encode failed result={status}"));
+            }
+            Ok((ptr_out as usize, len))
+        }
+    }
+
+    pub fn free_native_bytes(ptr: usize, len: usize) {
+        if ptr != 0 && len > 0 {
+            unsafe {
+                r::ghostty_free(ptr::null(), ptr as *mut u8, len);
+            }
+        }
+    }
+
     pub fn set_enquiry_response(&self, bytes: &[u8]) {
         self.bridge.set_enquiry(bytes.to_vec());
     }

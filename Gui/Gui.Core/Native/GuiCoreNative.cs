@@ -35,6 +35,15 @@ internal static unsafe partial class GuiCoreNative
 
     private static IntPtr ResolveLibrary(string libraryName, System.Reflection.Assembly assembly, DllImportSearchPath? searchPath)
     {
+        if (string.Equals(libraryName, "ghostty-vt", StringComparison.Ordinal) ||
+            string.Equals(libraryName, "ghostty-vt.dll", StringComparison.Ordinal))
+        {
+            string? ghosttyEnv = Environment.GetEnvironmentVariable("GUI_GHOSTTY_DLL");
+            if (!string.IsNullOrWhiteSpace(ghosttyEnv) && File.Exists(ghosttyEnv))
+                return NativeLibrary.Load(Path.GetFullPath(ghosttyEnv));
+            return IntPtr.Zero;
+        }
+
         if (!string.Equals(libraryName, LibName, StringComparison.Ordinal))
             return IntPtr.Zero;
 

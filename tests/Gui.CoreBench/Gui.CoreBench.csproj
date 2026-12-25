@@ -1,0 +1,21 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>Gui.CoreBench</AssemblyName>
+    <Platforms>AnyCPU;arm64;x64</Platforms>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../Gui/Gui.Core/Gui.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="!$([MSBuild]::IsOSPlatform('Windows')) and Exists('/opt/homebrew/opt/openssl@3/lib/libssl.dylib')">
+    <LinkerArg Include="-L/opt/homebrew/opt/openssl@3/lib" />
+    <LinkerArg Include="-L/opt/homebrew/lib" />
+  </ItemGroup>
+</Project>

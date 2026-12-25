@@ -1,8 +1,8 @@
 use crate::config_api::get_config_arc;
 use crate::registry::Table;
 use crate::{
-    bytes, copy_out, ghostty_err, invalid_arg, invalid_handle, run_api, text, ApiResult,
-    STATUS_EMPTY,
+    bytes, copy_native_snapshot, copy_out, copy_staged_bytes, ghostty_err, invalid_arg,
+    invalid_handle, run_api, text, ApiResult, STATUS_EMPTY,
 };
 use gui_core::sys::{self, HostPngDecodeFn};
 use gui_core::vt::frame::{
@@ -662,11 +662,18 @@ pub extern "C" fn gui_session_copy_selection(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    run_api(|| unsafe {
-        let formatted = get_session(handle)?
-            .format(gui_core::vt::raw::FORMAT_PLAIN as u32, true)
-            .map_err(ghostty_err)?;
-        copy_out(&formatted, dst, cap, out_len)
+    run_api(|| {
+        let session = get_session(handle)?;
+        copy_staged_bytes(
+            || {
+                session
+                    .format(gui_core::vt::raw::FORMAT_PLAIN as u32, true)
+                    .map_err(ghostty_err)
+            },
+            dst,
+            cap,
+            out_len,
+        )
     })
 }
 
@@ -679,11 +686,18 @@ pub extern "C" fn gui_session_format(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    run_api(|| unsafe {
-        let formatted = get_session(handle)?
-            .format(emit_kind, selection_only != 0)
-            .map_err(ghostty_err)?;
-        copy_out(&formatted, dst, cap, out_len)
+    run_api(|| {
+        let session = get_session(handle)?;
+        copy_staged_bytes(
+            || {
+                session
+                    .format(emit_kind, selection_only != 0)
+                    .map_err(ghostty_err)
+            },
+            dst,
+            cap,
+            out_len,
+        )
     })
 }
 
@@ -698,9 +712,56 @@ pub extern "C" fn gui_session_hyperlink_at(
 ) -> i32 {
     run_api(|| unsafe {
         let session = get_session(handle)?;
-        match session.hyperlink_at(col, row).filter(|s| !s.is_empty()) {
-            Some(url) => copy_out(&url, dst, cap, out_len),
-            None => Err((STATUS_EMPTY, "no hyperlink at cell".to_owned())),
+        if dst.is_null() {
+            let url = session.hyperlink_at(col, row).filter(|s| !s.is_empty());
+            match url {
+                Some(bytes) => {
+                    if out_len.is_null() {
+                        return Err(invalid_arg("out_len is null"));
+                    }
+                    *out_len = bytes.len();
+                    crate::stage_bytes(bytes);
+                    Ok(())
+                }
+                None => Err((STATUS_EMPTY, "no hyperlink at cell".to_owned())),
+            }
+        } else {
+            match crate::take_staged_bytes() {
+                Some(bytes) => {
+                    if out_len.is_null() {
+                        return Err(invalid_arg("out_len is null"));
+                    }
+                    *out_len = bytes.len();
+                    if cap < bytes.len() {
+                        crate::stage_bytes(bytes);
+                        return Err((
+                            crate::STATUS_BUFFER_TOO_SMALL,
+                            "buffer too small".to_owned(),
+                        ));
+                    }
+                    if !bytes.is_empty() {
+                        std::ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len());
+                    }
+                    Ok(())
+                }
+                None => {
+                    let bytes = session.hyperlink_at(col, row).unwrap_or_default();
+                    if out_len.is_null() {
+                        return Err(invalid_arg("out_len is null"));
+                    }
+                    *out_len = bytes.len();
+                    if cap < bytes.len() {
+                        return Err((
+                            crate::STATUS_BUFFER_TOO_SMALL,
+                            "buffer too small".to_owned(),
+                        ));
+                    }
+                    if !bytes.is_empty() {
+                        std::ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len());
+                    }
+                    Ok(())
+                }
+            }
         }
     })
 }
@@ -989,11 +1050,14 @@ pub extern "C" fn gui_session_snapshot_encode(
     cap: usize,
     out_len: *mut usize,
 ) -> i32 {
-    run_api(|| unsafe {
-        let snap = get_session(handle)?
-            .snapshot_encode()
-            .map_err(ghostty_err)?;
-        copy_out(&snap, dst, cap, out_len)
+    run_api(|| {
+        let session = get_session(handle)?;
+        copy_native_snapshot(
+            || session.snapshot_encode_alloc().map_err(ghostty_err),
+            dst,
+            cap,
+            out_len,
+        )
     })
 }
 
@@ -1006,8 +1070,13 @@ pub extern "C" fn gui_snapshot_to_vt(
     out_len: *mut usize,
 ) -> i32 {
     run_api(|| unsafe {
-        let vt = snapshot_to_vt(bytes(snapshot, snapshot_len)?).map_err(ghostty_err)?;
-        copy_out(&vt, dst, cap, out_len)
+        let input = bytes(snapshot, snapshot_len)?;
+        copy_staged_bytes(
+            || snapshot_to_vt(input).map_err(ghostty_err),
+            dst,
+            cap,
+            out_len,
+        )
     })
 }
 
@@ -1068,4 +1137,97 @@ pub extern "C" fn gui_events_release(events: u64) -> i32 {
             Err(invalid_handle())
         }
     })
+}
+
+#[cfg(test)]
+mod staging_tests {
+    use super::*;
+    use gui_core::vt::raw as r;
+
+    #[test]
+    fn staged_two_phase_format_isolates_sessions_and_supports_direct_calls() {
+        unsafe {
+            let mut a = 0u64;
+            let mut b = 0u64;
+            assert_eq!(
+                gui_session_create(0, ptr::null(), 0, 80, 24, ptr::null(), &mut a),
+                0
+            );
+            assert_eq!(
+                gui_session_create(0, ptr::null(), 0, 80, 24, ptr::null(), &mut b),
+                0
+            );
+            assert_eq!(gui_session_feed_vt(a, b"alpha".as_ptr(), 5), 0);
+            assert_eq!(gui_session_feed_vt(b, b"bravo".as_ptr(), 5), 0);
+
+            // Query on A stages A, query on B replaces staging with B; copying must return B.
+            let mut len_a = 0usize;
+            assert_eq!(
+                gui_session_format(a, r::FORMAT_PLAIN as u32, 0, ptr::null_mut(), 0, &mut len_a),
+                0
+            );
+            assert!(len_a > 0);
+            let mut len_b = 0usize;
+            assert_eq!(
+                gui_session_format(b, r::FORMAT_PLAIN as u32, 0, ptr::null_mut(), 0, &mut len_b),
+                0
+            );
+            assert_eq!(len_a, len_b);
+            let mut out = vec![0u8; len_b];
+            assert_eq!(
+                gui_session_format(
+                    b,
+                    r::FORMAT_PLAIN as u32,
+                    0,
+                    out.as_mut_ptr(),
+                    out.len(),
+                    &mut len_b
+                ),
+                0
+            );
+            let text_b = String::from_utf8_lossy(&out[..len_b]).into_owned();
+            assert!(
+                text_b.contains("bravo"),
+                "staged buffer must belong to session B, got {text_b:?}"
+            );
+
+            // Re-query A then copy returns A, not stale B.
+            assert_eq!(
+                gui_session_format(a, r::FORMAT_PLAIN as u32, 0, ptr::null_mut(), 0, &mut len_a),
+                0
+            );
+            let mut out_a = vec![0u8; len_a];
+            assert_eq!(
+                gui_session_format(
+                    a,
+                    r::FORMAT_PLAIN as u32,
+                    0,
+                    out_a.as_mut_ptr(),
+                    out_a.len(),
+                    &mut len_a
+                ),
+                0
+            );
+            assert!(String::from_utf8_lossy(&out_a[..len_a]).contains("alpha"));
+
+            // Direct non-query call into a caller-provided buffer without prior dst=NULL.
+            let mut direct = vec![0u8; 65536];
+            let mut direct_len = 0usize;
+            assert_eq!(
+                gui_session_format(
+                    b,
+                    r::FORMAT_PLAIN as u32,
+                    0,
+                    direct.as_mut_ptr(),
+                    direct.len(),
+                    &mut direct_len
+                ),
+                0
+            );
+            assert!(String::from_utf8_lossy(&direct[..direct_len]).contains("bravo"));
+
+            gui_session_release(a);
+            gui_session_release(b);
+        }
+    }
 }

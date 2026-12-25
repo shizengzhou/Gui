@@ -23,6 +23,114 @@ pub(crate) const STATUS_GHOSTTY: i32 = 8;
 
 pub(crate) type ApiResult = Result<(), (i32, String)>;
 
+pub(crate) fn copy_staged_bytes<F>(
+    compute: F,
+    dst: *mut u8,
+    cap: usize,
+    out_len: *mut usize,
+) -> ApiResult
+where
+    F: FnOnce() -> Result<Vec<u8>, (i32, String)>,
+{
+    if out_len.is_null() {
+        return Err(invalid_arg("out_len is null"));
+    }
+    unsafe {
+        if dst.is_null() {
+            let bytes = compute()?;
+            *out_len = bytes.len();
+            BYTE_STAGING.with(|slot| *slot.borrow_mut() = Some(bytes));
+            return Ok(());
+        }
+
+        let staged = BYTE_STAGING.with(|slot| slot.borrow_mut().take());
+        if let Some(bytes) = staged {
+            if cap < bytes.len() {
+                *out_len = bytes.len();
+                BYTE_STAGING.with(|slot| *slot.borrow_mut() = Some(bytes));
+                return Err((STATUS_BUFFER_TOO_SMALL, "buffer too small".to_owned()));
+            }
+            if !bytes.is_empty() {
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len());
+            }
+            *out_len = bytes.len();
+            return Ok(());
+        }
+
+        let bytes = compute()?;
+        if cap < bytes.len() {
+            *out_len = bytes.len();
+            return Err((STATUS_BUFFER_TOO_SMALL, "buffer too small".to_owned()));
+        }
+        if !bytes.is_empty() {
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len());
+        }
+        *out_len = bytes.len();
+        Ok(())
+    }
+}
+
+thread_local! {
+    static BYTE_STAGING: std::cell::RefCell<Option<Vec<u8>>> = const { std::cell::RefCell::new(None) };
+}
+
+struct NativeSnapGuard {
+    ptr: usize,
+    len: usize,
+}
+
+impl Drop for NativeSnapGuard {
+    fn drop(&mut self) {
+        gui_core::vt::session::SessionCore::free_native_bytes(self.ptr, self.len);
+    }
+}
+
+thread_local! {
+    static SNAP_STAGING: std::cell::RefCell<Option<NativeSnapGuard>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(crate) fn copy_native_snapshot(
+    compute: impl FnOnce() -> Result<(usize, usize), (i32, String)>,
+    dst: *mut u8,
+    cap: usize,
+    out_len: *mut usize,
+) -> ApiResult {
+    if out_len.is_null() {
+        return Err(invalid_arg("out_len is null"));
+    }
+    unsafe {
+        if dst.is_null() {
+            let (ptr, len) = compute()?;
+            *out_len = len;
+            SNAP_STAGING.with(|slot| *slot.borrow_mut() = Some(NativeSnapGuard { ptr, len }));
+            return Ok(());
+        }
+
+        let guard_opt = SNAP_STAGING.with(|slot| slot.borrow_mut().take());
+        if let Some(guard) = guard_opt {
+            if cap < guard.len {
+                *out_len = guard.len;
+                SNAP_STAGING.with(|slot| *slot.borrow_mut() = Some(guard));
+                return Err((STATUS_BUFFER_TOO_SMALL, "buffer too small".to_owned()));
+            }
+            std::ptr::copy_nonoverlapping(guard.ptr as *const u8, dst, guard.len);
+            *out_len = guard.len;
+            drop(guard);
+            return Ok(());
+        }
+
+        let (ptr, len) = compute()?;
+        let temp = NativeSnapGuard { ptr, len };
+        if cap < temp.len {
+            *out_len = temp.len;
+            return Err((STATUS_BUFFER_TOO_SMALL, "buffer too small".to_owned()));
+        }
+        std::ptr::copy_nonoverlapping(temp.ptr as *const u8, dst, temp.len);
+        *out_len = temp.len;
+        Ok(())
+    }
+}
+
 thread_local! {
     static LAST_ERROR: RefCell<String> = const { RefCell::new(String::new()) };
 }
@@ -137,4 +245,12 @@ mod ffi_boundary_tests {
         assert_eq!(run_api(|| Ok(())), STATUS_OK);
         assert_eq!(crate::gui_core_abi_version(), 1);
     }
+}
+
+pub(crate) fn stage_bytes(bytes: Vec<u8>) {
+    BYTE_STAGING.with(|slot| *slot.borrow_mut() = Some(bytes));
+}
+
+pub(crate) fn take_staged_bytes() -> Option<Vec<u8>> {
+    BYTE_STAGING.with(|slot| slot.borrow_mut().take())
 }
