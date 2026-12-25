@@ -248,4 +248,6 @@
     </ItemGroup>
     <Delete Files="@(_StrayCliFile)" />
   </Target>
+
+  <Import Project="..\..\native\rust\GuiCore.Native.targets" />
 </Project>

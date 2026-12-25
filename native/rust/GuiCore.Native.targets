@@ -1,0 +1,51 @@
+﻿<Project>
+  <PropertyGroup>
+    <GuiCoreManifest>$(MSBuildThisFileDirectory)Cargo.toml</GuiCoreManifest>
+    <GuiCoreRustTarget Condition="'$(Platform)' == 'ARM64'">aarch64-pc-windows-msvc</GuiCoreRustTarget>
+    <GuiCoreRustTarget Condition="'$(Platform)' != 'ARM64'">x86_64-pc-windows-msvc</GuiCoreRustTarget>
+    <GuiCoreRustProfile Condition="'$(Configuration)' == 'Release'">release</GuiCoreRustProfile>
+    <GuiCoreRustProfile Condition="'$(Configuration)' != 'Release'">debug</GuiCoreRustProfile>
+    <GuiCoreRustFlags Condition="'$(Configuration)' == 'Release'">--release</GuiCoreRustFlags>
+    <GuiCoreNativeDir>$(MSBuildThisFileDirectory)target\$(GuiCoreRustTarget)\$(GuiCoreRustProfile)</GuiCoreNativeDir>
+    <GuiCoreNativeDll>$(GuiCoreNativeDir)\guicore.dll</GuiCoreNativeDll>
+    <GuiCoreSkipPlatform Condition="'$(Platform)' == 'x86'">true</GuiCoreSkipPlatform>
+    <GuiCoreSkipHost Condition="!$([MSBuild]::IsOSPlatform('Windows')) and '$(GuiCoreForceBuildOnHost)' != 'true'">true</GuiCoreSkipHost>
+    <GuiCoreSkipNative Condition="'$(GuiCoreSkipPlatform)' == 'true' or '$(GuiCoreSkipHost)' == 'true'">true</GuiCoreSkipNative>
+    <SkipGuiCoreNative Condition="'$(SkipGuiCoreNative)' == '' and '$(GuiCoreSkipNative)' == 'true'">true</SkipGuiCoreNative>
+    <SkipGuiCoreNative Condition="'$(SkipGuiCoreNative)' == ''">false</SkipGuiCoreNative>
+  </PropertyGroup>
+
+  <Target Name="BuildGuiCoreRust" BeforeTargets="Build" Condition="'$(SkipGuiCoreNative)' != 'true'">
+    <Exec Command="cargo --version" ContinueOnError="true">
+      <Output TaskParameter="ExitCode" PropertyName="GuiCoreCargoProbeExit" />
+    </Exec>
+    <PropertyGroup Condition="'$(GuiCoreCargoProbeExit)' != '0'">
+      <GuiCoreMissingToolchain>true</GuiCoreMissingToolchain>
+    </PropertyGroup>
+    <Error Condition="'$(GuiCoreMissingToolchain)' == 'true' and '$(GuiCoreRequireNative)' == 'true'" Text="Rust cargo is required to build guicore.dll (GuiCoreRequireNative=true) but was not found on PATH." />
+    <Warning Condition="'$(GuiCoreMissingToolchain)' == 'true' and '$(GuiCoreRequireNative)' != 'true'" Text="Rust cargo was not found; skipping guicore.dll build. Pass -p:SkipGuiCoreNative=true to silence or install Rust." />
+
+    <Exec Condition="'$(GuiCoreMissingToolchain)' != 'true'" Command="cargo build --manifest-path &quot;$(GuiCoreManifest)&quot; -p gui-core-ffi --target $(GuiCoreRustTarget) $(GuiCoreRustFlags)" ContinueOnError="true">
+      <Output TaskParameter="ExitCode" PropertyName="GuiCoreCargoExit" />
+    </Exec>
+    <Error Condition="'$(GuiCoreCargoExit)' != '0' and '$(GuiCoreRequireNative)' == 'true'" Text="cargo build for guicore.dll failed with exit code $(GuiCoreCargoExit)." />
+    <Warning Condition="'$(GuiCoreCargoExit)' != '0' and '$(GuiCoreRequireNative)' != 'true'" Text="cargo build for guicore.dll failed with exit code $(GuiCoreCargoExit); continuing without guicore.dll." />
+    <PropertyGroup Condition="'$(GuiCoreCargoExit)' == '0'">
+      <GuiCoreRustBuilt>true</GuiCoreRustBuilt>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="CopyGuiCoreRust" AfterTargets="Build" Condition="'$(GuiCoreRustBuilt)' == 'true' and Exists('$(GuiCoreNativeDll)')">
+    <Copy SourceFiles="$(GuiCoreNativeDll)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)..\..\Gui\Gui\native\$(Platform)\ghostty-vt.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildThisFileDirectory)..\..\Gui\Gui\native\$(Platform)\ghostty-vt.dll')" />
+    <ItemGroup>
+      <_GuiCoreConPtyFiles Include="$(MSBuildThisFileDirectory)..\..\Gui\Gui\native\$(Platform)\conpty\*" Condition="Exists('$(MSBuildThisFileDirectory)..\..\Gui\Gui\native\$(Platform)\conpty')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_GuiCoreConPtyFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="'@(_GuiCoreConPtyFiles)' != ''" />
+  </Target>
+
+  <Target Name="PublishGuiCoreRust" AfterTargets="Publish" Condition="'$(GuiCoreRustBuilt)' == 'true' and Exists('$(GuiCoreNativeDll)') and '$(PublishDir)' != ''">
+    <Copy SourceFiles="$(GuiCoreNativeDll)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)..\..\Gui\Gui\native\$(Platform)\ghostty-vt.dll" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildThisFileDirectory)..\..\Gui\Gui\native\$(Platform)\ghostty-vt.dll')" />
+  </Target>
+</Project>

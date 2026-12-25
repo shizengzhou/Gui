@@ -18,6 +18,7 @@ public class EncodingTests
     private static readonly string[] SkipDirectories =
     {
         "bin", "obj", ".git", ".vs", "Assets", ".codebuddy", "node_modules", ".screenshots",
+        "target", "Vendor", ".build", ".qoder",
     };
 
     private static string RepositoryRoot()

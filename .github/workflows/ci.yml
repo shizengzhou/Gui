@@ -18,8 +18,13 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-msvc,aarch64-pc-windows-msvc
+          rustup default stable-x86_64-pc-windows-msvc
+
       - name: Build
-        run: dotnet build Gui.slnx -p:Platform=x64 -c Release
+        run: dotnet build Gui.slnx -p:Platform=x64 -c Release -p:GuiCoreRequireNative=true
 
       - name: Unnecessary usings
         # IDE0005 is a suggestion in .editorconfig and code style does not run in the build,
@@ -31,7 +36,15 @@ jobs:
         # The release workflow packages this architecture from an x64 runner, so nothing ever
         # runs it here; what CI can prove is that it compiles and that native/ARM64 holds the
         # core the payload needs.
-        run: dotnet build Gui.slnx -p:Platform=ARM64 -c Release
+        run: dotnet build Gui.slnx -p:Platform=ARM64 -c Release -p:GuiCoreRequireNative=true
+
+      - name: Rust core and ConPTY smoke (JIT)
+        run: dotnet run --project tests/Gui.CoreNativeSmoke -c Release -p:Platform=x64 -p:GuiCoreRequireNative=true
+
+      - name: Rust core smoke (Native AOT)
+        run: |
+          dotnet publish tests/Gui.CoreNativeSmoke/Gui.CoreNativeSmoke.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained -p:PublishAot=true -p:PublishTrimmed=true -p:GuiCoreRequireNative=true -o native/rust/target/aot-smoke-win-x64
+          ./native/rust/target/aot-smoke-win-x64/Gui.CoreNativeSmoke.exe
 
       - name: ABI contract test
         # Verifies Term/GhosttyNative.cs against the ABI manifest the native DLL exports.
@@ -40,3 +53,40 @@ jobs:
       - name: Unit tests
         # Includes the repository encoding check (UTF-8 BOM + CRLF for every source file).
         run: dotnet test tests/Gui.LogicTests -c Release
+
+  rust-core-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Fetch libghostty-vt xcframework
+        run: ./native/fetch-ghostty-vt-macos.sh 1.0.2
+
+      - name: Rust tests
+        run: |
+          cargo test --manifest-path native/rust/Cargo.toml -p gui-core --no-default-features
+          cargo test --manifest-path native/rust/Cargo.toml
+
+      - name: Windows target type-check
+        run: |
+          rustup target add x86_64-pc-windows-msvc
+          cargo check --manifest-path native/rust/Cargo.toml -p gui-core-ffi --target x86_64-pc-windows-msvc
+
+      - name: C ABI smoke
+        run: ./native/tests/run-c-smoke.sh
+
+      - name: Swift package tests
+        run: |
+          ./native/apple/build-xcframework.sh
+          swift test --package-path native/apple -c debug
+
+      - name: C# interop smoke on macOS
+        run: |
+          cargo build --manifest-path native/rust/Cargo.toml -p gui-core-ffi --release
+          GUI_CORE_NATIVE="$PWD/native/rust/target/release/libguicore.dylib" dotnet run --project tests/Gui.CoreNativeSmoke/Gui.CoreNativeSmoke.csproj -c Release -p:SkipGuiCoreNative=true
