@@ -53,8 +53,8 @@ public class CoreBoundaryTests
     {
         Assembly platform = typeof(ConPty).Assembly;
 
-        Assert.Equal("Gui.Platform.Windows", platform.GetName().Name);
-        Assert.Equal("Gui.Platform.Windows", typeof(WindowsTerminalPlatform).Assembly.GetName().Name);
+        Assert.Equal("Gui.Windows", platform.GetName().Name);
+        Assert.Equal("Gui.Windows", typeof(WindowsTerminalPlatform).Assembly.GetName().Name);
 
         string[] uiReferences = platform.GetReferencedAssemblies()
             .Select(reference => reference.Name ?? string.Empty)

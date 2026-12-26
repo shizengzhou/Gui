@@ -68,3 +68,8 @@ desktop.ini
 # Per-machine performance baselines (tests/Gui.PerfTests --save, tests/perf-gui.ps1 -Save)
 tests/Gui.PerfTests/baseline.json
 tests/perf-gui*.json
+
+# macOS SwiftPM build artifacts and downloaded xcframework (fetched by native/get-ghostty-vt-macos.sh)
+Gui/Gui.macOS/.build/
+Gui/Gui.macOS/.swiftpm/
+Gui/Gui.macOS/Vendor/ghostty-vt.xcframework/

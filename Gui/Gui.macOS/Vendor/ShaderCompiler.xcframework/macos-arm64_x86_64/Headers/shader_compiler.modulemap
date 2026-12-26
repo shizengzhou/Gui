@@ -1,0 +1,4 @@
+module ShaderCompiler {
+    header "shader_compiler.h"
+    export *
+}

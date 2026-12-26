@@ -33,7 +33,7 @@
     <RuntimeIdentifier Condition="'$(Platform)' == 'ARM64'">win-arm64</RuntimeIdentifier>
   </PropertyGroup>
 
-  <!-- Gui.Core and Gui.Platform.Windows carry the config, keybind, IPC and native surface;
+  <!-- Gui.Core and Gui.Windows carry the config, keybind, IPC and native surface;
        all of their reachable code is linked into the AOT image through the project references. -->
   <ItemGroup>
     <!-- The installer ships gui-cli trimmed, and this assembly is rooted whole: it is 177 KB,
@@ -46,6 +46,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Gui.Core\Gui.Core.csproj" />
-    <ProjectReference Include="..\Gui.Platform.Windows\Gui.Platform.Windows.csproj" />
+    <ProjectReference Include="..\Gui.Windows\Gui.Windows.csproj" />
   </ItemGroup>
 </Project>

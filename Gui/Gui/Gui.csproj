@@ -95,10 +95,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Gui.Core\Gui.Core.csproj" />
-    <ProjectReference Include="..\Gui.Platform.Windows\Gui.Platform.Windows.csproj" />
+    <ProjectReference Include="..\Gui.Windows\Gui.Windows.csproj" />
     <!-- Build the companion CLI with the app and ship it next to Gui.exe. ReferenceOutputAssembly
          keeps it out of the WinUI app's references; the CLI references Gui.Core and
-         Gui.Platform.Windows itself. -->
+         Gui.Windows itself. -->
     <ProjectReference Include="..\Gui.Cli\Gui.Cli.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
