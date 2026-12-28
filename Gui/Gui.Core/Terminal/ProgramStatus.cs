@@ -105,6 +105,32 @@ internal sealed class ProgramStatusTracker
         }
     }
 
+    /// <summary>
+    /// The report a badge should show: idle records and blocked reports without a kind are
+    /// kept for their own state but never become the visible status.
+    /// </summary>
+    public ProgramStatusInfo? VisibleCurrent
+    {
+        get
+        {
+            ProgramStatusInfo? best = null;
+            int bestRank = -1;
+            long bestSequence = -1;
+            foreach (Record record in _records.Values)
+            {
+                if (record.Info.State == ProgramState.Idle) continue;
+                if (record.Info.State == ProgramState.Blocked && record.Info.Kind == ProgramKind.None) continue;
+                int rank = Rank(record.Info.State);
+                if (rank < bestRank) continue;
+                if (rank == bestRank && record.Sequence < bestSequence) continue;
+                best = record.Info;
+                bestRank = rank;
+                bestSequence = record.Sequence;
+            }
+            return best;
+        }
+    }
+
     /// <summary>Stores a report. Returns true when the visible record changed.</summary>
     public bool Apply(ProgramStatusInfo info)
     {
@@ -152,11 +178,13 @@ internal sealed class ProgramStatusTracker
         else
         {
             _records.Remove(id);
-            string prefix = id + "/";
+            string slashPrefix = id + "/";
+            string dotPrefix = id + ".";
             List<string>? doomed = null;
             foreach (string key in _records.Keys)
             {
-                if (!key.StartsWith(prefix, StringComparison.Ordinal)) continue;
+                if (!key.StartsWith(slashPrefix, StringComparison.Ordinal) &&
+                    !key.StartsWith(dotPrefix, StringComparison.Ordinal)) continue;
                 (doomed ??= new List<string>()).Add(key);
             }
             if (doomed is not null)
@@ -204,12 +232,12 @@ internal sealed class ProgramStatusTracker
     /// <summary>A child record without an app takes the one from its nearest ancestor.</summary>
     private string InheritedApp(string id)
     {
-        int slash = id.LastIndexOf('/');
-        while (slash > 0)
+        int split = Math.Max(id.LastIndexOf('/'), id.LastIndexOf('.'));
+        while (split > 0)
         {
-            if (_records.TryGetValue(id[..slash], out Record? parent) && parent.Info.App.Length > 0)
+            if (_records.TryGetValue(id[..split], out Record? parent) && parent.Info.App.Length > 0)
                 return parent.Info.App;
-            slash = id.LastIndexOf('/', slash - 1);
+            split = Math.Max(id.LastIndexOf('/', split - 1), id.LastIndexOf('.', split - 1));
         }
         return _records.TryGetValue(string.Empty, out Record? root) ? root.Info.App : string.Empty;
     }

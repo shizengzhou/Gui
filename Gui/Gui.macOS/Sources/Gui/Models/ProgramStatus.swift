@@ -79,108 +79,32 @@ public struct ProgramStatusInfo: Equatable, Sendable {
 }
 
 public final class ProgramStatusTracker {
-    private static let maxRecords = 64
-
-    private struct Record {
-        var info: ProgramStatusInfo
-        var sequence: Int64
-    }
-
-    private var records: [String: Record] = [:]
-    private var sequence: Int64 = 0
-
+    private var handle: UInt64
     public var onAttention: ((ProgramStatusInfo) -> Void)?
 
-    public init() {}
+    public init() {
+        self.handle = GuiCoreBridge.programStatusCreate()
+    }
 
-    public var count: Int { records.count }
+    deinit {
+        GuiCoreBridge.programStatusDestroy(handle)
+    }
+
+    public var count: Int {
+        GuiCoreBridge.programStatusCount(handle)
+    }
 
     public var current: ProgramStatusInfo? {
-        var best: ProgramStatusInfo?
-        var bestRank = -1
-        var bestSequence: Int64 = -1
-        for record in records.values {
-            guard record.info.isVisibleBadge else { continue }
-            let r = rank(record.info.state)
-            if r < bestRank { continue }
-            if r == bestRank && record.sequence < bestSequence { continue }
-            best = record.info
-            bestRank = r
-            bestSequence = record.sequence
-        }
-        return best
+        GuiCoreBridge.programStatusCurrent(handle)
     }
 
     @discardableResult
     public func apply(_ raw: ProgramStatusInfo) -> Bool {
-        let before = current
-        var info = raw
-        let cleanedApp = clean(info.app)
-        info.app = cleanedApp.isEmpty ? inheritedApp(for: info.id) : cleanedApp
-        info.title = clean(info.title)
-        info.message = clean(info.message)
-
-        let previous = records[info.id]?.info
-        sequence += 1
-        records[info.id] = Record(info: info, sequence: sequence)
-
-        if records.count > Self.maxRecords {
-            if let oldestKey = records.min(by: { $0.value.sequence < $1.value.sequence })?.key {
-                records.removeValue(forKey: oldestKey)
-            }
-        }
-
-        let isAttentionState = (info.state == .blocked && info.kind != .none) || info.state == .done || info.state == .error
-        if isAttentionState && previous != info {
-            onAttention?(info)
-        }
-
-        return current != before
+        GuiCoreBridge.programStatusApply(handle, raw)
     }
 
     @discardableResult
     public func clear(id: String) -> Bool {
-        let before = current
-        if id.isEmpty {
-            records.removeAll()
-        } else {
-            let prefix = id + "."
-            let keysToRemove = records.keys.filter { $0 == id || $0.hasPrefix(prefix) }
-            for key in keysToRemove {
-                records.removeValue(forKey: key)
-            }
-        }
-        return current != before
-    }
-
-    private func rank(_ state: ProgramState) -> Int {
-        switch state {
-        case .blocked: return 4
-        case .error: return 3
-        case .working: return 2
-        case .done: return 1
-        case .idle: return 0
-        }
-    }
-
-    private func inheritedApp(for id: String) -> String {
-        var cursor = id
-        while let dot = cursor.lastIndex(of: ".") {
-            cursor = String(cursor[..<dot])
-            if let app = records[cursor]?.info.app, !app.isEmpty {
-                return app
-            }
-        }
-        if !id.isEmpty, let rootApp = records[""]?.info.app, !rootApp.isEmpty {
-            return rootApp
-        }
-        return ""
-    }
-
-    private func clean(_ text: String) -> String {
-        let filtered = text.unicodeScalars.filter { scalar in
-            scalar.value >= 0x20 && scalar.value != 0x7F
-        }
-        return String(String.UnicodeScalarView(filtered)).trimmingCharacters(in: .whitespacesAndNewlines)
+        GuiCoreBridge.programStatusClear(handle, id: id)
     }
 }

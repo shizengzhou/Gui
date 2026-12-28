@@ -28,35 +28,7 @@ public struct Rgb: Equatable, Hashable, Sendable {
     public static func parse(_ text: String) -> Rgb? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-
-        var out = GhosttyColorRgb()
-        let parsed = trimmed.withCString { ptr in
-            ghostty_color_parse(ptr, trimmed.utf8.count, &out) == GHOSTTY_SUCCESS
-        }
-        if parsed {
-            return Rgb(out.r, out.g, out.b)
-        }
-
-        // Keep the legacy #RGB/#RRGGBB/#RRGGBBAA shapes the theme files already use.
-        var hex = trimmed
-        if hex.first == "#" { hex.removeFirst() }
-        switch hex.count {
-        case 3:
-            guard let v = UInt16(hex, radix: 16) else { return nil }
-            return Rgb(
-                UInt8((v >> 8) & 0xF) * 17,
-                UInt8((v >> 4) & 0xF) * 17,
-                UInt8(v & 0xF) * 17
-            )
-        case 6:
-            guard let v = UInt32(hex, radix: 16) else { return nil }
-            return Rgb(UInt8((v >> 16) & 0xFF), UInt8((v >> 8) & 0xFF), UInt8(v & 0xFF))
-        case 8:
-            guard let v = UInt32(hex, radix: 16) else { return nil }
-            return Rgb(UInt8((v >> 24) & 0xFF), UInt8((v >> 16) & 0xFF), UInt8((v >> 8) & 0xFF))
-        default:
-            return nil
-        }
+        return GuiCoreBridge.parseColor(trimmed)
     }
 }
 
@@ -134,38 +106,15 @@ public struct Rgba: Equatable, Hashable, Sendable {
 
 public enum Contrast {
     public static func relativeLuminance(_ c: Rgb) -> Double {
-        func linear(_ channel: UInt8) -> Double {
-            let s = Double(channel) / 255.0
-            return s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
+        let linear = GuiCoreBridge.contrastLuminance(c)
+        return linear
     }
 
     public static func ratio(_ a: Rgb, _ b: Rgb) -> Double {
-        let la = relativeLuminance(a)
-        let lb = relativeLuminance(b)
-        let hi = max(la, lb)
-        let lo = min(la, lb)
-        return (hi + 0.05) / (lo + 0.05)
+        GuiCoreBridge.contrastRatio(a, b)
     }
 
     public static func enforce(fg: Rgb, bg: Rgb, minimum: Double) -> Rgb {
-        guard minimum > 1.0, ratio(fg, bg) < minimum else { return fg }
-        let bgLum = relativeLuminance(bg)
-        let pole: Rgb = bgLum > 0.5 ? Rgb(0, 0, 0) : Rgb(255, 255, 255)
-        if ratio(pole, bg) < minimum { return pole }
-
-        var lo = 0.0
-        var hi = 1.0
-        for _ in 0..<8 {
-            let mid = (lo + hi) * 0.5
-            let candidate = ThemeTokens.mixRgb(from: fg, to: pole, amount: mid)
-            if ratio(candidate, bg) >= minimum {
-                hi = mid
-            } else {
-                lo = mid
-            }
-        }
-        return ThemeTokens.mixRgb(from: fg, to: pole, amount: hi)
+        GuiCoreBridge.contrastEnforce(fg: fg, bg: bg, minimum: minimum)
     }
 }

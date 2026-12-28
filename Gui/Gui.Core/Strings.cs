@@ -565,4 +565,82 @@ public static class Strings
     public static string CloseTab => Pick("Close Tab", "关闭标签页");
 
     public static string TabName(string title) => Pick("Tab: ", "标签页: ") + title;
+
+    // ---- shared with the macOS front end ----------------------------------
+
+    public static string RenameTabPrompt => Pick("Enter a new tab title (leave empty to reset)", "输入新标签页标题（留空恢复默认）");
+    public static string UnzoomPane => Pick("Restore Split", "恢复分屏");
+    public static string FocusNextPane => Pick("Focus Next Split", "下一个窗格");
+    public static string FocusPrevPane => Pick("Focus Previous Split", "上一个窗格");
+    public static string ThemePickerPlaceholder => Pick("Search themes (live preview on selection)…", "搜索主题（悬停或方向键可实时预览）…");
+    public static string NoMatches => Pick("No matches", "没有匹配项");
+    public static string ChangeTheme => Pick("Change Theme…", "切换主题…");
+    public static string QuickTerminal => Pick("Toggle Quick Terminal", "快捷终端");
+    public static string TabPositionTop => Pick("Tab Position: Top", "标签栏位置：顶部");
+    public static string TabPositionLeft => Pick("Tab Position: Left", "标签栏位置：左侧");
+    public static string TabPositionRight => Pick("Tab Position: Right", "标签栏位置：右侧");
+    public static string ToggleCompact => Pick("Toggle Compact Density", "切换紧凑模式");
+    public static string TogglePaneHeader => Pick("Toggle Pane Header", "切换窗格标题栏");
+    public static string NavKeys => Pick("Keyboard", "快捷键");
+    public static string ConfirmClose => Pick("Confirm before closing surface", "关闭窗格前确认");
+    public static string ConfirmRunning => Pick("When a process is running", "有运行中进程时");
+    public static string WindowAppearance => Pick("Window appearance", "窗口外观");
+    public static string TabPosition => Pick("Tab position", "标签栏位置");
+    public static string CompactDesc => Pick("Remove pane corners and gaps so terminals sit edge to edge", "移除窗格圆角与间隙，终端内容贴边显示");
+    public static string BackgroundSection => Pick("Background & Opacity", "背景与透明度");
+    public static string WindowOpacity => Pick("Window background opacity", "窗口不透明度");
+    public static string TerminalOpacity => Pick("Terminal background opacity", "终端不透明度");
+    public static string UnfocusedOpacity => Pick("Unfocused split opacity", "非焦点分屏不透明度");
+    public static string FontSection => Pick("Typography", "字体与排版");
+    public static string MinimumContrast => Pick("Minimum contrast", "最小对比度");
+    public static string CursorStyle => Pick("Cursor style", "光标样式");
+    public static string CursorBlink => Pick("Cursor blink", "光标闪烁");
+    public static string BehaviorSection => Pick("Behavior & Clipboard", "行为与剪贴板");
+    public static string CopyOnSelectPrimary => Pick("Selection clipboard", "选区剪贴板");
+    public static string CopyOnSelectClipboard => Pick("System clipboard", "系统剪贴板");
+    public static string CopyOnSelectBoth => Pick("Both", "两者");
+    public static string TrimTrailingSpaces => Pick("Trim trailing spaces", "复制时移除行尾空格");
+    public static string PasteProtection => Pick("Paste protection", "多行粘贴保护");
+    public static string MouseReporting => Pick("Mouse reporting", "向终端程序上报鼠标事件");
+    public static string SelectionClearOnTyping => Pick("Clear selection when typing", "键入时清除选区");
+    public static string SelectionClearOnCopy => Pick("Clear selection after copy", "复制后清除选区");
+    public static string RightClickContextMenu => Pick("Show menu", "显示菜单");
+    public static string RightClickCopy => Pick("Copy selection", "复制选区");
+    public static string InheritCwdTab => Pick("New tabs inherit working directory", "新标签继承当前目录");
+    public static string InheritCwdSplit => Pick("New splits inherit working directory", "新分屏继承当前目录");
+    public static string ShellIntegration => Pick("Shell integration", "Shell 集成");
+    public static string ShellIntegrationAuto => Pick("Automatic", "自动检测");
+    public static string ShellIntegrationNone => Pick("Disabled", "关闭");
+    public static string QuickPosition => Pick("Position", "停靠位置");
+    public static string QuickSize => Pick("Size", "尺寸");
+    public static string QuickAutohide => Pick("Autohide on deactivate", "失去焦点时自动隐藏");
+    public static string AddProfile => Pick("Add Profile", "添加配置");
+    public static string WriteScreenFileCopy => Pick("Write Screen to File & Copy Path", "导出屏幕到文件并复制路径");
+    public static string WriteScreenFilePaste => Pick("Write Screen to File & Paste Path", "导出屏幕到文件并粘贴路径");
+    public static string WriteScreenFileOpen => Pick("Write Screen to File & Open", "导出屏幕到文件并打开");
+    public static string RestoredBanner => Pick("── restored · session ended {0} ──", "── 已恢复 · 会话结束于 {0} ──");
+
+    // ---- actions shared with the macOS front end --------------------------
+
+    public static string AdjustSelectionPageUp => Pick("Extend Selection Page Up", "向上扩展一页选区");
+    public static string AdjustSelectionPageDown => Pick("Extend Selection Page Down", "向下扩展一页选区");
+    public static string AdjustSelectionHome => Pick("Extend Selection to Start", "扩展选区到开头");
+    public static string AdjustSelectionEnd => Pick("Extend Selection to End", "扩展选区到末尾");
+    public static string AdjustSelectionLineStart => Pick("Extend Selection to Line Start", "扩展选区到行首");
+    public static string AdjustSelectionLineEnd => Pick("Extend Selection to Line End", "扩展选区到行尾");
+    public static string ScrollDownHalfPage => Pick("Scroll Down Half Page", "向下滚动半页");
+    public static string ScrollUpHalfPage => Pick("Scroll Up Half Page", "向上滚动半页");
+    public static string ScrollDownOneLine => Pick("Scroll Down One Line", "向下滚动一行");
+    public static string ScrollUpOneLine => Pick("Scroll Up One Line", "向上滚动一行");
+    public static string ScrollToRow0 => Pick("Scroll to Row 0", "滚动到第一行");
+    public static string SetFontSize14 => Pick("Set Font Size 14", "设置字号 14");
+    public static string WriteScrollbackFileCopy => Pick("Write Scrollback to File & Copy Path", "将回滚缓冲写入文件并复制路径");
+    public static string WriteScrollbackFilePaste => Pick("Write Scrollback to File & Paste Path", "将回滚缓冲写入文件并粘贴路径");
+    public static string WriteScrollbackFileOpen => Pick("Write Scrollback to File & Open", "将回滚缓冲写入文件并打开");
+    public static string WriteSelectionFileCopy => Pick("Write Selection to File & Copy Path", "将选区写入文件并复制路径");
+    public static string WriteSelectionFilePaste => Pick("Write Selection to File & Paste Path", "将选区写入文件并粘贴路径");
+    public static string WriteSelectionFileOpen => Pick("Write Selection to File & Open", "将选区写入文件并打开");
+    public static string GotoWindowPrevious => Pick("Previous Window", "上一个窗口");
+    public static string GotoWindowNext => Pick("Next Window", "下一个窗口");
+    public static string ToggleWindowVisibility => Pick("Toggle Window Visibility", "显示/隐藏所有窗口");
 }

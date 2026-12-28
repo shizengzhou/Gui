@@ -73,3 +73,6 @@ tests/perf-gui*.json
 Gui/Gui.macOS/.build/
 Gui/Gui.macOS/.swiftpm/
 Gui/Gui.macOS/Vendor/ghostty-vt.xcframework/
+
+# NativeAOT bridge staged by Tools/build-core-native.sh
+Gui/Gui.macOS/Vendor/GuiCoreFFI-system/

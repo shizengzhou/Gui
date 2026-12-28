@@ -1,0 +1,205 @@
+﻿using System;
+using Gui;
+
+namespace Gui.Core.Native;
+
+/// <summary>Maps the Swift Strings model keys to the shared Gui.Strings properties.</summary>
+internal static class StringsTable
+{
+    private static readonly object Gate = new();
+
+    public static string? Get(Language language, string key)
+    {
+        lock (Gate)
+        {
+            Language saved = Strings.Current;
+            Strings.Use(language);
+            try
+            {
+                return key switch
+                {
+                    "newTab" => Strings.NewTab,
+                    "closeTab" => Strings.CloseTab,
+                    "closeOtherTabs" => Strings.CloseOtherTabs,
+                    "closeTabsToRight" => Strings.CloseTabsToTheRight,
+                    "renameTab" => Strings.RenameTab,
+                    "renameTabPrompt" => Strings.RenameTabPrompt,
+                    "toggleSidebar" => Strings.ToggleSidebar,
+                    "commandPalette" => Strings.CommandPalette,
+                    "splitRight" => Strings.SplitRight,
+                    "splitDown" => Strings.SplitDown,
+                    "splitLeft" => Strings.SplitLeft,
+                    "splitUp" => Strings.SplitUp,
+                    "closePane" => Strings.ClosePane,
+                    "zoomPane" => Strings.ToggleZoom,
+                    "unzoomPane" => Strings.UnzoomPane,
+                    "equalizeSplits" => Strings.EqualizeSplits,
+                    "focusNextPane" => Strings.FocusNextPane,
+                    "focusPrevPane" => Strings.FocusPrevPane,
+                    "copy" => Strings.Copy,
+                    "paste" => Strings.Paste,
+                    "selectAll" => Strings.SelectAll,
+                    "find" => Strings.EditFind,
+                    "findPlaceholder" => Strings.FindPlaceholder,
+                    "clearScrollback" => Strings.ClearScreen,
+                    "increaseFontSize" => Strings.IncreaseFontSize,
+                    "decreaseFontSize" => Strings.DecreaseFontSize,
+                    "resetFontSize" => Strings.ResetFontSize,
+                    "palettePlaceholder" => Strings.PalettePlaceholder,
+                    "themePickerPlaceholder" => Strings.ThemePickerPlaceholder,
+                    "noMatches" => Strings.NoMatches,
+                    "changeTheme" => Strings.ChangeTheme,
+                    "quickTerminal" => Strings.QuickTerminal,
+                    "reloadConfig" => Strings.ReloadConfig,
+                    "openConfig" => Strings.OpenConfig,
+                    "openSettings" => Strings.Settings,
+                    "tabPositionTop" => Strings.TabPositionTop,
+                    "tabPositionLeft" => Strings.TabPositionLeft,
+                    "tabPositionRight" => Strings.TabPositionRight,
+                    "toggleCompact" => Strings.ToggleCompact,
+                    "togglePaneHeader" => Strings.TogglePaneHeader,
+                    "settingsTitle" => Strings.SettingsTitle,
+                    "settingsSearch" => Strings.SettingsSearch,
+                    "navGeneral" => Strings.SettingsNavGeneral,
+                    "navAppearance" => Strings.SettingsNavAppearance,
+                    "navTerminal" => Strings.SettingsNavTerminal,
+                    "navProfiles" => Strings.SettingsNavProfiles,
+                    "navNotifications" => Strings.SettingsNavNotifications,
+                    "navKeys" => Strings.NavKeys,
+                    "navAbout" => Strings.HelpAbout,
+                    "saveWindowState" => Strings.SettingsWindowSaveState,
+                    "confirmClose" => Strings.ConfirmClose,
+                    "confirmRunning" => Strings.ConfirmRunning,
+                    "confirmAlways" => Strings.SettingsConfirmCloseAlways,
+                    "confirmNever" => Strings.SettingsConfirmCloseNever,
+                    "autoUpdate" => Strings.SettingsAutoUpdate,
+                    "languageLabel" => Strings.SettingsLanguage,
+                    "windowAppearance" => Strings.WindowAppearance,
+                    "tabPosition" => Strings.TabPosition,
+                    "paneHeader" => Strings.SettingsPaneHeader,
+                    "compactMode" => Strings.SettingsCompact,
+                    "compactDesc" => Strings.CompactDesc,
+                    "themesSection" => Strings.SettingsThemes,
+                    "lightTheme" => Strings.SettingsLightTheme,
+                    "darkTheme" => Strings.SettingsDarkTheme,
+                    "backgroundSection" => Strings.BackgroundSection,
+                    "windowOpacity" => Strings.WindowOpacity,
+                    "terminalOpacity" => Strings.TerminalOpacity,
+                    "unfocusedOpacity" => Strings.UnfocusedOpacity,
+                    "backgroundImage" => Strings.SettingsBackgroundImage,
+                    "fontSection" => Strings.FontSection,
+                    "fontFamily" => Strings.SettingsFontFamily,
+                    "fontSize" => Strings.SettingsFontSize,
+                    "minimumContrast" => Strings.MinimumContrast,
+                    "cursorSection" => Strings.SettingsCursor,
+                    "cursorStyle" => Strings.CursorStyle,
+                    "cursorBlink" => Strings.CursorBlink,
+                    "behaviorSection" => Strings.BehaviorSection,
+                    "copyOnSelect" => Strings.SettingsCopyOnSelect,
+                    "copyOnSelectNone" => Strings.SettingsBackgroundImageFitNone,
+                    "copyOnSelectPrimary" => Strings.CopyOnSelectPrimary,
+                    "copyOnSelectClipboard" => Strings.CopyOnSelectClipboard,
+                    "copyOnSelectBoth" => Strings.CopyOnSelectBoth,
+                    "trimTrailingSpaces" => Strings.TrimTrailingSpaces,
+                    "pasteProtection" => Strings.PasteProtection,
+                    "mouseReporting" => Strings.MouseReporting,
+                    "selectionClearOnTyping" => Strings.SelectionClearOnTyping,
+                    "selectionClearOnCopy" => Strings.SelectionClearOnCopy,
+                    "rightClickAction" => Strings.SettingsRightClickAction,
+                    "rightClickContextMenu" => Strings.RightClickContextMenu,
+                    "rightClickCopy" => Strings.RightClickCopy,
+                    "rightClickPaste" => Strings.Paste,
+                    "rightClickCopyOrPaste" => Strings.SettingsRightClickCopyOrPaste,
+                    "rightClickIgnore" => Strings.SettingsRightClickIgnore,
+                    "inheritCwdTab" => Strings.InheritCwdTab,
+                    "inheritCwdSplit" => Strings.InheritCwdSplit,
+                    "shellIntegration" => Strings.ShellIntegration,
+                    "shellIntegrationAuto" => Strings.ShellIntegrationAuto,
+                    "shellIntegrationNone" => Strings.ShellIntegrationNone,
+                    "quickTerminalSection" => Strings.ToggleQuickTerminal,
+                    "quickPosition" => Strings.QuickPosition,
+                    "quickSize" => Strings.QuickSize,
+                    "quickAutohide" => Strings.QuickAutohide,
+                    "cancel" => Strings.Cancel,
+                    "confirm" => Strings.Ok,
+                    "addProfile" => Strings.AddProfile,
+                    "delete" => Strings.SettingsProfileDelete,
+                    "lastTab" => Strings.LastTab,
+                    "moveTabLeft" => Strings.MoveTabLeft,
+                    "moveTabRight" => Strings.MoveTabRight,
+                    "moveTabToNewWindow" => Strings.MoveTabToNewWindow,
+                    "focusSplitLeft" => Strings.FocusSplitLeft,
+                    "focusSplitRight" => Strings.FocusSplitRight,
+                    "focusSplitUp" => Strings.FocusSplitUp,
+                    "focusSplitDown" => Strings.FocusSplitDown,
+                    "resizeSplitLeft" => Strings.ResizeSplitLeft,
+                    "resizeSplitRight" => Strings.ResizeSplitRight,
+                    "resizeSplitUp" => Strings.ResizeSplitUp,
+                    "resizeSplitDown" => Strings.ResizeSplitDown,
+                    "toggleReadOnly" => Strings.ToggleReadOnly,
+                    "readOnlyStatus" => Strings.ReadOnlyStatus,
+                    "scrollToTop" => Strings.ScrollToTop,
+                    "scrollToBottom" => Strings.ScrollToBottom,
+                    "scrollToSelection" => Strings.ScrollToSelection,
+                    "scrollPageUp" => Strings.ScrollPageUp,
+                    "scrollPageDown" => Strings.ScrollPageDown,
+                    "jumpToPreviousPrompt" => Strings.JumpToPreviousPrompt,
+                    "jumpToNextPrompt" => Strings.JumpToNextPrompt,
+                    "adjustSelectionLeft" => Strings.AdjustSelectionLeft,
+                    "adjustSelectionRight" => Strings.AdjustSelectionRight,
+                    "adjustSelectionUp" => Strings.AdjustSelectionUp,
+                    "adjustSelectionDown" => Strings.AdjustSelectionDown,
+                    "resetTerminal" => Strings.ResetTerminal,
+                    "copySelectionPlain" => Strings.CopySelectionPlain,
+                    "copySelectionAnsi" => Strings.CopySelectionAnsi,
+                    "copySelectionHtml" => Strings.CopySelectionHtml,
+                    "copyUrl" => Strings.CopyUrl,
+                    "copyTitle" => Strings.CopyTitle,
+                    "pasteFromSelection" => Strings.PasteFromSelection,
+                    "writeScreenFileCopy" => Strings.WriteScreenFileCopy,
+                    "writeScreenFilePaste" => Strings.WriteScreenFilePaste,
+                    "writeScreenFileOpen" => Strings.WriteScreenFileOpen,
+                    "searchSelection" => Strings.SearchSelection,
+                    "endSearch" => Strings.EndSearch,
+                    "nextSearchResult" => Strings.NextSearchResult,
+                    "previousSearchResult" => Strings.PreviousSearchResult,
+                    "newWindow" => Strings.NewWindow,
+                    "toggleMaximize" => Strings.ToggleMaximize,
+                    "toggleFullscreen" => Strings.ToggleFullscreen,
+                    "toggleFloatOnTop" => Strings.ToggleFloatOnTop,
+                    "resetWindowSize" => Strings.ResetWindowSize,
+                    "toggleMouseReporting" => Strings.ToggleMouseReporting,
+                    "changeTerminalTitle" => Strings.ChangeTerminalTitle,
+                    "changeTabTitle" => Strings.ChangeTabTitle,
+                    "changeWindowTitle" => Strings.ChangeWindowTitle,
+                    "closeWindow" => Strings.CloseWindow,
+                    "closeAllWindows" => Strings.CloseAllWindows,
+                    "closeWarningTitle" => Strings.CloseWarningTitle,
+                    "closeWarningBody" => Strings.CloseWarningBody,
+                    "closeAction" => Strings.CloseWindow,
+                    "openConfigNewWindow" => Strings.OpenConfigNewWindow,
+                    "quit" => Strings.Quit,
+                    "abnormalExitText" => Strings.AbnormalExit,
+                    "restoredExitText" => Strings.RestoredExit,
+                    "restoredBanner" => Strings.RestoredBanner,
+                    _ => null,
+                };
+            }
+            finally
+            {
+                Strings.Use(saved);
+            }
+        }
+    }
+
+    public static string? GoToTab(Language language, int slot)
+    {
+        lock (Gate)
+        {
+            Language saved = Strings.Current;
+            Strings.Use(language);
+            try { return Strings.GoToTab(slot); }
+            finally { Strings.Use(saved); }
+        }
+    }
+}

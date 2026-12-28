@@ -181,6 +181,30 @@ public static class ActionCatalog
             Selection, inPalette: false);
         A("adjust_selection:down", _ => Strings.AdjustSelectionDown, ActionGroup.Terminal, Surface,
             Selection, inPalette: false);
+        A("adjust_selection:page_up", _ => Strings.AdjustSelectionPageUp, ActionGroup.Terminal, Surface,
+            Selection, inPalette: false);
+        A("adjust_selection:page_down", _ => Strings.AdjustSelectionPageDown, ActionGroup.Terminal, Surface,
+            Selection, inPalette: false);
+        A("adjust_selection:home", _ => Strings.AdjustSelectionHome, ActionGroup.Terminal, Surface,
+            Selection, inPalette: false);
+        A("adjust_selection:end", _ => Strings.AdjustSelectionEnd, ActionGroup.Terminal, Surface,
+            Selection, inPalette: false);
+        A("adjust_selection:beginning_of_line", _ => Strings.AdjustSelectionLineStart, ActionGroup.Terminal,
+            Surface, Selection, inPalette: false);
+        A("adjust_selection:end_of_line", _ => Strings.AdjustSelectionLineEnd, ActionGroup.Terminal,
+            Surface, Selection, inPalette: false);
+        A("scroll_page_fractional:0.5", _ => Strings.ScrollDownHalfPage, ActionGroup.Terminal, Surface,
+            inPalette: false);
+        A("scroll_page_fractional:-0.5", _ => Strings.ScrollUpHalfPage, ActionGroup.Terminal, Surface,
+            inPalette: false);
+        A("scroll_page_lines:1", _ => Strings.ScrollDownOneLine, ActionGroup.Terminal, Surface,
+            inPalette: false);
+        A("scroll_page_lines:-1", _ => Strings.ScrollUpOneLine, ActionGroup.Terminal, Surface,
+            inPalette: false);
+        A("scroll_to_row:0", _ => Strings.ScrollToRow0, ActionGroup.Terminal, Surface,
+            inPalette: false);
+        A("set_font_size:14", _ => Strings.SetFontSize14, ActionGroup.Terminal, Surface,
+            inPalette: false);
         A("clear_screen", _ => Strings.ClearScreen, ActionGroup.Terminal, Surface);
         A("reset", _ => Strings.ResetTerminal, ActionGroup.Terminal, Surface);
 
@@ -200,6 +224,12 @@ public static class ActionCatalog
             ActionGroup.Clipboard, Surface);
         A("write_screen_file:open", _ => Strings.WriteScreenFile("open", string.Empty),
             ActionGroup.Clipboard, Surface);
+        A("write_scrollback_file:copy", _ => Strings.WriteScrollbackFileCopy, ActionGroup.Clipboard, Surface);
+        A("write_scrollback_file:paste", _ => Strings.WriteScrollbackFilePaste, ActionGroup.Clipboard, Surface);
+        A("write_scrollback_file:open", _ => Strings.WriteScrollbackFileOpen, ActionGroup.Clipboard, Surface);
+        A("write_selection_file:copy", _ => Strings.WriteSelectionFileCopy, ActionGroup.Clipboard, Surface);
+        A("write_selection_file:paste", _ => Strings.WriteSelectionFilePaste, ActionGroup.Clipboard, Surface);
+        A("write_selection_file:open", _ => Strings.WriteSelectionFileOpen, ActionGroup.Clipboard, Surface);
 
         // ---- search ----
         A("start_search", _ => Strings.StartSearch, ActionGroup.Search, Surface);
@@ -224,6 +254,12 @@ public static class ActionCatalog
         A("prompt_window_title", _ => Strings.ChangeWindowTitle, ActionGroup.Window);
         A("close_window", _ => Strings.CloseWindowCommand, ActionGroup.Window);
         A("close_all_windows", _ => Strings.CloseAllWindows, ActionGroup.Window);
+        A("change_theme", _ => Strings.ChangeTheme, ActionGroup.Window);
+        A("toggle_compact", _ => Strings.ToggleCompact, ActionGroup.Window);
+        A("toggle_pane_header", _ => Strings.TogglePaneHeader, ActionGroup.Window);
+        A("goto_window:previous", _ => Strings.GotoWindowPrevious, ActionGroup.Window);
+        A("goto_window:next", _ => Strings.GotoWindowNext, ActionGroup.Window);
+        A("toggle_visibility", _ => Strings.ToggleWindowVisibility, ActionGroup.Window);
 
         // ---- app ----
         A("toggle_command_palette", _ => Strings.CommandPalette, ActionGroup.App, inPalette: false);

@@ -10,6 +10,8 @@ if [[ ! -d "$SCRIPT_DIR/Vendor/ghostty-vt.xcframework" ]]; then
   "$ROOT_DIR/native/get-ghostty-vt-macos.sh"
 fi
 
+"$SCRIPT_DIR/Tools/build-core-native.sh"
+
 echo ">> building Gui ($CONFIG)"
 (cd "$SCRIPT_DIR" && swift build -c "$CONFIG")
 
