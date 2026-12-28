@@ -1,5 +1,5 @@
 # xterm-ghostty, as Ghostty defines it in src/terminfo/ghostty.zig (ghostty-org/ghostty,
-# MIT). The compiled entries beside this file in Gui/Gui/Assets/terminfo are built from
+# MIT). The compiled entries beside this file in src/Gui/Assets/terminfo are built from
 # this source with:  tic -x -o <dir> installer/xterm-ghostty.src
 # tic writes <dir>/78/xterm-ghostty and <dir>/67/ghostty; both are shipped.
 xterm-ghostty|ghostty|Ghostty terminal emulator,

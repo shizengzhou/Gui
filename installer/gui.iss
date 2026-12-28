@@ -1,7 +1,7 @@
 ﻿; Inno Setup script for the Gui terminal.
 ;
 ; Build the payload first, then compile this script:
-;   dotnet publish Gui/Gui/Gui.csproj -c Release -p:Platform=x64 -p:PublishProfile=win-x64
+;   dotnet publish src/Gui/Gui.csproj -c Release -p:Platform=x64 -p:PublishProfile=win-x64
 ;   iscc installer/gui.iss /DAppVersion=1.0.0
 ;
 ; Two payloads can be packaged from this one script:
@@ -35,9 +35,9 @@
 #define AppUserModelId "shizengzhou.Gui"
 
 ; Which architecture the payload was published for. The native core is checked in per
-; platform (native\x64 and native\ARM64, installed by native\get-ghostty-vt.ps1) and
+; platform (native\x64 and native\ARM64, installed by scripts\native\get-ghostty-vt.ps1) and
 ; Gui.csproj copies the one that matches -p:Platform, so this only has to agree with the
-; publish being packaged; build-installer.ps1 passes it. There is no x86 because the
+; publish being packaged; scripts/build-installer.ps1 passes it. There is no x86 because the
 ; official libghostty-vt builds have no 32-bit DLL.
 #ifndef Platform
   #define Platform "x64"
@@ -67,11 +67,11 @@
 ; folder, unlike a plain "dotnet publish -p:Platform=x64"; override with /DPublishDir=... if
 ; you published elsewhere.
 #ifndef PublishDir
-  #define PublishDir "..\Gui\Gui\bin\Release\net10.0-windows10.0.19041.0\" + Rid + "\publish"
+  #define PublishDir "..\src\Gui\bin\Release\net10.0-windows10.0.19041.0\" + Rid + "\publish"
 #endif
 
 ; The Setup.exe's own resource version: digits and dots only, so a pre-release suffix such as
-; "-beta.1" is stripped by build-installer.ps1 and passed as /DVerFile=...
+; "-beta.1" is stripped by scripts/build-installer.ps1 and passed as /DVerFile=...
 #ifndef VerFile
   #define VerFile AppVersion
 #endif
@@ -112,7 +112,7 @@ SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayIcon={app}\{#AppExe}
 ; Same mark as the exe, taken from the source tree so a stale payload cannot pick an old one.
-SetupIconFile=..\Gui\Gui\Assets\app.ico
+SetupIconFile=..\src\Gui\Assets\app.ico
 ; force, not yes: the ConPTY host (OpenConsole.exe) is a headless process with no window,
 ; and Restart Manager's graceful shutdown only asks windows to close (WM_QUERYENDSESSION).
 ; With "yes" the "automatically close applications" option silently fails for it and the

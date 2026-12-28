@@ -10,3 +10,4 @@ crate-type = ["cdylib", "staticlib"]
 
 [dependencies]
 gui-core = { path = "../gui-core" }
+serde_json = "=1.0.157"

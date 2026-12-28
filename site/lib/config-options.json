@@ -1,5 +1,5 @@
 ﻿{
-  "source": "Gui/Gui/Term/ConfigSchema.cs",
+  "source": "src/Gui.Core/Config/ConfigSchema.cs",
   "options": [
     {
       "name": "language",

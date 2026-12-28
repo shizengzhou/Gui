@@ -15,6 +15,10 @@
   <!-- Compile the shipped P/Invoke declarations themselves, not a copy of them. Both files
        are plain BCL C# so the test needs neither WinUI nor any NuGet package. -->
   <ItemGroup>
-    <ProjectReference Include="../../Gui/Gui.Core/Gui.Core.csproj" />
+    <ProjectReference Include="../../src/Gui.Core/Gui.Core.csproj" />
   </ItemGroup>
+
+  <!-- The platform-injection smoke drives GuiCoreTerminalSession, so the test needs
+       guicore.dll beside the executable on Windows. -->
+  <Import Project="../../native/rust/GuiCore.Native.targets" />
 </Project>

@@ -8,7 +8,7 @@ VENDOR="$APPLE_DIR/Vendor"
 STAGE="$VENDOR/staging"
 
 if [[ ! -d "$VENDOR/ghostty-vt.xcframework" ]]; then
-  "$ROOT_DIR/native/fetch-ghostty-vt-macos.sh" 1.0.2
+  "$ROOT_DIR/scripts/native/fetch-ghostty-vt-macos.sh" 1.0.2
 fi
 
 cargo build --manifest-path "$MANIFEST" -p gui-core-ffi --release --target aarch64-apple-darwin

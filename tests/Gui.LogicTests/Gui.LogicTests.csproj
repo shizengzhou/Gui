@@ -11,8 +11,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../../Gui/Gui.Core/Gui.Core.csproj" />
-    <ProjectReference Include="../../Gui/Gui.Windows/Gui.Windows.csproj" />
+    <ProjectReference Include="../../src/Gui.Core/Gui.Core.csproj" />
+    <ProjectReference Include="../../src/Gui.Windows/Gui.Windows.csproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
@@ -27,11 +27,11 @@
   <!-- Compile the shipped sources themselves, not copies: the tests must break when the
        real code breaks. None of these files pull in WinUI or Win2D. -->
   <ItemGroup>
-    <Compile Include="../../Gui/Gui.Cli/ShowConfig.cs" Link="ShowConfig.cs" />
-    <Compile Include="../../Gui/Gui.Cli/ListKeybinds.cs" Link="ListKeybinds.cs" />
-    <Compile Include="../../Gui/Gui.Cli/ThemeCatalog.cs" Link="ThemeCatalog.cs" />
-    <Compile Include="../../Gui/Gui.Cli/NewTab.cs" Link="NewTab.cs" />
-    <Compile Include="../../Gui/Gui.Cli/Launch.cs" Link="Launch.cs" />
-    <Compile Include="../../Gui/Gui.Cli/AppChannel.cs" Link="AppChannel.cs" />
+    <Compile Include="../../src/Gui.Cli/ShowConfig.cs" Link="ShowConfig.cs" />
+    <Compile Include="../../src/Gui.Cli/ListKeybinds.cs" Link="ListKeybinds.cs" />
+    <Compile Include="../../src/Gui.Cli/ThemeCatalog.cs" Link="ThemeCatalog.cs" />
+    <Compile Include="../../src/Gui.Cli/NewTab.cs" Link="NewTab.cs" />
+    <Compile Include="../../src/Gui.Cli/Launch.cs" Link="Launch.cs" />
+    <Compile Include="../../src/Gui.Cli/AppChannel.cs" Link="AppChannel.cs" />
   </ItemGroup>
 </Project>

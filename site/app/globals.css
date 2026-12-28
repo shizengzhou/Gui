@@ -65,7 +65,7 @@ html[data-lang="en"] .lang-zh{display:none}
 .ico{width:18px;height:18px;flex:0 0 auto}
 .ico-sm{width:14px;height:14px}
 
-/* Gui's real application icon (Gui/Gui/Assets/app.ico) */
+/* Gui's real application icon (src/Gui/Assets/app.ico) */
 .brand-mark{display:block;width:30px;height:30px;flex:0 0 auto}
 .brand{display:inline-flex;align-items:center;gap:10px}
 .brand-name{font-size:19px;font-weight:700;letter-spacing:-.4px;color:var(--gray-9)}

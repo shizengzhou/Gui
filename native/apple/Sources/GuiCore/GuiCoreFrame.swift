@@ -78,6 +78,37 @@ public final class GuiCoreFrame {
         gui_frame_release(handle)
     }
 
+    public var rawView: GuiCoreFFI.GuiFrameView { view }
+
+    public var rowCount: Int { Int(view.row_count) }
+    public var cellCount: Int { Int(view.cell_count) }
+
+    public var rowItems: [GuiCoreFFI.GuiFrameRow] {
+        guard view.row_count > 0, let rowsPtr = view.row_items else { return [] }
+        return Array(UnsafeBufferPointer(start: rowsPtr, count: Int(view.row_count)))
+    }
+
+    public var cellItems: [GuiCoreFFI.GuiFrameCell] {
+        guard view.cell_count > 0, let cellsPtr = view.cell_items else { return [] }
+        return Array(UnsafeBufferPointer(start: cellsPtr, count: Int(view.cell_count)))
+    }
+
+    public var stringBytes: [UInt8] {
+        guard view.strings_len > 0, let ptr = view.strings else { return [] }
+        return Array(UnsafeBufferPointer(start: ptr, count: Int(view.strings_len)))
+    }
+
+    public func text(at offset: UInt32, length: UInt32) -> String {
+        let start = Int(offset)
+        let len = Int(length)
+        guard len > 0, start >= 0, start + len <= view.strings_len, let strings = view.strings else {
+            return ""
+        }
+        return String(decoding: UnsafeBufferPointer(start: strings + start, count: len), as: UTF8.self)
+    }
+
+    public var isFullDirty: Bool { view.dirty == 2 }
+
     public var scrollbar: (total: UInt64, offset: UInt64, len: UInt64) {
         (view.scrollbar_total, view.scrollbar_offset, view.scrollbar_len)
     }

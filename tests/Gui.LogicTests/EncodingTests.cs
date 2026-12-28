@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Xml.Linq;
 using Xunit;
 
 namespace Gui.LogicTests;
@@ -58,6 +59,61 @@ public class EncodingTests
                 if (!Extensions.Contains(extension, StringComparer.OrdinalIgnoreCase)) continue;
 
                 yield return Path.GetRelativePath(root, path);
+            }
+        }
+    }
+
+    [Fact]
+    public void SolutionProjectsAndBuildEntrypointsExistInTheNewLayout()
+    {
+        string root = RepositoryRoot();
+        XDocument solution = XDocument.Load(Path.Combine(root, "Gui.slnx"));
+        var projects = solution.Descendants("Project").ToArray();
+        Assert.NotEmpty(projects);
+
+        foreach (XElement project in projects)
+        {
+            string path = (string)project.Attribute("Path")!;
+            Assert.True(path.StartsWith("src/", StringComparison.Ordinal) ||
+                path.StartsWith("tests/", StringComparison.Ordinal), $"项目不在源码或测试目录中：{path}");
+            Assert.True(File.Exists(Path.Combine(root, path)), $"解决方案引用的项目不存在：{path}");
+        }
+
+        foreach (string path in new[]
+        {
+            "src/Gui.macOS/Package.swift", "scripts/build-installer.ps1",
+            "scripts/native/get-ghostty-vt.ps1", "scripts/native/get-ghostty-vt-macos.sh",
+            "scripts/native/fetch-ghostty-vt-macos.sh",
+        })
+        {
+            Assert.True(File.Exists(Path.Combine(root, path)), $"构建入口不存在：{path}");
+        }
+    }
+
+    [Fact]
+    public void ProjectReferencesImportsAndLinkedSourcesExistAfterDirectoryMoves()
+    {
+        string root = RepositoryRoot();
+        string[] projects = SourceFiles().Where(path => path.EndsWith(".csproj", StringComparison.Ordinal)).ToArray();
+        Assert.NotEmpty(projects);
+
+        foreach (string relative in projects)
+        {
+            string projectPath = Path.Combine(root, relative);
+            XDocument project = XDocument.Load(projectPath);
+            foreach (XElement element in project.Descendants())
+            {
+                string? reference = element.Name.LocalName switch
+                {
+                    "ProjectReference" or "Compile" => (string?)element.Attribute("Include"),
+                    "Import" => (string?)element.Attribute("Project"),
+                    _ => null,
+                };
+                if (reference is null || reference.IndexOfAny(new[] { '$', '*', '?', ';' }) >= 0) continue;
+
+                string path = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(projectPath)!,
+                    reference.Replace('\\', Path.DirectorySeparatorChar)));
+                Assert.True(File.Exists(path), $"{relative} 引用的文件不存在：{reference}");
             }
         }
     }

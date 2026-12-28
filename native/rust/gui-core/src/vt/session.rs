@@ -8,7 +8,7 @@ use crate::color::{self, Rgb};
 use crate::pending_output::{PendingOutput, DEFAULT_CAP};
 use crate::pty::{self, PtyLaunch, PtyProcess};
 use crate::shell_plan::{self, ShellIntegrationFeatures};
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::ffi::{c_int, c_void};
 use std::path::{Path, PathBuf};
 use std::ptr;
@@ -28,8 +28,15 @@ const CELL_HAS_BG: u32 = 1 << 11;
 const CELL_HAS_FG: u32 = 1 << 12;
 const CELL_HAS_UNDERLINE_COLOR: u32 = 1 << 13;
 const CELL_SELECTED: u32 = 1 << 14;
+const CELL_SEARCH_MATCH: u32 = 1 << 15;
+const CELL_SEARCH_SELECTED: u32 = 1 << 16;
 const CELL_HAS_LINK: u32 = 1 << 17;
 const CELL_INVERSE_RESOLVED: u32 = 1 << 18;
+
+const ROW_WRAP: u32 = 1 << 0;
+const ROW_WRAP_CONTINUATION: u32 = 1 << 1;
+const ROW_SELECTED: u32 = 1 << 2;
+const ROW_PROMPT: u32 = 1 << 3;
 
 const CURSOR_VISIBLE: u32 = 1 << 0;
 const CURSOR_IN_VIEWPORT: u32 = 1 << 1;
@@ -39,14 +46,18 @@ const CURSOR_HAS_COLOR: u32 = 1 << 4;
 const CURSOR_PASSWORD_INPUT: u32 = 1 << 5;
 
 thread_local! {
-    static IN_HOST_CALLBACK: Cell<bool> = const { Cell::new(false) };
+    static CALLBACK_GATE_STACK: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
 }
+
+static NEXT_CALLBACK_GATE_ID: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Copy, Default)]
 pub struct SessionCallbacks {
     pub userdata: usize,
     pub on_wake: Option<unsafe extern "C" fn(*mut c_void, u64)>,
     pub write_output: Option<unsafe extern "C" fn(*mut c_void, *const u8, usize)>,
+    pub clipboard_read: Option<bridge::GuiClipboardReadHostFn>,
+    pub clipboard_write: Option<bridge::GuiClipboardWriteHostFn>,
 }
 
 struct GateState {
@@ -56,13 +67,37 @@ struct GateState {
 }
 
 pub struct CallbackGate {
+    id: u64,
     state: Mutex<GateState>,
     cv: Condvar,
+}
+
+struct CallbackScope {
+    gate_id: u64,
+}
+
+impl CallbackScope {
+    fn enter(gate_id: u64) -> Self {
+        CALLBACK_GATE_STACK.with(|stack| stack.borrow_mut().push(gate_id));
+        Self { gate_id }
+    }
+}
+
+impl Drop for CallbackScope {
+    fn drop(&mut self) {
+        CALLBACK_GATE_STACK.with(|stack| {
+            let mut stack = stack.borrow_mut();
+            if let Some(pos) = stack.iter().rposition(|id| *id == self.gate_id) {
+                stack.remove(pos);
+            }
+        });
+    }
 }
 
 impl CallbackGate {
     fn new(callbacks: SessionCallbacks) -> Self {
         Self {
+            id: NEXT_CALLBACK_GATE_ID.fetch_add(1, Ordering::Relaxed),
             state: Mutex::new(GateState {
                 callbacks,
                 cleared: false,
@@ -72,82 +107,87 @@ impl CallbackGate {
         }
     }
 
-    fn call<F>(&self, body: F)
-    where
-        F: FnOnce(SessionCallbacks),
-    {
-        {
-            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            if state.cleared {
-                return;
-            }
-            state.in_flight += 1;
+    fn is_inside_this_gate(&self) -> bool {
+        CALLBACK_GATE_STACK.with(|stack| stack.borrow().iter().any(|id| *id == self.id))
+    }
+
+    /// Enters a host callback if the gate is open. Returns the callback table copy
+    /// captured while the in-flight count is incremented, so `clear` cannot race
+    /// between admission and invocation.
+    fn enter(&self) -> Option<SessionCallbacks> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.cleared {
+            return None;
         }
-        IN_HOST_CALLBACK.with(|flag| {
-            let prev = flag.replace(true);
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let callbacks = {
-                    let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-                    if state.cleared {
-                        None
-                    } else {
-                        Some(state.callbacks)
-                    }
-                };
-                if let Some(cb) = callbacks {
-                    body(cb);
-                }
-            }));
-            flag.set(prev);
-        });
+        state.in_flight += 1;
+        Some(state.callbacks)
+    }
+
+    fn leave(&self) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         state.in_flight = state.in_flight.saturating_sub(1);
         if state.in_flight == 0 {
+            if state.cleared {
+                // Deferred clear requested from inside a callback: callbacks are
+                // released only after the final in-flight invocation exits.
+                state.callbacks = SessionCallbacks::default();
+            }
             self.cv.notify_all();
         }
     }
 
-    pub fn wake(&self, revision: u64) {
-        let has_wake = {
-            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            !state.cleared && state.callbacks.on_wake.is_some()
-        };
-        if has_wake {
-            self.call(|cb| unsafe {
-                if let Some(f) = cb.on_wake {
-                    f(cb.userdata as *mut c_void, revision);
-                }
-            });
-        }
-    }
-
-    pub fn write(&self, data: &[u8]) -> bool {
-        let has_writer = {
-            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            !state.cleared && state.callbacks.write_output.is_some()
-        };
-        if !has_writer {
+    /// Runs `body` inside the unified callback barrier for wake, write-output and
+    /// clipboard callbacks. Returns false when the gate is already cleared.
+    pub(crate) fn call<F>(&self, body: F) -> bool
+    where
+        F: FnOnce(SessionCallbacks),
+    {
+        let Some(callbacks) = self.enter() else {
             return false;
-        }
-        self.call(|cb| unsafe {
-            if let Some(f) = cb.write_output {
-                f(cb.userdata as *mut c_void, data.as_ptr(), data.len());
-            }
-        });
+        };
+        let scope = CallbackScope::enter(self.id);
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            body(callbacks);
+        }));
+        drop(scope);
+        self.leave();
         true
     }
 
-    pub fn clear(&self) {
+    pub fn wake(&self, revision: u64) {
+        self.call(|cb| unsafe {
+            if let Some(f) = cb.on_wake {
+                f(cb.userdata as *mut c_void, revision);
+            }
+        });
+    }
+
+    pub fn write(&self, data: &[u8]) -> bool {
+        let mut wrote = false;
+        self.call(|cb| unsafe {
+            if let Some(f) = cb.write_output {
+                wrote = true;
+                f(cb.userdata as *mut c_void, data.as_ptr(), data.len());
+            }
+        });
+        wrote
+    }
+
+    /// Forbids new callbacks and waits for in-flight callbacks to exit. When
+    /// invoked from a callback of this same gate, waits are deferred to the last
+    /// callback exit so a callback-triggered close never waits on itself.
+    pub fn clear(&self) -> bool {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         state.cleared = true;
-        let already_inside = IN_HOST_CALLBACK.with(|flag| flag.get());
-        if !already_inside {
-            while state.in_flight > 0 {
-                state = self.cv.wait(state).unwrap_or_else(|e| e.into_inner());
-            }
+        if self.is_inside_this_gate() {
+            return false;
+        }
+        while state.in_flight > 0 {
+            state = self.cv.wait(state).unwrap_or_else(|e| e.into_inner());
         }
         state.callbacks = SessionCallbacks::default();
         self.cv.notify_all();
+        true
     }
 }
 
@@ -184,6 +224,37 @@ struct VtHandles {
     key_encoder: usize,
     mouse_encoder: usize,
     mouse_event: usize,
+    selection_gesture: usize,
+    gesture_press: usize,
+    gesture_release: usize,
+    gesture_drag: usize,
+    gesture_autoscroll: usize,
+    gesture_deep_press: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct PromptCellInfo {
+    pub semantic: i32,
+    pub wide: i32,
+    pub has_text: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct PromptRowInfo {
+    pub wrap: bool,
+    pub wrap_continuation: bool,
+    pub semantic_prompt: i32,
+    pub cells: Vec<PromptCellInfo>,
+}
+
+#[derive(Clone, Copy, Default, Debug)]
+pub struct SelectionGestureOutcome {
+    pub produced_selection: bool,
+    pub cleared_selection: bool,
+    pub click_count: i32,
+    pub dragged: bool,
+    pub autoscroll: i32,
+    pub behavior: i32,
 }
 
 struct RenderHandles {
@@ -196,7 +267,7 @@ struct RenderHandles {
 pub struct SessionCore {
     bridge: Arc<CallbackBridge>,
     pub events: Arc<EventHub>,
-    pub gate: CallbackGate,
+    pub gate: Arc<CallbackGate>,
     vt: Mutex<VtHandles>,
     render: Mutex<RenderHandles>,
     pty: Mutex<Option<Arc<dyn PtyProcess>>>,
@@ -351,6 +422,9 @@ unsafe fn run_search_budget(search: r::GhosttySearch, budget_ms: i64) -> bool {
         return true;
     }
     let start = std::time::Instant::now();
+    if r::ghostty_search_feed(search) != r::SUCCESS {
+        return true;
+    }
     for _ in 0..10000 {
         let mut status: c_int = 0;
         if r::ghostty_search_tick(search, &mut status) != r::SUCCESS {
@@ -360,7 +434,9 @@ unsafe fn run_search_budget(search: r::GhosttySearch, budget_ms: i64) -> bool {
             return true;
         }
         if status == r::SEARCH_STATUS_FEED_REQUIRED {
-            r::ghostty_search_feed(search);
+            if r::ghostty_search_feed(search) != r::SUCCESS {
+                return true;
+            }
         } else if status == r::SEARCH_STATUS_RUNNING {
             std::thread::sleep(Duration::from_micros(100));
         }
@@ -422,12 +498,14 @@ impl SessionCore {
             {
                 return Err("ghostty_terminal_new failed".into());
             }
+            let gate = Arc::new(CallbackGate::new(callbacks));
             let bridge = Arc::new(CallbackBridge::new(
                 Arc::new(EventHub::new()),
                 options.cols,
                 options.rows,
                 options.cell_w_px,
                 options.cell_h_px,
+                Arc::clone(&gate),
             ));
             let events = Arc::clone(&bridge.events);
             let bridge_ptr = Arc::as_ptr(&bridge) as *mut c_void;
@@ -440,6 +518,12 @@ impl SessionCore {
             let mut key_encoder: r::GhosttyKeyEncoder = ptr::null_mut();
             let mut mouse_encoder: r::GhosttyMouseEncoder = ptr::null_mut();
             let mut mouse_event: r::GhosttyMouseEvent = ptr::null_mut();
+            let mut gesture: r::GhosttySelectionGesture = ptr::null_mut();
+            let mut gesture_press: r::GhosttySelectionGestureEvent = ptr::null_mut();
+            let mut gesture_release: r::GhosttySelectionGestureEvent = ptr::null_mut();
+            let mut gesture_drag: r::GhosttySelectionGestureEvent = ptr::null_mut();
+            let mut gesture_autoscroll: r::GhosttySelectionGestureEvent = ptr::null_mut();
+            let mut gesture_deep_press: r::GhosttySelectionGestureEvent = ptr::null_mut();
 
             let ok = r::ghostty_render_state_new(ptr::null(), &mut render_state) == r::SUCCESS
                 && !render_state.is_null()
@@ -448,12 +532,56 @@ impl SessionCore {
                 && r::ghostty_render_state_row_cells_new(ptr::null(), &mut cells) == r::SUCCESS
                 && r::ghostty_render_state_image_iterator_new(ptr::null(), &mut image_iter)
                     == r::SUCCESS
-                && r::ghostty_search_new(ptr::null(), &mut search, term) == r::SUCCESS
                 && r::ghostty_key_encoder_new(ptr::null(), &mut key_encoder) == r::SUCCESS
                 && r::ghostty_mouse_encoder_new(ptr::null(), &mut mouse_encoder) == r::SUCCESS
-                && r::ghostty_mouse_event_new(ptr::null(), &mut mouse_event) == r::SUCCESS;
+                && r::ghostty_mouse_event_new(ptr::null(), &mut mouse_event) == r::SUCCESS
+                && r::ghostty_selection_gesture_new(ptr::null(), &mut gesture) == r::SUCCESS
+                && !gesture.is_null()
+                && r::ghostty_selection_gesture_event_new(
+                    ptr::null(),
+                    &mut gesture_press,
+                    r::GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_PRESS,
+                ) == r::SUCCESS
+                && r::ghostty_selection_gesture_event_new(
+                    ptr::null(),
+                    &mut gesture_release,
+                    r::GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_RELEASE,
+                ) == r::SUCCESS
+                && r::ghostty_selection_gesture_event_new(
+                    ptr::null(),
+                    &mut gesture_drag,
+                    r::GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_DRAG,
+                ) == r::SUCCESS
+                && r::ghostty_selection_gesture_event_new(
+                    ptr::null(),
+                    &mut gesture_autoscroll,
+                    r::GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_AUTOSCROLL_TICK,
+                ) == r::SUCCESS
+                && r::ghostty_selection_gesture_event_new(
+                    ptr::null(),
+                    &mut gesture_deep_press,
+                    r::GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_DEEP_PRESS,
+                ) == r::SUCCESS;
 
             if !ok {
+                if !gesture_deep_press.is_null() {
+                    r::ghostty_selection_gesture_event_free(gesture_deep_press);
+                }
+                if !gesture_autoscroll.is_null() {
+                    r::ghostty_selection_gesture_event_free(gesture_autoscroll);
+                }
+                if !gesture_drag.is_null() {
+                    r::ghostty_selection_gesture_event_free(gesture_drag);
+                }
+                if !gesture_release.is_null() {
+                    r::ghostty_selection_gesture_event_free(gesture_release);
+                }
+                if !gesture_press.is_null() {
+                    r::ghostty_selection_gesture_event_free(gesture_press);
+                }
+                if !gesture.is_null() {
+                    r::ghostty_selection_gesture_free(gesture, term);
+                }
                 if !cells.is_null() {
                     r::ghostty_render_state_row_cells_free(cells);
                 }
@@ -516,6 +644,18 @@ impl SessionCore {
                 r::OPT_RESIZE_WINDOW,
                 bridge::on_resize_window as *const c_void,
             );
+            set_fn(r::OPT_RESET, bridge::on_reset as *const c_void);
+            set_fn(
+                r::OPT_PROGRESS_REPORT,
+                bridge::on_progress as *const c_void,
+            );
+            set_fn(r::OPT_COLOR_SCHEME, bridge::on_color_scheme as *const c_void);
+            set_fn(
+                r::OPT_DEVICE_ATTRIBUTES,
+                bridge::on_device_attributes as *const c_void,
+            );
+            set_fn(r::OPT_XTVERSION, bridge::on_xtversion as *const c_void);
+            set_fn(r::OPT_RENDER_HOLD, bridge::on_render_hold as *const c_void);
 
             if options.scrollback_max_bytes > 0 {
                 let value: usize = options.scrollback_max_bytes;
@@ -557,6 +697,12 @@ impl SessionCore {
                 key_encoder: key_encoder as usize,
                 mouse_encoder: mouse_encoder as usize,
                 mouse_event: mouse_event as usize,
+                selection_gesture: gesture as usize,
+                gesture_press: gesture_press as usize,
+                gesture_release: gesture_release as usize,
+                gesture_drag: gesture_drag as usize,
+                gesture_autoscroll: gesture_autoscroll as usize,
+                gesture_deep_press: gesture_deep_press as usize,
             };
             set_mouse_size(&vt_handles, options.cols, options.rows);
 
@@ -564,7 +710,7 @@ impl SessionCore {
             let session = Arc::new(SessionCore {
                 bridge,
                 events,
-                gate: CallbackGate::new(callbacks),
+                gate,
                 vt: Mutex::new(vt_handles),
                 render: Mutex::new(RenderHandles {
                     render_state: render_state as usize,
@@ -648,8 +794,8 @@ impl SessionCore {
         Arc::clone(self)
     }
 
-    pub fn clear_callbacks(&self) {
-        self.gate.clear();
+    pub fn clear_callbacks(&self) -> bool {
+        self.gate.clear()
     }
 
     pub fn is_running(&self) -> bool {
@@ -1111,6 +1257,145 @@ impl SessionCore {
         }
     }
 
+    pub fn send_key_full(
+        &self,
+        key: i32,
+        mods: u32,
+        action: u32,
+        utf8: &[u8],
+        unshifted_codepoint: u32,
+        consumed_mods: u32,
+    ) -> Result<(), String> {
+        let encoded = unsafe {
+            let vt = lock_mutex(&self.vt);
+            r::ghostty_key_encoder_set_from_terminal(
+                vt.key_encoder as r::GhosttyKeyEncoder,
+                vt.term as r::GhosttyTerminal,
+            );
+            let option_as_alt: c_int = r::OPTION_AS_ALT_TRUE as c_int;
+            r::ghostty_key_encoder_set(
+                vt.key_encoder as r::GhosttyKeyEncoder,
+                r::OPT_MACOS_OPTION_AS_ALT,
+                &option_as_alt as *const c_int as *const c_void,
+            );
+            let mut event: r::GhosttyKeyEvent = ptr::null_mut();
+            if r::ghostty_key_event_new(ptr::null(), &mut event) != r::SUCCESS || event.is_null() {
+                return Err("key event allocation failed".into());
+            }
+            let mut out = [0u8; 256];
+            let mut written = 0usize;
+            r::ghostty_key_event_set_action(event, action as c_int);
+            r::ghostty_key_event_set_key(event, key);
+            r::ghostty_key_event_set_mods(event, mods as u16);
+            r::ghostty_key_event_set_consumed_mods(event, consumed_mods as u16);
+            r::ghostty_key_event_set_composing(event, false);
+            r::ghostty_key_event_set_unshifted_codepoint(event, unshifted_codepoint);
+            if !utf8.is_empty() {
+                let string = r::GhosttyString {
+                    ptr: utf8.as_ptr(),
+                    len: utf8.len() as u64,
+                };
+                r::ghostty_key_event_set_utf8(event, string);
+            }
+            let result = r::ghostty_key_encoder_encode(
+                vt.key_encoder as r::GhosttyKeyEncoder,
+                event,
+                out.as_mut_ptr(),
+                out.len(),
+                &mut written,
+            );
+            r::ghostty_key_event_free(event);
+            if result != r::SUCCESS || written == 0 {
+                Vec::new()
+            } else {
+                out[..written].to_vec()
+            }
+        };
+        self.send_outbound(&encoded);
+        Ok(())
+    }
+
+    pub fn encode_mouse_pixels(
+        &self,
+        action: i32,
+        button: i32,
+        mods: u32,
+        position_x: f32,
+        position_y: f32,
+        screen_width: u32,
+        screen_height: u32,
+        cell_width: u32,
+        cell_height: u32,
+        padding_left: u32,
+        padding_top: u32,
+        padding_right: u32,
+        padding_bottom: u32,
+        any_button_pressed: bool,
+    ) -> Option<Vec<u8>> {
+        unsafe {
+            let vt = lock_mutex(&self.vt);
+            let encoder = vt.mouse_encoder as r::GhosttyMouseEncoder;
+            let event = vt.mouse_event as r::GhosttyMouseEvent;
+            r::ghostty_mouse_encoder_set_from_terminal(encoder, vt.term as r::GhosttyTerminal);
+            let size = r::GhosttyMouseEncoderSize {
+                size: std::mem::size_of::<r::GhosttyMouseEncoderSize>() as u64,
+                screen_width: screen_width.max(1),
+                screen_height: screen_height.max(1),
+                cell_width: cell_width.max(1),
+                cell_height: cell_height.max(1),
+                padding_top,
+                padding_bottom,
+                padding_right,
+                padding_left,
+            };
+            r::ghostty_mouse_encoder_set(
+                encoder,
+                r::MOUSE_ENCODER_OPT_SIZE,
+                &size as *const r::GhosttyMouseEncoderSize as *const c_void,
+            );
+            let any_button = any_button_pressed;
+            r::ghostty_mouse_encoder_set(
+                encoder,
+                r::MOUSE_ENCODER_OPT_ANY_BUTTON_PRESSED,
+                &any_button as *const bool as *const c_void,
+            );
+            let track_last = true;
+            r::ghostty_mouse_encoder_set(
+                encoder,
+                r::MOUSE_ENCODER_OPT_TRACK_LAST_CELL,
+                &track_last as *const bool as *const c_void,
+            );
+            r::ghostty_mouse_event_set_action(event, action);
+            if button > 0 {
+                r::ghostty_mouse_event_set_button(event, button);
+            } else {
+                r::ghostty_mouse_event_clear_button(event);
+            }
+            r::ghostty_mouse_event_set_mods(event, mods as u16);
+            r::ghostty_mouse_event_set_position(
+                event,
+                r::GhosttyMousePosition {
+                    x: position_x,
+                    y: position_y,
+                },
+            );
+            let mut buf = [0u8; 64];
+            let mut written = 0usize;
+            let result = r::ghostty_mouse_encoder_encode(
+                encoder,
+                event,
+                buf.as_mut_ptr(),
+                buf.len(),
+                &mut written,
+            );
+            if result != r::SUCCESS || written == 0 {
+                None
+            } else {
+                Some(buf[..written].to_vec())
+            }
+        }
+    }
+
     pub fn paste_text(&self, text: &[u8]) -> Result<(), String> {
         if text.is_empty() {
             return Ok(());
@@ -1216,6 +1501,1023 @@ impl SessionCore {
         }
     }
 
+    fn commit_selection_locked(&self, term: r::GhosttyTerminal, selection: r::GhosttySelection) -> bool {
+        let value = selection;
+        let ok = unsafe {
+            r::ghostty_terminal_set(
+                term,
+                r::OPT_SELECTION,
+                &value as *const r::GhosttySelection as *const c_void,
+            ) == r::SUCCESS
+        };
+        if ok {
+            let rev = self.bump_revision(true);
+            self.gate.wake(rev);
+        }
+        ok
+    }
+
+    fn viewport_grid_ref(term: r::GhosttyTerminal, col: u16, row: u32) -> Option<r::GhosttyGridRef> {
+        let point = r::GhosttyPoint {
+            tag: r::POINT_VIEWPORT,
+            value: r::GhosttyPointValue {
+                coordinate: r::GhosttyPointCoordinate { x: col, y: row },
+            },
+        };
+        let mut grid_ref = r::GhosttyGridRef::default();
+        if unsafe { r::ghostty_terminal_grid_ref(term, point, &mut grid_ref) } == r::SUCCESS {
+            Some(grid_ref)
+        } else {
+            None
+        }
+    }
+
+    fn screen_point_from_ref(term: r::GhosttyTerminal, grid_ref: r::GhosttyGridRef) -> Option<r::GhosttyPointCoordinate> {
+        let mut value = grid_ref;
+        let mut point = r::GhosttyPointCoordinate::default();
+        if unsafe {
+            r::ghostty_terminal_point_from_grid_ref(
+                term,
+                &mut value,
+                r::POINT_SCREEN,
+                &mut point,
+            )
+        } == r::SUCCESS
+        {
+            Some(point)
+        } else {
+            None
+        }
+    }
+
+    fn select_word_between_locked(
+        term: r::GhosttyTerminal,
+        start: r::GhosttyGridRef,
+        end: r::GhosttyGridRef,
+        boundaries: &[u32],
+    ) -> Option<r::GhosttySelection> {
+        let opts = r::GhosttyTerminalSelectWordBetweenOptions {
+            size: std::mem::size_of::<r::GhosttyTerminalSelectWordBetweenOptions>() as u64,
+            start,
+            end,
+            boundary_codepoints: if boundaries.is_empty() {
+                ptr::null()
+            } else {
+                boundaries.as_ptr()
+            },
+            boundary_codepoints_len: boundaries.len() as u64,
+        };
+        let mut selection = r::GhosttySelection::default();
+        let result = unsafe {
+            r::ghostty_terminal_select_word_between(term, &opts, &mut selection)
+        };
+        if result == r::SUCCESS {
+            Some(selection)
+        } else {
+            None
+        }
+    }
+
+    pub fn set_selection_rect(
+        &self,
+        sx: u16,
+        sy: u16,
+        ex: u16,
+        ey: u16,
+        rectangle: bool,
+    ) -> bool {
+        let vt = lock_mutex(&self.vt);
+        let term = vt.term as r::GhosttyTerminal;
+        let Some(start) = Self::viewport_grid_ref(term, sx, sy as u32) else {
+            return false;
+        };
+        let Some(end) = Self::viewport_grid_ref(term, ex, ey as u32) else {
+            return false;
+        };
+        self.commit_selection_locked(
+            term,
+            r::GhosttySelection {
+                start,
+                end,
+                rectangle,
+            },
+        )
+    }
+
+    pub fn set_selection_screen_rect(
+        &self,
+        sx: u16,
+        sy: u32,
+        ex: u16,
+        ey: u32,
+        rectangle: bool,
+    ) -> bool {
+        let vt = lock_mutex(&self.vt);
+        let term = vt.term as r::GhosttyTerminal;
+        let make_point = |x: u16, y: u32| r::GhosttyPoint {
+            tag: r::POINT_SCREEN,
+            value: r::GhosttyPointValue {
+                coordinate: r::GhosttyPointCoordinate { x, y },
+            },
+        };
+        let mut start = r::GhosttyGridRef::default();
+        let mut end = r::GhosttyGridRef::default();
+        if unsafe {
+            r::ghostty_terminal_grid_ref(term, make_point(sx, sy), &mut start) != r::SUCCESS
+                || r::ghostty_terminal_grid_ref(term, make_point(ex, ey), &mut end) != r::SUCCESS
+        } {
+            return false;
+        }
+        self.commit_selection_locked(
+            term,
+            r::GhosttySelection {
+                start,
+                end,
+                rectangle,
+            },
+        )
+    }
+
+    pub fn select_word(&self, col: u16, row: u32, boundaries: &[u32]) -> bool {
+        let vt = lock_mutex(&self.vt);
+        let term = vt.term as r::GhosttyTerminal;
+        let Some(grid_ref) = Self::viewport_grid_ref(term, col, row) else {
+            return false;
+        };
+        let opts = r::GhosttyTerminalSelectWordOptions {
+            size: std::mem::size_of::<r::GhosttyTerminalSelectWordOptions>() as u64,
+            ref_: grid_ref,
+            boundary_codepoints: if boundaries.is_empty() {
+                ptr::null()
+            } else {
+                boundaries.as_ptr()
+            },
+            boundary_codepoints_len: boundaries.len() as u64,
+        };
+        let mut selection = r::GhosttySelection::default();
+        if unsafe { r::ghostty_terminal_select_word(term, &opts, &mut selection) } != r::SUCCESS {
+            return false;
+        }
+        self.commit_selection_locked(term, selection)
+    }
+
+    pub fn select_word_between(
+        &self,
+        start_col: u16,
+        start_row: u32,
+        end_col: u16,
+        end_row: u32,
+        boundaries: &[u32],
+    ) -> bool {
+        let vt = lock_mutex(&self.vt);
+        let term = vt.term as r::GhosttyTerminal;
+        let Some(start) = Self::viewport_grid_ref(term, start_col, start_row) else {
+            return false;
+        };
+        let Some(end) = Self::viewport_grid_ref(term, end_col, end_row) else {
+            return false;
+        };
+        let Some(selection) = Self::select_word_between_locked(term, start, end, boundaries) else {
+            return false;
+        };
+        self.commit_selection_locked(term, selection)
+    }
+
+    pub fn select_words_between(
+        &self,
+        start_col: u16,
+        start_row: u32,
+        end_col: u16,
+        end_row: u32,
+        boundaries: &[u32],
+    ) -> bool {
+        let vt = lock_mutex(&self.vt);
+        let term = vt.term as r::GhosttyTerminal;
+        let Some(start_ref) = Self::viewport_grid_ref(term, start_col, start_row) else {
+            return false;
+        };
+        let Some(end_ref) = Self::viewport_grid_ref(term, end_col, end_row) else {
+            return false;
+        };
+        let Some(start_pt) = Self::screen_point_from_ref(term, start_ref) else {
+            return false;
+        };
+        let Some(end_pt) = Self::screen_point_from_ref(term, end_ref) else {
+            return false;
+        };
+        let Some(word_start) = Self::select_word_between_locked(term, start_ref, end_ref, boundaries)
+        else {
+            return false;
+        };
+        let Some(word_current) = Self::select_word_between_locked(term, end_ref, start_ref, boundaries)
+        else {
+            return false;
+        };
+        let drag_before_start =
+            end_pt.y < start_pt.y || (end_pt.y == start_pt.y && end_pt.x < start_pt.x);
+        let selection = if drag_before_start {
+            r::GhosttySelection {
+                start: word_current.start,
+                end: word_start.end,
+                rectangle: false,
+            }
+        } else {
+            r::GhosttySelection {
+                start: word_start.start,
+                end: word_current.end,
+                rectangle: false,
+            }
+        };
+        self.commit_selection_locked(term, selection)
+    }
+
+    pub fn select_line(&self, row: u16, col: u16, semantic_prompt_boundary: bool) -> bool {
+        let vt = lock_mutex(&self.vt);
+        let term = vt.term as r::GhosttyTerminal;
+        let Some(grid_ref) = Self::viewport_grid_ref(term, col, row as u32) else {
+            return false;
+        };
+        let opts = r::GhosttyTerminalSelectLineOptions {
+            size: std::mem::size_of::<r::GhosttyTerminalSelectLineOptions>() as u64,
+            ref_: grid_ref,
+            whitespace: ptr::null(),
+            whitespace_len: 0,
+            semantic_prompt_boundary,
+        };
+        let mut selection = r::GhosttySelection::default();
+        if unsafe { r::ghostty_terminal_select_line(term, &opts, &mut selection) } != r::SUCCESS {
+            return false;
+        }
+        self.commit_selection_locked(term, selection)
+    }
+
+    pub fn select_all(&self) -> bool {
+        let vt = lock_mutex(&self.vt);
+        let term = vt.term as r::GhosttyTerminal;
+        let mut selection = r::GhosttySelection::default();
+        if unsafe { r::ghostty_terminal_select_all(term, &mut selection) } != r::SUCCESS {
+            return false;
+        }
+        self.commit_selection_locked(term, selection)
+    }
+
+    pub fn select_output(&self, col: u16, row: u32) -> bool {
+        let vt = lock_mutex(&self.vt);
+        let term = vt.term as r::GhosttyTerminal;
+        let Some(mut grid_ref) = Self::viewport_grid_ref(term, col, row) else {
+            return false;
+        };
+        let mut selection = r::GhosttySelection::default();
+        if unsafe { r::ghostty_terminal_select_output(term, &mut grid_ref, &mut selection) }
+            != r::SUCCESS
+        {
+            return false;
+        }
+        self.commit_selection_locked(term, selection)
+    }
+
+    pub fn adjust_selection(&self, adjustment: i32) -> bool {
+        unsafe {
+            let vt = lock_mutex(&self.vt);
+            let term = vt.term as r::GhosttyTerminal;
+            let mut selection = r::GhosttySelection::default();
+            let has = r::ghostty_terminal_get(
+                term,
+                r::TDATA_SELECTION,
+                &mut selection as *mut r::RawSelection as *mut c_void,
+            ) == r::SUCCESS;
+            if !has {
+                let mut cursor_x: u16 = 0;
+                let mut cursor_y: u16 = 0;
+                let _ = r::ghostty_terminal_get(term, r::TDATA_CURSOR_X, &mut cursor_x as *mut u16 as *mut c_void);
+                let _ = r::ghostty_terminal_get(term, r::TDATA_CURSOR_Y, &mut cursor_y as *mut u16 as *mut c_void);
+                let Some(grid_ref) = Self::viewport_grid_ref(term, cursor_x, cursor_y as u32)
+                else {
+                    return false;
+                };
+                let fresh = r::GhosttySelection {
+                    start: grid_ref,
+                    end: grid_ref,
+                    rectangle: false,
+                };
+                if r::ghostty_terminal_set(
+                    term,
+                    r::OPT_SELECTION,
+                    &fresh as *const r::GhosttySelection as *const c_void,
+                ) != r::SUCCESS
+                {
+                    return false;
+                }
+                if r::ghostty_terminal_get(
+                    term,
+                    r::TDATA_SELECTION,
+                    &mut selection as *mut r::RawSelection as *mut c_void,
+                ) != r::SUCCESS
+                {
+                    return false;
+                }
+            }
+            if r::ghostty_terminal_selection_adjust(term, &mut selection, adjustment)
+                != r::SUCCESS
+            {
+                return false;
+            }
+            self.commit_selection_locked(term, selection)
+        }
+    }
+
+    pub fn selection_viewport_range(&self, cols: u16, rows: u16) -> (u32, u32) {
+        unsafe {
+            let vt = lock_mutex(&self.vt);
+            let term = vt.term as r::GhosttyTerminal;
+            let mut selection = r::GhosttySelection::default();
+            if r::ghostty_terminal_get(
+                term,
+                r::TDATA_SELECTION,
+                &mut selection as *mut r::RawSelection as *mut c_void,
+            ) != r::SUCCESS
+            {
+                return (0, 0);
+            }
+            let mut ordered = r::GhosttySelection::default();
+            if r::ghostty_terminal_selection_ordered(
+                term,
+                &selection,
+                r::GHOSTTY_SELECTION_ORDER_FORWARD,
+                &mut ordered,
+            ) != r::SUCCESS
+            {
+                return (0, 0);
+            }
+            let cols_i = cols as i64;
+            let rows_i = rows as i64;
+            if cols == 0 || rows == 0 {
+                return (0, 0);
+            }
+            let max_index = (rows_i * cols_i - 1).max(0);
+            let mut start_pt = r::GhosttyPointCoordinate::default();
+            let mut end_pt = r::GhosttyPointCoordinate::default();
+            let start_ok = r::ghostty_terminal_point_from_grid_ref(
+                term,
+                &mut ordered.start,
+                r::POINT_VIEWPORT,
+                &mut start_pt,
+            ) == r::SUCCESS;
+            let end_ok = r::ghostty_terminal_point_from_grid_ref(
+                term,
+                &mut ordered.end,
+                r::POINT_VIEWPORT,
+                &mut end_pt,
+            ) == r::SUCCESS;
+            let linear = |x: u16, y: u32| -> i64 {
+                (y as i64 * cols_i + x as i64).clamp(0, max_index)
+            };
+            if start_ok && end_ok {
+                let start = linear(start_pt.x, start_pt.y);
+                let end = linear(end_pt.x, end_pt.y);
+                if end < start {
+                    (start.max(0) as u32, 0)
+                } else {
+                    (start.max(0) as u32, (end - start + 1) as u32)
+                }
+            } else if start_ok {
+                let start = linear(start_pt.x, start_pt.y);
+                if max_index < start {
+                    (start as u32, 0)
+                } else {
+                    (start as u32, (max_index - start + 1) as u32)
+                }
+            } else if end_ok {
+                let end = linear(end_pt.x, end_pt.y);
+                (0, (end + 1).max(0) as u32)
+            } else {
+                let corners = [(0u16, 0u32), ((cols - 1) as u16, (rows - 1) as u32)];
+                for (x, y) in corners {
+                    let pt = r::GhosttyPoint {
+                        tag: r::POINT_VIEWPORT,
+                        value: r::GhosttyPointValue {
+                            coordinate: r::GhosttyPointCoordinate { x, y },
+                        },
+                    };
+                    let mut inside = false;
+                    if r::ghostty_terminal_selection_contains(term, &selection, pt, &mut inside)
+                        == r::SUCCESS
+                        && inside
+                    {
+                        return (0, rows as u32 * cols as u32);
+                    }
+                }
+                (0, 0)
+            }
+        }
+    }
+
+    pub fn selection_top_left_viewport_cell(&self) -> Option<(u16, u32)> {
+        unsafe {
+            let vt = lock_mutex(&self.vt);
+            let term = vt.term as r::GhosttyTerminal;
+            let mut selection = r::GhosttySelection::default();
+            if r::ghostty_terminal_get(
+                term,
+                r::TDATA_SELECTION,
+                &mut selection as *mut r::RawSelection as *mut c_void,
+            ) != r::SUCCESS
+            {
+                return None;
+            }
+            let mut ordered = r::GhosttySelection::default();
+            if r::ghostty_terminal_selection_ordered(
+                term,
+                &selection,
+                r::GHOSTTY_SELECTION_ORDER_FORWARD,
+                &mut ordered,
+            ) != r::SUCCESS
+            {
+                return None;
+            }
+            let mut point = r::GhosttyPointCoordinate::default();
+            if r::ghostty_terminal_point_from_grid_ref(
+                term,
+                &mut ordered.start,
+                r::POINT_VIEWPORT,
+                &mut point,
+            ) == r::SUCCESS
+            {
+                return Some((point.x, point.y));
+            }
+            let origin = r::GhosttyPoint {
+                tag: r::POINT_VIEWPORT,
+                value: r::GhosttyPointValue {
+                    coordinate: r::GhosttyPointCoordinate { x: 0, y: 0 },
+                },
+            };
+            let mut inside = false;
+            if r::ghostty_terminal_selection_contains(term, &selection, origin, &mut inside)
+                == r::SUCCESS
+                && inside
+            {
+                return Some((0, 0));
+            }
+            Some((0, 0))
+        }
+    }
+
+    pub fn scroll_to_selection(&self) {
+        let row = unsafe {
+            let vt = lock_mutex(&self.vt);
+            let term = vt.term as r::GhosttyTerminal;
+            let mut selection = r::GhosttySelection::default();
+            if r::ghostty_terminal_get(
+                term,
+                r::TDATA_SELECTION,
+                &mut selection as *mut r::RawSelection as *mut c_void,
+            ) != r::SUCCESS
+            {
+                return;
+            }
+            let mut ordered = r::GhosttySelection::default();
+            if r::ghostty_terminal_selection_ordered(
+                term,
+                &selection,
+                r::GHOSTTY_SELECTION_ORDER_FORWARD,
+                &mut ordered,
+            ) != r::SUCCESS
+            {
+                return;
+            }
+            let mut point = r::GhosttyPointCoordinate::default();
+            if r::ghostty_terminal_point_from_grid_ref(
+                term,
+                &mut ordered.start,
+                r::POINT_SCREEN,
+                &mut point,
+            ) != r::SUCCESS
+            {
+                return;
+            }
+            point.y
+        };
+        self.scroll_to(row as u64);
+    }
+
+    fn clear_selection_locked(&self, term: r::GhosttyTerminal) {
+        unsafe {
+            r::ghostty_terminal_set(term, r::OPT_SELECTION, ptr::null());
+        }
+        let rev = self.bump_revision(true);
+        self.gate.wake(rev);
+    }
+
+    fn has_selection_locked(term: r::GhosttyTerminal) -> bool {
+        let mut selection = r::GhosttySelection::default();
+        unsafe {
+            r::ghostty_terminal_get(
+                term,
+                r::TDATA_SELECTION,
+                &mut selection as *mut r::RawSelection as *mut c_void,
+            ) == r::SUCCESS
+        }
+    }
+
+    fn gesture_outcome_locked(
+        term: r::GhosttyTerminal,
+        gesture: r::GhosttySelectionGesture,
+    ) -> SelectionGestureOutcome {
+        let mut outcome = SelectionGestureOutcome::default();
+        unsafe {
+            let mut click_count: u8 = 0;
+            if r::ghostty_selection_gesture_get(
+                gesture,
+                term,
+                r::GHOSTTY_SELECTION_GESTURE_DATA_CLICK_COUNT,
+                &mut click_count as *mut u8 as *mut c_void,
+            ) == r::SUCCESS
+            {
+                outcome.click_count = click_count as i32;
+            }
+            let mut dragged = false;
+            if r::ghostty_selection_gesture_get(
+                gesture,
+                term,
+                r::GHOSTTY_SELECTION_GESTURE_DATA_DRAGGED,
+                &mut dragged as *mut bool as *mut c_void,
+            ) == r::SUCCESS
+            {
+                outcome.dragged = dragged;
+            }
+            let mut autoscroll: c_int = r::GHOSTTY_SELECTION_GESTURE_AUTOSCROLL_NONE;
+            if r::ghostty_selection_gesture_get(
+                gesture,
+                term,
+                r::GHOSTTY_SELECTION_GESTURE_DATA_AUTOSCROLL,
+                &mut autoscroll as *mut c_int as *mut c_void,
+            ) == r::SUCCESS
+            {
+                outcome.autoscroll = autoscroll;
+            }
+            let mut behavior: c_int = r::GHOSTTY_SELECTION_GESTURE_BEHAVIOR_CELL;
+            if r::ghostty_selection_gesture_get(
+                gesture,
+                term,
+                r::GHOSTTY_SELECTION_GESTURE_DATA_BEHAVIOR,
+                &mut behavior as *mut c_int as *mut c_void,
+            ) == r::SUCCESS
+            {
+                outcome.behavior = behavior;
+            }
+        }
+        outcome
+    }
+
+    fn gesture_set_word_boundaries(
+        event: r::GhosttySelectionGestureEvent,
+        boundaries: &[u32],
+    ) -> c_int {
+        if boundaries.is_empty() {
+            unsafe {
+                r::ghostty_selection_gesture_event_set(
+                    event,
+                    r::GHOSTTY_SELECTION_GESTURE_EVENT_OPT_WORD_BOUNDARY_CODEPOINTS,
+                    ptr::null(),
+                )
+            }
+        } else {
+            let codepoints = r::GhosttyCodepoints {
+                ptr: boundaries.as_ptr(),
+                len: boundaries.len() as u64,
+            };
+            unsafe {
+                r::ghostty_selection_gesture_event_set(
+                    event,
+                    r::GHOSTTY_SELECTION_GESTURE_EVENT_OPT_WORD_BOUNDARY_CODEPOINTS,
+                    &codepoints as *const r::GhosttyCodepoints as *const c_void,
+                )
+            }
+        }
+    }
+
+    fn gesture_geometry(
+        columns: u32,
+        cell_width: u32,
+        padding_left: u32,
+        screen_height: u32,
+    ) -> r::GhosttySelectionGestureGeometry {
+        r::GhosttySelectionGestureGeometry {
+            columns,
+            cell_width: cell_width.max(1),
+            padding_left,
+            screen_height: screen_height.max(1),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn gesture_viewport_cell(
+        x: f64,
+        y: f64,
+        columns: u32,
+        rows: u32,
+        cell_width: u32,
+        cell_height: u32,
+        padding_left: u32,
+        padding_top: u32,
+    ) -> (u16, u32) {
+        let safe_x = if x.is_finite() { x } else { 0.0 };
+        let safe_y = if y.is_finite() { y } else { 0.0 };
+        let cell_w = cell_width.max(1) as f64;
+        let cell_h = cell_height.max(1) as f64;
+        let grid_x = (safe_x - padding_left as f64).max(0.0) / cell_w;
+        let grid_y = (safe_y - padding_top as f64).max(0.0) / cell_h;
+        let max_col = columns.saturating_sub(1) as f64;
+        let max_row = rows.saturating_sub(1) as f64;
+        (
+            grid_x.floor().min(max_col).max(0.0) as u16,
+            grid_y.floor().min(max_row).max(0.0) as u32,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn selection_gesture_press(
+        &self,
+        position_x: f64,
+        position_y: f64,
+        time_ns: u64,
+        ctrl_or_super: bool,
+        columns: u32,
+        rows: u32,
+        cell_width: u32,
+        cell_height: u32,
+        padding_left: u32,
+        padding_top: u32,
+        screen_height: u32,
+        repeat_interval_ns: u64,
+        boundaries: &[u32],
+    ) -> SelectionGestureOutcome {
+        let vt = lock_mutex(&self.vt);
+        let term = vt.term as r::GhosttyTerminal;
+        let gesture = vt.selection_gesture as r::GhosttySelectionGesture;
+        let event = vt.gesture_press as r::GhosttySelectionGestureEvent;
+        if gesture.is_null() || event.is_null() {
+            return SelectionGestureOutcome::default();
+        }
+        let (col, row) = Self::gesture_viewport_cell(
+            position_x,
+            position_y,
+            columns,
+            rows,
+            cell_width,
+            cell_height,
+            padding_left,
+            padding_top,
+        );
+        let Some(mut grid_ref) = Self::viewport_grid_ref(term, col, row) else {
+            return Self::gesture_outcome_locked(term, gesture);
+        };
+        unsafe {
+            if r::ghostty_selection_gesture_event_set(
+                event,
+                r::GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REF,
+                &mut grid_ref as *mut r::GhosttyGridRef as *const c_void,
+            ) != r::SUCCESS
+            {
+                return Self::gesture_outcome_locked(term, gesture);
+            }
+            let position = r::GhosttySurfacePosition {
+                x: position_x,
+                y: position_y,
+            };
+            r::ghostty_selection_gesture_event_set(
+                event,
+                r::GHOSTTY_SELECTION_GESTURE_EVENT_OPT_POSITION,
+                &position as *const r::GhosttySurfacePosition as *const c_void,
+            );
+            let time = time_ns;
+            r::ghostty_selection_gesture_event_set(
+                event,
+                r::GHOSTTY_SELECTION_GESTURE_EVENT_OPT_TIME_NS,
+                &time as *const u64 as *const c_void,
+            );
+            let interval = repeat_interval_ns;
+            r::ghostty_selection_gesture_event_set(
+                event,
+                r::GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REPEAT_INTERVAL_NS,
+                &interval as *const u64 as *const c_void,
+            );
+            let distance = cell_width.max(1) as f64;
+            r::ghostty_selection_gesture_event_set(
+                event,
+                r::GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REPEAT_DISTANCE,
+                &distance as *const f64 as *const c_void,
+            );
+            Self::gesture_set_word_boundaries(event, boundaries);
+            let behaviors = r::GhosttySelectionGestureBehaviors {
+                single_click: r::GHOSTTY_SELECTION_GESTURE_BEHAVIOR_CELL,
+                double_click: r::GHOSTTY_SELECTION_GESTURE_BEHAVIOR_WORD,
+                triple_click: if ctrl_or_super {
+                    r::GHOSTTY_SELECTION_GESTURE_BEHAVIOR_OUTPUT
+                } else {
+                    r::GHOSTTY_SELECTION_GESTURE_BEHAVIOR_LINE
+                },
+            };
+            r::ghostty_selection_gesture_event_set(
+                event,
+                r::GHOSTTY_SELECTION_GESTURE_EVENT_OPT_BEHAVIORS,
+                &behaviors as *const r::GhosttySelectionGestureBehaviors as *const c_void,
+            );
+            let mut selection = r::GhosttySelection::default();
+            let result =
+                r::ghostty_selection_gesture_event(gesture, term, event, &mut selection);
+            let mut outcome = Self::gesture_outcome_locked(term, gesture);
+            if result == r::SUCCESS {
+                outcome.produced_selection = self.commit_selection_locked(term, selection);
+            } else if result == r::NO_VALUE {
+                if outcome.click_count == 1 && Self::has_selection_locked(term) {
+                    self.clear_selection_locked(term);
+                    outcome.cleared_selection = true;
+                }
+            }
+            outcome
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn selection_gesture_drag(
+        &self,
+        position_x: f64,
+        position_y: f64,
+        rectangle: bool,
+        columns: u32,
+        rows: u32,
+        cell_width: u32,
+        cell_height: u32,
+        padding_left: u32,
+        padding_top: u32,
+        screen_height: u32,
+        boundaries: &[u32],
+    ) -> SelectionGestureOutcome {
+        let vt = lock_mutex(&self.vt);
+        let term = vt.term as r::GhosttyTerminal;
+        let gesture = vt.selection_gesture as r::GhosttySelectionGesture;
+        let event = vt.gesture_drag as r::GhosttySelectionGestureEvent;
+        if gesture.is_null() || event.is_null() {
+            return SelectionGestureOutcome::default();
+        }
+        let mut outcome = Self::gesture_outcome_locked(term, gesture);
+        if outcome.click_count <= 0 {
+            return outcome;
+        }
+        let (col, row) = Self::gesture_viewport_cell(
+            position_x,
+            position_y,
+            columns,
+            rows,
+            cell_width,
+            cell_height,
+            padding_left,
+            padding_top,
+        );
+        let Some(mut grid_ref) = Self::viewport_grid_ref(term, col, row) else {
+            return outcome;
+        };
+        let geometry = Self::gesture_geometry(columns, cell_width, padding_left, screen_height);
+        unsafe {
+            if r::ghostty_selection_gesture_event_set(
+                event,
+                r::GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REF,
+                &mut grid_ref as *mut r::GhosttyGridRef as *const c_void,
+            ) != r::SUCCESS
+            {
+                return outcome;
+            }
+            let position = r::GhosttySurfacePosition {
+                x: position_x,
+                y: position_y,
+            };
+            r::ghostty_selection_gesture_event_set(
+                event,
+                r::GHOSTTY_SELECTION_GESTURE_EVENT_OPT_POSITION,
+                &position as *const r::GhosttySurfacePosition as *const c_void,
+            );
+            let is_rectangle = rectangle;
+            r::ghostty_selection_gesture_event_set(
+                event,
+                r::GHOSTTY_SELECTION_GESTURE_EVENT_OPT_RECTANGLE,
+                &is_rectangle as *const bool as *const c_void,
+            );
+            Self::gesture_set_word_boundaries(event, boundaries);
+            if r::ghostty_selection_gesture_event_set(
+                event,
+                r::GHOSTTY_SELECTION_GESTURE_EVENT_OPT_GEOMETRY,
+                &geometry as *const r::GhosttySelectionGestureGeometry as *const c_void,
+            ) != r::SUCCESS
+            {
+                return outcome;
+            }
+            let mut selection = r::GhosttySelection::default();
+            let result =
+                r::ghostty_selection_gesture_event(gesture, term, event, &mut selection);
+            outcome = Self::gesture_outcome_locked(term, gesture);
+            if result == r::SUCCESS {
+                outcome.produced_selection = self.commit_selection_locked(term, selection);
+            } else if result == r::NO_VALUE && outcome.click_count > 0 {
+                self.clear_selection_locked(term);
+                outcome.cleared_selection = true;
+            }
+            outcome
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn selection_gesture_autoscroll_tick(
+        &self,
+        position_x: f64,
+        position_y: f64,
+        rectangle: bool,
+        columns: u32,
+        rows: u32,
+        cell_width: u32,
+        cell_height: u32,
+        padding_left: u32,
+        padding_top: u32,
+        screen_height: u32,
+        boundaries: &[u32],
+    ) -> SelectionGestureOutcome {
+        let vt = lock_mutex(&self.vt);
+        let term = vt.term as r::GhosttyTerminal;
+        let gesture = vt.selection_gesture as r::GhosttySelectionGesture;
+        let event = vt.gesture_autoscroll as r::GhosttySelectionGestureEvent;
+        if gesture.is_null() || event.is_null() {
+            return SelectionGestureOutcome::default();
+        }
+        let mut outcome = Self::gesture_outcome_locked(term, gesture);
+        if outcome.click_count <= 0 {
+            outcome.autoscroll = r::GHOSTTY_SELECTION_GESTURE_AUTOSCROLL_NONE;
+            return outcome;
+        }
+        let (col, row) = Self::gesture_viewport_cell(
+            position_x,
+            position_y,
+            columns,
+            rows,
+            cell_width,
+            cell_height,
+            padding_left,
+            padding_top,
+        );
+        let viewport = r::GhosttyPointCoordinate { x: col, y: row };
+        let geometry = Self::gesture_geometry(columns, cell_width, padding_left, screen_height);
+        unsafe {
+            if r::ghostty_selection_gesture_event_set(
+                event,
+                r::GHOSTTY_SELECTION_GESTURE_EVENT_OPT_VIEWPORT,
+                &viewport as *const r::GhosttyPointCoordinate as *const c_void,
+            ) != r::SUCCESS
+            {
+                return outcome;
+            }
+            let position = r::GhosttySurfacePosition {
+                x: position_x,
+                y: position_y,
+            };
+            r::ghostty_selection_gesture_event_set(
+                event,
+                r::GHOSTTY_SELECTION_GESTURE_EVENT_OPT_POSITION,
+                &position as *const r::GhosttySurfacePosition as *const c_void,
+            );
+            let is_rectangle = rectangle;
+            r::ghostty_selection_gesture_event_set(
+                event,
+                r::GHOSTTY_SELECTION_GESTURE_EVENT_OPT_RECTANGLE,
+                &is_rectangle as *const bool as *const c_void,
+            );
+            Self::gesture_set_word_boundaries(event, boundaries);
+            if r::ghostty_selection_gesture_event_set(
+                event,
+                r::GHOSTTY_SELECTION_GESTURE_EVENT_OPT_GEOMETRY,
+                &geometry as *const r::GhosttySelectionGestureGeometry as *const c_void,
+            ) != r::SUCCESS
+            {
+                return outcome;
+            }
+            let mut selection = r::GhosttySelection::default();
+            let result =
+                r::ghostty_selection_gesture_event(gesture, term, event, &mut selection);
+            outcome = Self::gesture_outcome_locked(term, gesture);
+            if result == r::SUCCESS {
+                outcome.produced_selection = self.commit_selection_locked(term, selection);
+            } else if result == r::NO_VALUE {
+                if outcome.click_count == 0 {
+                    outcome.autoscroll = r::GHOSTTY_SELECTION_GESTURE_AUTOSCROLL_NONE;
+                } else if outcome.autoscroll != r::GHOSTTY_SELECTION_GESTURE_AUTOSCROLL_NONE {
+                    self.clear_selection_locked(term);
+                    outcome.cleared_selection = true;
+                }
+            }
+            outcome
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn selection_gesture_release(
+        &self,
+        has_position: bool,
+        position_x: f64,
+        position_y: f64,
+        columns: u32,
+        rows: u32,
+        cell_width: u32,
+        cell_height: u32,
+        padding_left: u32,
+        padding_top: u32,
+        screen_height: u32,
+    ) -> SelectionGestureOutcome {
+        let vt = lock_mutex(&self.vt);
+        let term = vt.term as r::GhosttyTerminal;
+        let gesture = vt.selection_gesture as r::GhosttySelectionGesture;
+        let event = vt.gesture_release as r::GhosttySelectionGestureEvent;
+        if gesture.is_null() || event.is_null() {
+            return SelectionGestureOutcome::default();
+        }
+        unsafe {
+            if has_position {
+                let (col, row) = Self::gesture_viewport_cell(
+                    position_x,
+                    position_y,
+                    columns,
+                    rows,
+                    cell_width,
+                    cell_height,
+                    padding_left,
+                    padding_top,
+                );
+                if let Some(mut grid_ref) = Self::viewport_grid_ref(term, col, row) {
+                    r::ghostty_selection_gesture_event_set(
+                        event,
+                        r::GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REF,
+                        &mut grid_ref as *mut r::GhosttyGridRef as *const c_void,
+                    );
+                } else {
+                    r::ghostty_selection_gesture_event_set(
+                        event,
+                        r::GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REF,
+                        ptr::null(),
+                    );
+                }
+            } else {
+                r::ghostty_selection_gesture_event_set(
+                    event,
+                    r::GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REF,
+                    ptr::null(),
+                );
+            }
+            r::ghostty_selection_gesture_event(gesture, term, event, ptr::null_mut());
+            Self::gesture_outcome_locked(term, gesture)
+        }
+    }
+
+    pub fn selection_gesture_deep_press(
+        &self,
+        boundaries: &[u32],
+    ) -> SelectionGestureOutcome {
+        let vt = lock_mutex(&self.vt);
+        let term = vt.term as r::GhosttyTerminal;
+        let gesture = vt.selection_gesture as r::GhosttySelectionGesture;
+        let event = vt.gesture_deep_press as r::GhosttySelectionGestureEvent;
+        if gesture.is_null() || event.is_null() {
+            return SelectionGestureOutcome::default();
+        }
+        Self::gesture_set_word_boundaries(event, boundaries);
+        unsafe {
+            let mut selection = r::GhosttySelection::default();
+            let result =
+                r::ghostty_selection_gesture_event(gesture, term, event, &mut selection);
+            let mut outcome = Self::gesture_outcome_locked(term, gesture);
+            if result == r::SUCCESS {
+                outcome.produced_selection = self.commit_selection_locked(term, selection);
+            }
+            outcome
+        }
+    }
+
+    pub fn selection_gesture_reset(&self) {
+        let vt = lock_mutex(&self.vt);
+        let term = vt.term as r::GhosttyTerminal;
+        let gesture = vt.selection_gesture as r::GhosttySelectionGesture;
+        if !gesture.is_null() {
+            unsafe { r::ghostty_selection_gesture_reset(gesture, term) };
+        }
+    }
+
+    pub fn selection_gesture_state(&self) -> SelectionGestureOutcome {
+        let vt = lock_mutex(&self.vt);
+        let term = vt.term as r::GhosttyTerminal;
+        let gesture = vt.selection_gesture as r::GhosttySelectionGesture;
+        if gesture.is_null() {
+            SelectionGestureOutcome::default()
+        } else {
+            Self::gesture_outcome_locked(term, gesture)
+        }
+    }
+
     pub fn format(&self, emit_kind: u32, selection_only: bool) -> Result<Vec<u8>, String> {
         unsafe {
             let vt = lock_mutex(&self.vt);
@@ -1256,6 +2558,140 @@ impl SessionCore {
                     r::FMT_OPT_SELECTION,
                     &selection as *const r::RawSelection as *const c_void,
                 );
+            }
+            let mut needed = 0usize;
+            let first = r::ghostty_formatter_format_buf(formatter, ptr::null_mut(), 0, &mut needed);
+            if (first != r::SUCCESS && first != r::OUT_OF_SPACE) || needed == 0 {
+                return Ok(Vec::new());
+            }
+            let mut out = vec![0u8; needed];
+            let mut written = 0usize;
+            let second = r::ghostty_formatter_format_buf(
+                formatter,
+                out.as_mut_ptr(),
+                out.len(),
+                &mut written,
+            );
+            drop(guard);
+            if second != r::SUCCESS {
+                return Err(format!("format failed result={second}"));
+            }
+            out.truncate(written);
+            Ok(out)
+        }
+    }
+
+    pub fn format_full(
+        &self,
+        emit_kind: u32,
+        selection_only: bool,
+        history_only: bool,
+        trim: bool,
+        unwrap: bool,
+    ) -> Result<Vec<u8>, String> {
+        unsafe {
+            let vt = lock_mutex(&self.vt);
+            let term = vt.term as r::GhosttyTerminal;
+            let mut selection = r::GhosttySelection::default();
+            let mut use_selection = false;
+            if history_only {
+                let mut active_screen: c_int = r::GHOSTTY_TERMINAL_SCREEN_PRIMARY;
+                if r::ghostty_terminal_get(
+                    term,
+                    r::TDATA_ACTIVE_SCREEN,
+                    &mut active_screen as *mut c_int as *mut c_void,
+                ) == r::SUCCESS
+                    && active_screen == r::GHOSTTY_TERMINAL_SCREEN_ALTERNATE
+                {
+                    return Ok(Vec::new());
+                }
+                let mut history_rows: usize = 0;
+                if r::ghostty_terminal_get(
+                    term,
+                    r::TDATA_SCROLLBACK_ROWS,
+                    &mut history_rows as *mut usize as *mut c_void,
+                ) != r::SUCCESS
+                    || history_rows == 0
+                {
+                    return Ok(Vec::new());
+                }
+                let cols = self
+                    .bridge
+                    .cols
+                    .load(Ordering::Relaxed)
+                    .max(1) as u16;
+                let p1 = r::GhosttyPoint {
+                    tag: r::POINT_HISTORY,
+                    value: r::GhosttyPointValue {
+                        coordinate: r::GhosttyPointCoordinate { x: 0, y: 0 },
+                    },
+                };
+                let p2 = r::GhosttyPoint {
+                    tag: r::POINT_HISTORY,
+                    value: r::GhosttyPointValue {
+                        coordinate: r::GhosttyPointCoordinate {
+                            x: cols.saturating_sub(1),
+                            y: (history_rows.saturating_sub(1)) as u32,
+                        },
+                    },
+                };
+                if r::ghostty_terminal_grid_ref(term, p1, &mut selection.start) != r::SUCCESS
+                    || r::ghostty_terminal_grid_ref(term, p2, &mut selection.end) != r::SUCCESS
+                {
+                    return Ok(Vec::new());
+                }
+                selection.rectangle = false;
+                use_selection = true;
+            } else if selection_only {
+                if r::ghostty_terminal_get(
+                    term,
+                    r::TDATA_SELECTION,
+                    &mut selection as *mut r::RawSelection as *mut c_void,
+                ) != r::SUCCESS
+                {
+                    return Ok(Vec::new());
+                }
+                use_selection = true;
+            }
+            let mut formatter: r::GhosttyFormatter = ptr::null_mut();
+            if r::ghostty_formatter_terminal_new(ptr::null(), &mut formatter, term) != r::SUCCESS
+                || formatter.is_null()
+            {
+                return Err("formatter creation failed".into());
+            }
+            struct FmtGuard(r::GhosttyFormatter);
+            impl Drop for FmtGuard {
+                fn drop(&mut self) {
+                    unsafe { r::ghostty_formatter_free(self.0) };
+                }
+            }
+            let guard = FmtGuard(formatter);
+            let emit = emit_kind as c_int;
+            r::ghostty_formatter_set(
+                formatter,
+                r::FMT_OPT_EMIT,
+                &emit as *const c_int as *const c_void,
+            );
+            let unwrap_value = unwrap;
+            r::ghostty_formatter_set(
+                formatter,
+                r::FMT_OPT_UNWRAP,
+                &unwrap_value as *const bool as *const c_void,
+            );
+            let trim_value = trim;
+            r::ghostty_formatter_set(
+                formatter,
+                r::FMT_OPT_TRIM,
+                &trim_value as *const bool as *const c_void,
+            );
+            if use_selection {
+                r::ghostty_formatter_set(
+                    formatter,
+                    r::FMT_OPT_SELECTION,
+                    &selection as *const r::RawSelection as *const c_void,
+                );
+            } else {
+                r::ghostty_formatter_set(formatter, r::FMT_OPT_SELECTION, ptr::null());
             }
             let mut needed = 0usize;
             let first = r::ghostty_formatter_format_buf(formatter, ptr::null_mut(), 0, &mut needed);
@@ -1387,28 +2823,41 @@ impl SessionCore {
 
     pub fn search_set(&self, needle: &[u8]) -> bool {
         unsafe {
-            let vt = lock_mutex(&self.vt);
-            let result = if needle.is_empty() {
-                r::ghostty_search_set(
-                    vt.search as r::GhosttySearch,
-                    r::SEARCH_OPT_NEEDLE,
-                    ptr::null(),
-                )
-            } else {
-                let string = r::GhosttyString {
-                    ptr: needle.as_ptr(),
-                    len: needle.len() as u64,
-                };
-                r::ghostty_search_set(
-                    vt.search as r::GhosttySearch,
-                    r::SEARCH_OPT_NEEDLE,
-                    &string as *const r::GhosttyString as *const c_void,
-                )
+            let mut vt = lock_mutex(&self.vt);
+            if needle.is_empty() {
+                let old = vt.search as r::GhosttySearch;
+                if !old.is_null() {
+                    r::ghostty_search_free(old);
+                }
+                vt.search = 0;
+                self.search_active.store(false, Ordering::Relaxed);
+                return true;
+            }
+            if (vt.search as r::GhosttySearch).is_null() {
+                let mut search: r::GhosttySearch = ptr::null_mut();
+                if r::ghostty_search_new(ptr::null(), &mut search, vt.term as r::GhosttyTerminal)
+                    != r::SUCCESS
+                    || search.is_null()
+                {
+                    self.search_active.store(false, Ordering::Relaxed);
+                    return false;
+                }
+                vt.search = search as usize;
+            }
+            let search = vt.search as r::GhosttySearch;
+            let string = r::GhosttyString {
+                ptr: needle.as_ptr(),
+                len: needle.len() as u64,
             };
+            let result = r::ghostty_search_set(
+                search,
+                r::SEARCH_OPT_NEEDLE,
+                &string as *const r::GhosttyString as *const c_void,
+            );
             self.search_active
-                .store(!needle.is_empty(), Ordering::Relaxed);
-            if !needle.is_empty() {
-                run_search_budget(vt.search as r::GhosttySearch, 12);
+                .store(true, Ordering::Relaxed);
+            if result == r::SUCCESS {
+                run_search_budget(search, 12);
             }
             result == r::SUCCESS
         }
@@ -1457,6 +2906,14 @@ impl SessionCore {
             };
             let bg = unpack(theme.bg);
             let fg = unpack(theme.fg);
+            self.bridge.color_scheme.store(
+                if color::perceived_luminance(Rgb::new(bg.r, bg.g, bg.b)) > 0.5 {
+                    0
+                } else {
+                    1
+                },
+                Ordering::Relaxed,
+            );
             let cursor = unpack(theme.cursor);
             r::ghostty_terminal_set(
                 term,
@@ -1520,6 +2977,12 @@ impl SessionCore {
                     r::OPT_SCROLLBACK_MAX_BYTES,
                     &max_bytes as *const usize as *const c_void,
                 );
+            } else {
+                r::ghostty_terminal_set(
+                    vt.term as r::GhosttyTerminal,
+                    r::OPT_SCROLLBACK_MAX_BYTES,
+                    ptr::null(),
+                );
             }
             if max_lines > 0 {
                 r::ghostty_terminal_set(
@@ -1527,14 +2990,17 @@ impl SessionCore {
                     r::OPT_SCROLLBACK_MAX_LINES,
                     &max_lines as *const usize as *const c_void,
                 );
+            } else {
+                r::ghostty_terminal_set(
+                    vt.term as r::GhosttyTerminal,
+                    r::OPT_SCROLLBACK_MAX_LINES,
+                    ptr::null(),
+                );
             }
         }
     }
 
     pub fn set_kitty_image_limit(&self, bytes: usize) {
-        if bytes == 0 {
-            return;
-        }
         unsafe {
             let vt = lock_mutex(&self.vt);
             let value = bytes as u64;
@@ -1542,6 +3008,78 @@ impl SessionCore {
                 vt.term as r::GhosttyTerminal,
                 r::OPT_KITTY_IMAGE_STORAGE_LIMIT,
                 &value as *const u64 as *const c_void,
+            );
+        }
+    }
+
+    pub fn set_kitty_image_options(
+        &self,
+        storage_limit: u64,
+        file_enabled: bool,
+        temp_file_directory: Option<&str>,
+        shared_memory_enabled: bool,
+    ) {
+        unsafe {
+            let vt = lock_mutex(&self.vt);
+            let term = vt.term as r::GhosttyTerminal;
+            r::ghostty_terminal_set(
+                term,
+                r::OPT_KITTY_IMAGE_STORAGE_LIMIT,
+                &storage_limit as *const u64 as *const c_void,
+            );
+            if storage_limit == 0 {
+                r::ghostty_terminal_set(term, r::OPT_APC_MAX_BYTES_KITTY, ptr::null());
+            } else {
+                let apc = (storage_limit.saturating_add(1_048_576)) as usize;
+                r::ghostty_terminal_set(
+                    term,
+                    r::OPT_APC_MAX_BYTES_KITTY,
+                    &apc as *const usize as *const c_void,
+                );
+            }
+            let allow_file = file_enabled;
+            r::ghostty_terminal_set(
+                term,
+                r::OPT_KITTY_IMAGE_MEDIUM_FILE,
+                &allow_file as *const bool as *const c_void,
+            );
+            match temp_file_directory {
+                Some(dir) if !dir.is_empty() => {
+                    let string = r::GhosttyString {
+                        ptr: dir.as_ptr(),
+                        len: dir.len() as u64,
+                    };
+                    r::ghostty_terminal_set(
+                        term,
+                        r::OPT_KITTY_IMAGE_MEDIUM_TEMP_FILE,
+                        &string as *const r::GhosttyString as *const c_void,
+                    );
+                }
+                _ => {
+                    r::ghostty_terminal_set(
+                        term,
+                        r::OPT_KITTY_IMAGE_MEDIUM_TEMP_FILE,
+                        ptr::null(),
+                    );
+                }
+            }
+            let allow_shm = shared_memory_enabled;
+            r::ghostty_terminal_set(
+                term,
+                r::OPT_KITTY_IMAGE_MEDIUM_SHARED_MEM,
+                &allow_shm as *const bool as *const c_void,
+            );
+        }
+    }
+
+    pub fn set_mode_default(&self, mode: u16, value: bool) {
+        unsafe {
+            let vt = lock_mutex(&self.vt);
+            let config = r::GhosttyTerminalModeConfig { mode, value };
+            r::ghostty_terminal_set(
+                vt.term as r::GhosttyTerminal,
+                r::OPT_MODE_DEFAULT,
+                &config as *const r::GhosttyTerminalModeConfig as *const c_void,
             );
         }
     }
@@ -1569,6 +3107,374 @@ impl SessionCore {
         self.bridge
             .clipboard_write_allowed
             .store(allowed, Ordering::Relaxed);
+    }
+
+    fn compute_selection_state(&self, cols: u16, rows: u16) -> (u64, Vec<bool>) {
+        let mut selected_rows = vec![false; rows as usize];
+        unsafe {
+            let vt = lock_mutex(&self.vt);
+            let term = vt.term as r::GhosttyTerminal;
+            let mut selection = r::GhosttySelection::default();
+            if r::ghostty_terminal_get(
+                term,
+                r::TDATA_SELECTION,
+                &mut selection as *mut r::RawSelection as *mut c_void,
+            ) != r::SUCCESS
+            {
+                return (0, selected_rows);
+            }
+            let bytes = std::slice::from_raw_parts(
+                &selection as *const r::GhosttySelection as *const u8,
+                std::mem::size_of::<r::GhosttySelection>(),
+            );
+            let hash = fnv1a64(bytes);
+            let mut ordered = r::GhosttySelection::default();
+            if r::ghostty_terminal_selection_ordered(
+                term,
+                &selection,
+                r::SELECTION_ORDER_FORWARD,
+                &mut ordered,
+            ) != r::SUCCESS
+            {
+                return (hash, selected_rows);
+            }
+            let mut p_start = r::GhosttyPointCoordinate::default();
+            let mut p_end = r::GhosttyPointCoordinate::default();
+            let start_ok = r::ghostty_terminal_point_from_grid_ref(
+                term,
+                &ordered.start,
+                r::POINT_VIEWPORT,
+                &mut p_start,
+            ) == r::SUCCESS;
+            let end_ok = r::ghostty_terminal_point_from_grid_ref(
+                term,
+                &ordered.end,
+                r::POINT_VIEWPORT,
+                &mut p_end,
+            ) == r::SUCCESS;
+            if start_ok && end_ok && rows > 0 {
+                let lo = p_start.y.min(p_end.y) as usize;
+                let hi = p_start.y.max(p_end.y) as usize;
+                for y in lo..=hi.min(rows as usize - 1) {
+                    selected_rows[y] = true;
+                }
+                return (hash, selected_rows);
+            }
+            if cols == 0 || rows == 0 {
+                return (hash, selected_rows);
+            }
+            let max_x = cols as u32 - 1;
+            let raw_x = [
+                0u32,
+                max_x,
+                ordered.start.x as u32,
+                ordered.end.x as u32,
+            ];
+            let mut candidates: Vec<u16> = Vec::with_capacity(4);
+            for x in raw_x {
+                let clamped = x.min(max_x) as u16;
+                if !candidates.contains(&clamped) {
+                    candidates.push(clamped);
+                }
+            }
+            for y in 0..rows {
+                for x in &candidates {
+                    let pt = r::GhosttyPoint {
+                        tag: r::POINT_VIEWPORT,
+                        value: r::GhosttyPointValue {
+                            coordinate: r::GhosttyPointCoordinate { x: *x, y: y as u32 },
+                        },
+                    };
+                    let mut contains = false;
+                    if r::ghostty_terminal_selection_contains(
+                        term,
+                        &selection,
+                        pt,
+                        &mut contains,
+                    ) == r::SUCCESS
+                        && contains
+                    {
+                        selected_rows[y as usize] = true;
+                        break;
+                    }
+                }
+            }
+            (hash, selected_rows)
+        }
+    }
+
+    fn compute_search_highlights(
+        &self,
+        cols: u16,
+        rows: u16,
+    ) -> (std::collections::HashSet<u32>, std::collections::HashSet<u32>) {
+        let mut all = std::collections::HashSet::new();
+        let mut active = std::collections::HashSet::new();
+        if cols == 0 || rows == 0 || !self.search_active.load(Ordering::Relaxed) {
+            return (all, active);
+        }
+        unsafe fn mark_selection(
+            term: r::GhosttyTerminal,
+            selection: &r::GhosttySelection,
+            cols: u16,
+            rows: u16,
+            target: &mut std::collections::HashSet<u32>,
+        ) {
+            let mut ordered = r::GhosttySelection::default();
+            if r::ghostty_terminal_selection_ordered(
+                term,
+                selection,
+                r::SELECTION_ORDER_FORWARD,
+                &mut ordered,
+            ) != r::SUCCESS
+            {
+                return;
+            }
+            let mut p_start = r::GhosttyPointCoordinate::default();
+            let mut p_end = r::GhosttyPointCoordinate::default();
+            if r::ghostty_terminal_point_from_grid_ref(
+                term,
+                &ordered.start,
+                r::POINT_VIEWPORT,
+                &mut p_start,
+            ) != r::SUCCESS
+                || r::ghostty_terminal_point_from_grid_ref(
+                    term,
+                    &ordered.end,
+                    r::POINT_VIEWPORT,
+                    &mut p_end,
+                ) != r::SUCCESS
+            {
+                return;
+            }
+            let y0 = p_start.y as i64;
+            let x0 = p_start.x as i64;
+            let y1 = p_end.y as i64;
+            let x1 = p_end.x as i64;
+            let lo = y0.max(0);
+            let hi = y1.min(rows as i64 - 1);
+            if lo > hi {
+                return;
+            }
+            for y in lo..=hi {
+                let c_start = if y == y0 { x0 } else { 0 };
+                let c_end = if y == y1 { x1 } else { cols as i64 - 1 };
+                if c_start <= c_end {
+                    for x in c_start..=c_end {
+                        target.insert((y as u32) * 65536 + x as u32);
+                    }
+                }
+            }
+        }
+        unsafe {
+            let vt = lock_mutex(&self.vt);
+            let term = vt.term as r::GhosttyTerminal;
+            let search = vt.search as r::GhosttySearch;
+            let mut query = r::GhosttySelectionBuffer {
+                ptr: ptr::null_mut(),
+                cap: 0,
+                len: 0,
+            };
+            let qstatus = r::ghostty_search_get(
+                search,
+                r::SEARCH_DATA_VIEWPORT_MATCHES,
+                &mut query as *mut r::GhosttySelectionBuffer as *mut c_void,
+            );
+            if (qstatus == r::SUCCESS || qstatus == r::OUT_OF_SPACE) && query.len > 0 {
+                let count = query.len as usize;
+                let mut storage = vec![r::GhosttySelection::default(); count];
+                let mut fill = r::GhosttySelectionBuffer {
+                    ptr: storage.as_mut_ptr(),
+                    cap: storage.len() as u64,
+                    len: 0,
+                };
+                if r::ghostty_search_get(
+                    search,
+                    r::SEARCH_DATA_VIEWPORT_MATCHES,
+                    &mut fill as *mut r::GhosttySelectionBuffer as *mut c_void,
+                ) == r::SUCCESS
+                {
+                    let n = (fill.len as usize).min(storage.len());
+                    for sel in &storage[..n] {
+                        mark_selection(term, sel, cols, rows, &mut all);
+                    }
+                }
+            }
+            let mut selected = r::GhosttySelection::default();
+            if r::ghostty_search_get(
+                search,
+                r::SEARCH_DATA_SELECTED_MATCH,
+                &mut selected as *mut r::GhosttySelection as *mut c_void,
+            ) == r::SUCCESS
+            {
+                mark_selection(term, &selected, cols, rows, &mut active);
+            }
+        }
+        (all, active)
+    }
+
+    pub fn set_selection_screen(&self, sx: u16, sy: u32, ex: u16, ey: u32) -> bool {
+        unsafe {
+            let vt = lock_mutex(&self.vt);
+            let term = vt.term as r::GhosttyTerminal;
+            let a = r::GhosttyPoint {
+                tag: r::POINT_SCREEN,
+                value: r::GhosttyPointValue {
+                    coordinate: r::GhosttyPointCoordinate { x: sx, y: sy },
+                },
+            };
+            let b = r::GhosttyPoint {
+                tag: r::POINT_SCREEN,
+                value: r::GhosttyPointValue {
+                    coordinate: r::GhosttyPointCoordinate { x: ex, y: ey },
+                },
+            };
+            let mut start = r::GhosttyGridRef::default();
+            let mut end = r::GhosttyGridRef::default();
+            if r::ghostty_terminal_grid_ref(term, a, &mut start) != r::SUCCESS
+                || r::ghostty_terminal_grid_ref(term, b, &mut end) != r::SUCCESS
+            {
+                return false;
+            }
+            let selection = r::GhosttySelection {
+                start,
+                end,
+                rectangle: false,
+            };
+            r::ghostty_terminal_set(
+                term,
+                r::OPT_SELECTION,
+                &selection as *const r::RawSelection as *const c_void,
+            ) == r::SUCCESS
+        }
+    }
+
+    pub fn selection_screen_cells(&self) -> Option<(u16, u32, u16, u32)> {
+        unsafe {
+            let vt = lock_mutex(&self.vt);
+            let term = vt.term as r::GhosttyTerminal;
+            let mut selection = r::GhosttySelection::default();
+            if r::ghostty_terminal_get(
+                term,
+                r::TDATA_SELECTION,
+                &mut selection as *mut r::RawSelection as *mut c_void,
+            ) != r::SUCCESS
+            {
+                return None;
+            }
+            let mut start = r::GhosttyPointCoordinate::default();
+            let mut end = r::GhosttyPointCoordinate::default();
+            if r::ghostty_terminal_point_from_grid_ref(
+                term,
+                &selection.start,
+                r::POINT_SCREEN,
+                &mut start,
+            ) != r::SUCCESS
+                || r::ghostty_terminal_point_from_grid_ref(
+                    term,
+                    &selection.end,
+                    r::POINT_SCREEN,
+                    &mut end,
+                ) != r::SUCCESS
+            {
+                return None;
+            }
+            Some((start.x, start.y, end.x, end.y))
+        }
+    }
+
+    pub fn cursor_cell(&self) -> Option<(u16, u16)> {
+        unsafe {
+            let vt = lock_mutex(&self.vt);
+            let term = vt.term as r::GhosttyTerminal;
+            let mut cx: u16 = 0;
+            let mut cy: u16 = 0;
+            if r::ghostty_terminal_get(
+                term,
+                r::TDATA_CURSOR_X,
+                &mut cx as *mut u16 as *mut c_void,
+            ) != r::SUCCESS
+                || r::ghostty_terminal_get(
+                    term,
+                    r::TDATA_CURSOR_Y,
+                    &mut cy as *mut u16 as *mut c_void,
+                ) != r::SUCCESS
+            {
+                return None;
+            }
+            Some((cx, cy))
+        }
+    }
+
+    pub fn kitty_keyboard_flags(&self) -> u32 {
+        unsafe {
+            let vt = lock_mutex(&self.vt);
+            let mut flags: u8 = 0;
+            if r::ghostty_terminal_get(
+                vt.term as r::GhosttyTerminal,
+                r::TDATA_KITTY_KEYBOARD_FLAGS,
+                &mut flags as *mut u8 as *mut c_void,
+            ) == r::SUCCESS
+            {
+                flags as u32
+            } else {
+                0
+            }
+        }
+    }
+
+    pub fn mouse_tracking_active(&self) -> bool {
+        unsafe {
+            let vt = lock_mutex(&self.vt);
+            let mut active = false;
+            r::ghostty_terminal_get(
+                vt.term as r::GhosttyTerminal,
+                r::TDATA_MOUSE_TRACKING,
+                &mut active as *mut bool as *mut c_void,
+            ) == r::SUCCESS
+                && active
+        }
+    }
+
+    pub fn search_tick(&self, budget_ms: i64) -> bool {
+        unsafe {
+            let vt = lock_mutex(&self.vt);
+            run_search_budget(vt.search as r::GhosttySearch, budget_ms)
+        }
+    }
+
+    pub fn set_xt_checksum(&self, report: bool, extension: u8) {
+        unsafe {
+            let vt = lock_mutex(&self.vt);
+            let value: u8 = if report { 1 } else { 0 };
+            r::ghostty_terminal_set(
+                vt.term as r::GhosttyTerminal,
+                r::OPT_XT_CHECKSUM_REPORT,
+                &value as *const u8 as *const c_void,
+            );
+            r::ghostty_terminal_set(
+                vt.term as r::GhosttyTerminal,
+                r::OPT_XT_CHECKSUM_EXTENSION,
+                &extension as *const u8 as *const c_void,
+            );
+        }
+    }
+
+    pub fn set_clipboard_policies(&self, read_allowed: bool, write_allowed: bool, write_limit_bytes: u64) {
+        self.bridge
+            .clipboard_read_allowed
+            .store(read_allowed, Ordering::Relaxed);
+        self.bridge
+            .clipboard_write_allowed
+            .store(write_allowed, Ordering::Relaxed);
+        unsafe {
+            let vt = lock_mutex(&self.vt);
+            r::ghostty_terminal_set(
+                vt.term as r::GhosttyTerminal,
+                r::OPT_CLIPBOARD_WRITE_MAX_BYTES,
+                &write_limit_bytes as *const u64 as *const c_void,
+            );
+        }
     }
 
     pub fn acquire_frame(&self) -> Result<Arc<FrameSnapshot>, String> {
@@ -1705,13 +3611,28 @@ impl SessionCore {
             if cursor_password {
                 cursor_flags |= CURSOR_PASSWORD_INPUT;
             }
-            let cursor_style = match cursor_style_raw {
-                0 => 1,
-                1 => 2,
-                2 => 3,
-                3 => 4,
-                _ => 0,
+            let cursor_style = if (0..=3).contains(&cursor_style_raw) {
+                cursor_style_raw as u32
+            } else {
+                0
             };
+
+            let (selection_hash, selected_rows) = self.compute_selection_state(cols, rows);
+            let (search_all, search_active) = self.compute_search_highlights(cols, rows);
+            let semantic_active = self
+                .bridge
+                .semantic_prompt_active
+                .load(Ordering::Relaxed);
+            let pending_prompt_mark = self
+                .bridge
+                .pending_prompt_row_mark
+                .swap(false, Ordering::Relaxed);
+            let cursor_prompt_row = if cursor_has_viewport {
+                Some(cursor_y as i32)
+            } else {
+                None
+            };
+            let mut new_prompt_row_ids: Vec<u64> = Vec::new();
 
             let mut row_iter_ptr = render.row_iter as r::GhosttyRenderStateRowIterator;
             if r::ghostty_render_state_get(
@@ -1738,7 +3659,7 @@ impl SessionCore {
                 }
                 let mut viewport_y: i32 = slot as i32;
                 let mut row_dirty = false;
-                let mut row_id: u64 = 0;
+                let mut row_id_raw = r::GhosttyRenderStateRowId::default();
                 r::ghostty_render_state_row_get(
                     row_iter_ptr,
                     r::ROW_DATA_VIEWPORT_Y,
@@ -1752,8 +3673,62 @@ impl SessionCore {
                 r::ghostty_render_state_row_get(
                     row_iter_ptr,
                     r::ROW_DATA_ID,
-                    &mut row_id as *mut u64 as *mut c_void,
+                    &mut row_id_raw as *mut r::GhosttyRenderStateRowId as *mut c_void,
                 );
+                let row_id = row_id_raw.bits[0]
+                    .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                    .wrapping_add(row_id_raw.bits[1]);
+                let mut row_flags = 0u32;
+                let mut raw_row: r::GhosttyRow = 0;
+                if r::ghostty_render_state_row_get(
+                    row_iter_ptr,
+                    r::ROW_DATA_RAW,
+                    &mut raw_row as *mut r::GhosttyRow as *mut c_void,
+                ) == r::SUCCESS
+                    && raw_row != 0
+                {
+                    let mut wrap = false;
+                    let mut continuation = false;
+                    r::ghostty_row_get(
+                        raw_row,
+                        r::ROW_GET_WRAP,
+                        &mut wrap as *mut bool as *mut c_void,
+                    );
+                    r::ghostty_row_get(
+                        raw_row,
+                        r::ROW_GET_WRAP_CONTINUATION,
+                        &mut continuation as *mut bool as *mut c_void,
+                    );
+                    if wrap {
+                        row_flags |= ROW_WRAP;
+                    }
+                    if continuation {
+                        row_flags |= ROW_WRAP_CONTINUATION;
+                    }
+                }
+                if viewport_y >= 0
+                    && (viewport_y as usize) < selected_rows.len()
+                    && selected_rows[viewport_y as usize]
+                {
+                    row_flags |= ROW_SELECTED;
+                }
+                let cursor_marked = cursor_prompt_row == Some(viewport_y)
+                    && (semantic_active
+                        || (pending_prompt_mark && Some(viewport_y) == cursor_prompt_row));
+                let known_prompt = {
+                    let guard = self
+                        .bridge
+                        .prompt_row_ids
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    guard.contains(&row_id)
+                };
+                if known_prompt || cursor_marked {
+                    row_flags |= ROW_PROMPT;
+                    if !known_prompt {
+                        new_prompt_row_ids.push(row_id);
+                    }
+                }
                 if r::ghostty_render_state_row_get(
                     row_iter_ptr,
                     r::ROW_DATA_CELLS,
@@ -1764,7 +3739,7 @@ impl SessionCore {
                     row_list.push(GuiFrameRow {
                         viewport_y,
                         dirty: if row_dirty { 1 } else { 0 },
-                        flags: 0,
+                        flags: row_flags,
                         reserved: slot as u32,
                         row_id,
                         hash: 0,
@@ -1868,6 +3843,13 @@ impl SessionCore {
                     if selected {
                         flags |= CELL_SELECTED;
                     }
+                    let cell_key = (viewport_y.max(0) as u32) * 65536 + x as u32;
+                    if search_all.contains(&cell_key) {
+                        flags |= CELL_SEARCH_MATCH;
+                    }
+                    if search_active.contains(&cell_key) {
+                        flags |= CELL_SEARCH_SELECTED;
+                    }
 
                     let mut cell_width = 1u32;
                     let mut hyperlink_id = 0u32;
@@ -1888,6 +3870,7 @@ impl SessionCore {
                             match wide {
                                 r::CELL_WIDE_WIDE => cell_width = 2,
                                 r::CELL_WIDE_SPACER_TAIL => cell_width = 0,
+                                r::CELL_WIDE_SPACER_HEAD => cell_width = 3,
                                 _ => cell_width = 1,
                             }
                         }
@@ -1960,7 +3943,7 @@ impl SessionCore {
                 row_list.push(GuiFrameRow {
                     viewport_y,
                     dirty: if row_dirty { 1 } else { 0 },
-                    flags: 0,
+                    flags: row_flags,
                     reserved: slot as u32,
                     row_id,
                     hash: row_hash,
@@ -1986,6 +3969,8 @@ impl SessionCore {
                     let mut viewport_row: i32 = 0;
                     let mut grid_cols = 0u32;
                     let mut grid_rows = 0u32;
+                    let mut placement_id = 0u32;
+                    let mut kitty_kind: c_int = 0;
                     let mut offset_x = 0u32;
                     let mut offset_y = 0u32;
                     let mut pixel_w = 0u32;
@@ -2008,6 +3993,14 @@ impl SessionCore {
                     );
                     get(r::IMAGE_DATA_LAYER, &mut layer as *mut c_int as *mut c_void);
                     get(r::IMAGE_DATA_Z, &mut z as *mut i32 as *mut c_void);
+                    get(
+                        r::IMAGE_DATA_KITTY_PLACEMENT_ID,
+                        &mut placement_id as *mut u32 as *mut c_void,
+                    );
+                    get(
+                        r::IMAGE_DATA_KITTY_KIND,
+                        &mut kitty_kind as *mut c_int as *mut c_void,
+                    );
                     get(
                         r::IMAGE_DATA_VIEWPORT_COL,
                         &mut viewport_col as *mut i32 as *mut c_void,
@@ -2062,7 +4055,8 @@ impl SessionCore {
                         protocol: protocol as u32,
                         layer: layer as u32,
                         z: z as u32,
-                        reserved: 0,
+                        placement_id,
+                        kitty_kind,
                         viewport_col,
                         viewport_row,
                         grid_cols,
@@ -2105,25 +4099,6 @@ impl SessionCore {
                     u64::MAX
                 }
             };
-            let mut selection_hash = 0u64;
-            {
-                let vt = lock_mutex(&self.vt);
-                let mut selection = r::GhosttySelection::default();
-                if r::ghostty_terminal_get(
-                    vt.term as r::GhosttyTerminal,
-                    r::TDATA_SELECTION,
-                    &mut selection as *mut r::RawSelection as *mut c_void,
-                ) == r::SUCCESS
-                {
-                    let mut bytes = Vec::with_capacity(16);
-                    bytes.extend_from_slice(&selection.start.x.to_le_bytes());
-                    bytes.extend_from_slice(&selection.start.y.to_le_bytes());
-                    bytes.extend_from_slice(&selection.end.x.to_le_bytes());
-                    bytes.extend_from_slice(&selection.end.y.to_le_bytes());
-                    selection_hash = fnv1a64(&bytes);
-                }
-            }
-
             let default_bg_u32 = pack_rgb(default_bg.r, default_bg.g, default_bg.b);
             let default_fg_u32 = pack_rgb(default_fg.r, default_fg.g, default_fg.b);
             let cursor_color_u32 = if cursor_has_color {
@@ -2131,6 +4106,18 @@ impl SessionCore {
             } else {
                 default_fg_u32
             };
+
+            if !new_prompt_row_ids.is_empty() {
+                let mut guard = self
+                    .bridge
+                    .prompt_row_ids
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                if guard.len() + new_prompt_row_ids.len() > 8192 {
+                    guard.clear();
+                }
+                guard.extend(new_prompt_row_ids);
+            }
 
             Ok(Arc::new(FrameSnapshot {
                 cols,
@@ -2303,6 +4290,379 @@ impl SessionCore {
         }
     }
 
+    pub fn set_terminfo_name(&self, name: &str) {
+        let vt = lock_mutex(&self.vt);
+        let bytes = name.as_bytes();
+        let value = r::GhosttyString {
+            ptr: bytes.as_ptr(),
+            len: bytes.len() as u64,
+        };
+        unsafe {
+            r::ghostty_terminal_set(
+                vt.term as r::GhosttyTerminal,
+                r::OPT_TERMINFO_NAME,
+                &value as *const r::GhosttyString as *const c_void,
+            );
+        }
+    }
+
+    pub fn set_xtversion(&self, bytes: &[u8]) {
+        self.bridge.set_xtversion(bytes.to_vec());
+    }
+
+    fn query_size(&self, data: i32) -> Option<usize> {
+        let vt = lock_mutex(&self.vt);
+        let mut value: usize = 0;
+        let ok = unsafe {
+            r::ghostty_terminal_get(
+                vt.term as r::GhosttyTerminal,
+                data as c_int,
+                &mut value as *mut usize as *mut c_void,
+            ) == r::SUCCESS
+        };
+        if ok { Some(value) } else { None }
+    }
+
+    fn query_bool(&self, data: i32) -> Option<bool> {
+        let vt = lock_mutex(&self.vt);
+        let mut value = false;
+        let ok = unsafe {
+            r::ghostty_terminal_get(
+                vt.term as r::GhosttyTerminal,
+                data as c_int,
+                &mut value as *mut bool as *mut c_void,
+            ) == r::SUCCESS
+        };
+        if ok { Some(value) } else { None }
+    }
+
+    fn query_i32(&self, data: i32) -> Option<i32> {
+        let vt = lock_mutex(&self.vt);
+        let mut value: c_int = 0;
+        let ok = unsafe {
+            r::ghostty_terminal_get(
+                vt.term as r::GhosttyTerminal,
+                data as c_int,
+                &mut value as *mut c_int as *mut c_void,
+            ) == r::SUCCESS
+        };
+        if ok { Some(value) } else { None }
+    }
+
+    pub fn scrollback_rows(&self) -> Option<usize> {
+        self.query_size(r::TDATA_SCROLLBACK_ROWS as i32)
+    }
+
+    pub fn total_rows(&self) -> Option<usize> {
+        self.query_size(r::TDATA_TOTAL_ROWS as i32)
+    }
+
+    pub fn scrollback_max_bytes(&self) -> Option<u64> {
+        let value = self.query_size(r::TDATA_SCROLLBACK_MAX_BYTES as i32)?;
+        if value == usize::MAX { None } else { Some(value as u64) }
+    }
+
+    pub fn scrollback_max_lines(&self) -> Option<u64> {
+        let value = self.query_size(r::TDATA_SCROLLBACK_MAX_LINES as i32)?;
+        if value == usize::MAX { None } else { Some(value as u64) }
+    }
+
+    pub fn clipboard_write_limit(&self) -> Option<u64> {
+        let value = self.query_size(r::TDATA_CLIPBOARD_WRITE_MAX_BYTES as i32)?;
+        Some(value as u64)
+    }
+
+    pub fn mouse_shape(&self) -> Option<i32> {
+        self.query_i32(r::TDATA_MOUSE_SHAPE as i32)
+    }
+
+    pub fn active_screen(&self) -> Option<i32> {
+        self.query_i32(r::TDATA_ACTIVE_SCREEN as i32)
+    }
+
+    pub fn cursor_at_prompt(&self) -> bool {
+        self.query_bool(r::TDATA_CURSOR_AT_PROMPT as i32).unwrap_or(false)
+    }
+
+    pub fn memory_usage(&self) -> Option<r::GhosttyTerminalMemoryUsage> {
+        let vt = lock_mutex(&self.vt);
+        let mut usage = r::GhosttyTerminalMemoryUsage::default();
+        usage.size = std::mem::size_of::<r::GhosttyTerminalMemoryUsage>() as u64;
+        let ok = unsafe {
+            r::ghostty_terminal_get(
+                vt.term as r::GhosttyTerminal,
+                r::TDATA_MEMORY_USAGE as c_int,
+                &mut usage as *mut r::GhosttyTerminalMemoryUsage as *mut c_void,
+            ) == r::SUCCESS
+        };
+        if ok { Some(usage) } else { None }
+    }
+
+    pub fn compression_activity_token(&self) -> Option<u64> {
+        let vt = lock_mutex(&self.vt);
+        let mut token: u64 = 0;
+        let ok = unsafe {
+            r::ghostty_terminal_compression_activity(
+                vt.term as r::GhosttyTerminal,
+                &mut token,
+            ) == r::SUCCESS
+        };
+        if ok { Some(token) } else { None }
+    }
+
+    pub fn compress_scrollback(&self, mode: i32) -> (i32, i32) {
+        let vt = lock_mutex(&self.vt);
+        let mut result: c_int = r::GHOSTTY_TERMINAL_COMPRESSION_RESULT_UNSUPPORTED;
+        let status = unsafe {
+            r::ghostty_terminal_compress(vt.term as r::GhosttyTerminal, mode, &mut result)
+        };
+        (status, result)
+    }
+
+    pub fn kitty_image_options(&self) -> Option<(u64, bool, Vec<u8>, bool)> {
+        let vt = lock_mutex(&self.vt);
+        let term = vt.term as r::GhosttyTerminal;
+        let mut storage_limit: u64 = 0;
+        let mut file_enabled = false;
+        let mut temp_dir = r::GhosttyString { ptr: ptr::null(), len: 0 };
+        let mut shared = false;
+        let ok = unsafe {
+            r::ghostty_terminal_get(
+                term,
+                r::TDATA_KITTY_IMAGE_STORAGE_LIMIT as c_int,
+                &mut storage_limit as *mut u64 as *mut c_void,
+            ) == r::SUCCESS
+                && r::ghostty_terminal_get(
+                    term,
+                    r::TDATA_KITTY_IMAGE_MEDIUM_FILE as c_int,
+                    &mut file_enabled as *mut bool as *mut c_void,
+                ) == r::SUCCESS
+                && r::ghostty_terminal_get(
+                    term,
+                    r::TDATA_KITTY_IMAGE_MEDIUM_TEMP_FILE as c_int,
+                    &mut temp_dir as *mut r::GhosttyString as *mut c_void,
+                ) == r::SUCCESS
+                && r::ghostty_terminal_get(
+                    term,
+                    r::TDATA_KITTY_IMAGE_MEDIUM_SHARED_MEM as c_int,
+                    &mut shared as *mut bool as *mut c_void,
+                ) == r::SUCCESS
+        };
+        if !ok {
+            return None;
+        }
+        let dir = if !temp_dir.ptr.is_null() && temp_dir.len > 0 {
+            unsafe { std::slice::from_raw_parts(temp_dir.ptr, temp_dir.len as usize) }.to_vec()
+        } else {
+            Vec::new()
+        };
+        Some((storage_limit, file_enabled, dir, shared))
+    }
+
+    pub fn cursor_screen_cell(&self) -> Option<(u16, u32)> {
+        let vt = lock_mutex(&self.vt);
+        let term = vt.term as r::GhosttyTerminal;
+        let mut cursor_x: u16 = 0;
+        let mut cursor_y: u16 = 0;
+        unsafe {
+            if r::ghostty_terminal_get(
+                term,
+                r::TDATA_CURSOR_X,
+                &mut cursor_x as *mut u16 as *mut c_void,
+            ) != r::SUCCESS
+                || r::ghostty_terminal_get(
+                    term,
+                    r::TDATA_CURSOR_Y,
+                    &mut cursor_y as *mut u16 as *mut c_void,
+                ) != r::SUCCESS
+            {
+                return None;
+            }
+            let point = r::GhosttyPoint {
+                tag: r::POINT_ACTIVE,
+                value: r::GhosttyPointValue {
+                    coordinate: r::GhosttyPointCoordinate {
+                        x: cursor_x,
+                        y: cursor_y as u32,
+                    },
+                },
+            };
+            let mut grid_ref = r::GhosttyGridRef::default();
+            if r::ghostty_terminal_grid_ref(term, point, &mut grid_ref) != r::SUCCESS {
+                return None;
+            }
+            let mut screen = r::GhosttyPointCoordinate::default();
+            if r::ghostty_terminal_point_from_grid_ref(
+                term,
+                &mut grid_ref,
+                r::POINT_SCREEN,
+                &mut screen,
+            ) != r::SUCCESS
+            {
+                return None;
+            }
+            Some((screen.x, screen.y))
+        }
+    }
+
+    pub fn viewport_to_screen(&self, col: u16, row: u32) -> Option<(u16, u32)> {
+        let vt = lock_mutex(&self.vt);
+        let term = vt.term as r::GhosttyTerminal;
+        let grid_ref = Self::viewport_grid_ref(term, col, row)?;
+        let screen = Self::screen_point_from_ref(term, grid_ref)?;
+        Some((screen.x, screen.y))
+    }
+
+    pub fn output_bottom_pin(&self, cols: u16, rows: u16) -> Option<(u64, u32, u32)> {
+        if cols == 0 || rows == 0 {
+            return None;
+        }
+        let vt = lock_mutex(&self.vt);
+        let term = vt.term as r::GhosttyTerminal;
+        let point = r::GhosttyPoint {
+            tag: r::POINT_ACTIVE,
+            value: r::GhosttyPointValue {
+                coordinate: r::GhosttyPointCoordinate {
+                    x: cols - 1,
+                    y: (rows - 1) as u32,
+                },
+            },
+        };
+        let mut grid_ref = r::GhosttyGridRef::default();
+        if unsafe { r::ghostty_terminal_grid_ref(term, point, &mut grid_ref) } != r::SUCCESS {
+            return None;
+        }
+        Some((
+            grid_ref.node as usize as u64,
+            grid_ref.x as u32,
+            grid_ref.y as u32,
+        ))
+    }
+
+    pub fn prompt_row_info(&self, screen_y: u32, cols: u16) -> Option<PromptRowInfo> {
+        unsafe {
+            let vt = lock_mutex(&self.vt);
+            let term = vt.term as r::GhosttyTerminal;
+            let row_point = r::GhosttyPoint {
+                tag: r::POINT_SCREEN,
+                value: r::GhosttyPointValue {
+                    coordinate: r::GhosttyPointCoordinate {
+                        x: 0,
+                        y: screen_y,
+                    },
+                },
+            };
+            let mut row_ref = r::GhosttyGridRef::default();
+            if r::ghostty_terminal_grid_ref(term, row_point, &mut row_ref) != r::SUCCESS {
+                return None;
+            }
+            let mut row: r::GhosttyRow = 0;
+            if r::ghostty_grid_ref_row(&row_ref, &mut row) != r::SUCCESS {
+                return None;
+            }
+            let mut wrap = false;
+            let mut wrap_continuation = false;
+            let mut semantic_prompt: c_int = r::GHOSTTY_ROW_SEMANTIC_NONE;
+            if r::ghostty_row_get(
+                row,
+                r::ROW_GET_WRAP as c_int,
+                &mut wrap as *mut bool as *mut c_void,
+            ) != r::SUCCESS
+                || r::ghostty_row_get(
+                    row,
+                    r::ROW_GET_WRAP_CONTINUATION as c_int,
+                    &mut wrap_continuation as *mut bool as *mut c_void,
+                ) != r::SUCCESS
+                || r::ghostty_row_get(
+                    row,
+                    r::ROW_GET_SEMANTIC_PROMPT as c_int,
+                    &mut semantic_prompt as *mut c_int as *mut c_void,
+                ) != r::SUCCESS
+            {
+                return None;
+            }
+            let mut cells = Vec::with_capacity(cols as usize);
+            for x in 0..cols {
+                let point = r::GhosttyPoint {
+                    tag: r::POINT_SCREEN,
+                    value: r::GhosttyPointValue {
+                        coordinate: r::GhosttyPointCoordinate { x, y: screen_y },
+                    },
+                };
+                let mut grid_ref = r::GhosttyGridRef::default();
+                if r::ghostty_terminal_grid_ref(term, point, &mut grid_ref) != r::SUCCESS {
+                    return None;
+                }
+                let mut cell: r::GhosttyCell = 0;
+                if r::ghostty_grid_ref_cell(&grid_ref, &mut cell) != r::SUCCESS {
+                    return None;
+                }
+                let mut semantic: c_int = r::CELL_SEMANTIC_OUTPUT;
+                let mut wide: c_int = r::CELL_WIDE_NARROW;
+                let mut has_text = false;
+                if r::ghostty_cell_get(
+                    cell,
+                    r::CELL_DATA_SEMANTIC_CONTENT,
+                    &mut semantic as *mut c_int as *mut c_void,
+                ) != r::SUCCESS
+                    || r::ghostty_cell_get(
+                        cell,
+                        r::CELL_DATA_WIDE,
+                        &mut wide as *mut c_int as *mut c_void,
+                    ) != r::SUCCESS
+                    || r::ghostty_cell_get(
+                        cell,
+                        r::GHOSTTY_CELL_DATA_HAS_TEXT as c_int,
+                        &mut has_text as *mut bool as *mut c_void,
+                    ) != r::SUCCESS
+                {
+                    return None;
+                }
+                cells.push(PromptCellInfo {
+                    semantic,
+                    wide,
+                    has_text,
+                });
+            }
+            Some(PromptRowInfo {
+                wrap,
+                wrap_continuation,
+                semantic_prompt,
+                cells,
+            })
+        }
+    }
+
+    pub fn color_scheme_report(&self, light: bool) -> Vec<u8> {
+        let scheme: r::GhosttyColorScheme = if light { 0 } else { 1 };
+        unsafe {
+            let mut needed = 0usize;
+            let _ = r::ghostty_color_scheme_report_encode(
+                scheme,
+                ptr::null_mut(),
+                0,
+                &mut needed,
+            );
+            if needed == 0 {
+                return Vec::new();
+            }
+            let mut out = vec![0u8; needed];
+            let mut written = 0usize;
+            let status = r::ghostty_color_scheme_report_encode(
+                scheme,
+                out.as_mut_ptr(),
+                out.len(),
+                &mut written,
+            );
+            if status != r::SUCCESS || written == 0 {
+                Vec::new()
+            } else {
+                out.truncate(written);
+                out
+            }
+        }
+    }
+
     pub fn set_enquiry_response(&self, bytes: &[u8]) {
         self.bridge.set_enquiry(bytes.to_vec());
     }
@@ -2412,6 +4772,10 @@ fn find_on_path(program: &str) -> Option<String> {
 
 impl Drop for SessionCore {
     fn drop(&mut self) {
+        // Forbid new callbacks and drain any remaining in-flight callback before
+        // tearing down terminal resources. Drop only runs once no SessionCore
+        // method is in flight, so this wait cannot deadlock on the terminal lock.
+        let _ = self.gate.clear();
         {
             let mut state = lock_mutex(&self.owner.state);
             state.generation = state.generation.wrapping_add(1);
@@ -2459,11 +4823,47 @@ impl Drop for SessionCore {
                 r::ghostty_render_state_free(render.render_state as r::GhosttyRenderState);
                 render.render_state = 0;
             }
+            if vt.selection_gesture != 0 {
+                r::ghostty_selection_gesture_free(
+                    vt.selection_gesture as r::GhosttySelectionGesture,
+                    vt.term as r::GhosttyTerminal,
+                );
+                vt.selection_gesture = 0;
+            }
+            if vt.gesture_deep_press != 0 {
+                r::ghostty_selection_gesture_event_free(
+                    vt.gesture_deep_press as r::GhosttySelectionGestureEvent,
+                );
+                vt.gesture_deep_press = 0;
+            }
+            if vt.gesture_autoscroll != 0 {
+                r::ghostty_selection_gesture_event_free(
+                    vt.gesture_autoscroll as r::GhosttySelectionGestureEvent,
+                );
+                vt.gesture_autoscroll = 0;
+            }
+            if vt.gesture_drag != 0 {
+                r::ghostty_selection_gesture_event_free(
+                    vt.gesture_drag as r::GhosttySelectionGestureEvent,
+                );
+                vt.gesture_drag = 0;
+            }
+            if vt.gesture_release != 0 {
+                r::ghostty_selection_gesture_event_free(
+                    vt.gesture_release as r::GhosttySelectionGestureEvent,
+                );
+                vt.gesture_release = 0;
+            }
+            if vt.gesture_press != 0 {
+                r::ghostty_selection_gesture_event_free(
+                    vt.gesture_press as r::GhosttySelectionGestureEvent,
+                );
+                vt.gesture_press = 0;
+            }
             if vt.term != 0 {
                 r::ghostty_terminal_free(vt.term as r::GhosttyTerminal);
                 vt.term = 0;
             }
         }
-        self.gate.clear();
     }
 }

@@ -11,7 +11,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../../Gui/Gui.Core/Gui.Core.csproj" />
+    <ProjectReference Include="../../src/Gui.Core/Gui.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup Condition="!$([MSBuild]::IsOSPlatform('Windows')) and Exists('/opt/homebrew/opt/openssl@3/lib/libssl.dylib')">

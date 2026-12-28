@@ -84,6 +84,7 @@ fn measure_parse(label: &str, corpus: &[u8]) {
         userdata: 0,
         on_wake: None,
         write_output: Some(sink_write),
+        ..SessionCallbacks::default()
     };
     let chunk_list = chunks(corpus);
     let mut samples = Vec::new();
@@ -151,6 +152,7 @@ fn measure_keys() {
         userdata: 0,
         on_wake: None,
         write_output: Some(sink_write),
+        ..SessionCallbacks::default()
     };
     let session = SessionCore::create(None, None, SessionOptions::default(), callbacks).unwrap();
     let key_a = gui_core::vt::bindings::GHOSTTY_KEY_A as i32;

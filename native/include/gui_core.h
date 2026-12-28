@@ -36,7 +36,8 @@ typedef enum GuiStatus {
     GUI_STATUS_UNSUPPORTED = 5,
     GUI_STATUS_IO = 6,
     GUI_STATUS_PANIC = 7,
-    GUI_STATUS_GHOSTTY = 8
+    GUI_STATUS_GHOSTTY = 8,
+    GUI_STATUS_PENDING = 9
 } GuiStatus;
 
 enum {
@@ -87,7 +88,9 @@ enum {
 
 enum {
     GUI_ROW_WRAP = 1u << 0,
-    GUI_ROW_WRAP_CONTINUATION = 1u << 1
+    GUI_ROW_WRAP_CONTINUATION = 1u << 1,
+    GUI_ROW_SELECTED = 1u << 2,
+    GUI_ROW_PROMPT = 1u << 3
 };
 
 enum {
@@ -135,8 +138,9 @@ typedef struct GuiImagePlacement {
     uint64_t generation;
     uint32_t protocol;
     uint32_t layer;
-    uint32_t z;
-    uint32_t reserved;
+    int32_t z;
+    uint32_t placement_id;
+    int32_t kitty_kind;
     int32_t viewport_col;
     int32_t viewport_row;
     uint32_t grid_cols;
@@ -196,7 +200,8 @@ enum {
     GUI_EVENT_DESKTOP_NOTIFICATION = 10,
     GUI_EVENT_PROGRAM_STATUS = 11,
     GUI_EVENT_RESIZE_WINDOW = 12,
-    GUI_EVENT_SEARCH_UPDATED = 13
+    GUI_EVENT_SEARCH_UPDATED = 13,
+    GUI_EVENT_RESET = 14
 };
 
 typedef struct GuiEvent {
@@ -222,12 +227,65 @@ typedef struct GuiEventsView {
 typedef void (*GuiOnWakeFn)(void* userdata, uint64_t revision);
 typedef void (*GuiWriteOutputFn)(void* userdata, const uint8_t* data, size_t len);
 
+typedef struct GuiClipboardString {
+    const uint8_t* ptr;
+    size_t len;
+} GuiClipboardString;
+
+typedef struct GuiClipboardContent {
+    GuiClipboardString mime;
+    GuiClipboardString data;
+} GuiClipboardContent;
+
+typedef struct GuiClipboardReadReq {
+    int32_t location;
+    const GuiClipboardString* mimes;
+    size_t mimes_len;
+    int32_t list;
+    GuiClipboardString name;
+    int32_t granted;
+    int32_t can_remember;
+} GuiClipboardReadReq;
+
+typedef struct GuiClipboardReadReply {
+    int32_t result;
+    const GuiClipboardContent* contents;
+    size_t contents_len;
+    const GuiClipboardString* available;
+    size_t available_len;
+    int32_t remember;
+} GuiClipboardReadReply;
+
+typedef struct GuiClipboardWriteReq {
+    int32_t location;
+    const GuiClipboardContent* contents;
+    size_t contents_len;
+    GuiClipboardString name;
+    int32_t granted;
+    int32_t can_remember;
+} GuiClipboardWriteReq;
+
+typedef struct GuiClipboardWriteReply {
+    int32_t result;
+    int32_t remember;
+} GuiClipboardWriteReply;
+
+typedef int32_t (*GuiClipboardReadFn)(void* userdata, const GuiClipboardReadReq* req,
+                                      GuiClipboardReadReply* reply);
+typedef int32_t (*GuiClipboardWriteFn)(void* userdata, const GuiClipboardWriteReq* req,
+                                       GuiClipboardWriteReply* reply);
+
+/* struct_size == 32 is the legacy prefix (no clipboard callbacks);
+ * struct_size == 48 (or 0, treated as current) is the full callback table.
+ * Readers must only inspect fields covered by struct_size. */
 typedef struct GuiCallbacks {
     uint32_t struct_size;
     uint32_t version;
     void* userdata;
     GuiOnWakeFn on_wake;
     GuiWriteOutputFn write_output;
+    GuiClipboardReadFn clipboard_read;
+    GuiClipboardWriteFn clipboard_write;
 } GuiCallbacks;
 
 typedef int32_t (*GuiPngDecodeFn)(void* userdata, const uint8_t* png, size_t png_len,
@@ -285,6 +343,12 @@ GUI_EXPORT int32_t gui_session_create(uint64_t config_handle, const uint8_t* sna
                                      const GuiCallbacks* callbacks, uint64_t* out_handle);
 GUI_EXPORT int32_t gui_session_retain(uint64_t handle);
 GUI_EXPORT int32_t gui_session_release(uint64_t handle);
+/* Clears all host callbacks (wake, write-output, clipboard read/write).
+ * Returns GUI_STATUS_OK only after cleanup is complete: new callbacks are rejected and no
+ * callback invocation remains in flight. If called from inside one of this session's own
+ * callbacks, returns GUI_STATUS_PENDING instead of waiting on itself; cleanup is deferred
+ * until the last in-flight callback returns. Calling again from outside a callback waits for
+ * that completion and returns GUI_STATUS_OK. */
 GUI_EXPORT int32_t gui_session_clear_callbacks(uint64_t handle);
 GUI_EXPORT int32_t gui_session_stop(uint64_t handle);
 
@@ -413,6 +477,161 @@ GUI_EXPORT int32_t gui_session_program_status_text(uint64_t handle, int32_t whic
 GUI_EXPORT int32_t gui_session_kitty_animation_tick(uint64_t handle, uint64_t now_ms,
                                                     uint64_t* out_next_ms, int32_t* out_playing);
 GUI_EXPORT int32_t gui_session_set_owner_attached(uint64_t handle, int32_t attached);
+GUI_EXPORT int32_t gui_session_set_kitty_image_options(uint64_t handle, uint64_t storage_limit,
+                                                     int32_t file_enabled,
+                                                     const uint8_t* temp_dir, size_t temp_dir_len,
+                                                     int32_t shared_mem_enabled);
+GUI_EXPORT int32_t gui_session_set_mode_default(uint64_t handle, uint16_t mode, int32_t enabled);
+GUI_EXPORT int32_t gui_session_set_selection_screen(uint64_t handle, uint16_t start_x, uint32_t start_y,
+                                                    uint16_t end_x, uint32_t end_y);
+GUI_EXPORT int32_t gui_session_selection_screen_cells(uint64_t handle, uint16_t* out_start_x,
+                                                      uint32_t* out_start_y, uint16_t* out_end_x,
+                                                      uint32_t* out_end_y);
+GUI_EXPORT int32_t gui_session_cursor_cell(uint64_t handle, uint16_t* out_x, uint16_t* out_y);
+GUI_EXPORT int32_t gui_session_kitty_keyboard_flags(uint64_t handle, uint32_t* out_flags);
+GUI_EXPORT int32_t gui_session_mouse_tracking_active(uint64_t handle, int32_t* out_active);
+GUI_EXPORT int32_t gui_session_search_tick(uint64_t handle, int64_t budget_ms, int32_t* out_complete);
+GUI_EXPORT int32_t gui_session_set_xt_checksum(uint64_t handle, int32_t report, uint8_t extension);
+GUI_EXPORT int32_t gui_session_set_clipboard_policies(uint64_t handle, int32_t read_allowed,
+                                                      int32_t write_allowed, uint64_t write_limit_bytes);
+GUI_EXPORT int32_t gui_session_send_key_ex(uint64_t handle, int32_t key, uint32_t mods,
+                                           uint32_t action, const uint8_t* utf8, size_t utf8_len,
+                                           uint32_t unshifted_codepoint, uint32_t consumed_mods);
+GUI_EXPORT int32_t gui_session_encode_mouse_ex(uint64_t handle, int32_t action, int32_t button,
+                                               uint32_t mods, float position_x, float position_y,
+                                               uint32_t screen_width, uint32_t screen_height,
+                                               uint32_t cell_width, uint32_t cell_height,
+                                               uint32_t padding_left, uint32_t padding_top,
+                                               uint32_t padding_right, uint32_t padding_bottom,
+                                               int32_t any_button_pressed, uint8_t* dst, size_t cap,
+                                               size_t* out_len, int32_t* out_encoded);
+GUI_EXPORT int32_t gui_session_set_selection_rect(uint64_t handle, uint16_t start_x,
+                                                  uint16_t start_y, uint16_t end_x,
+                                                  uint16_t end_y, int32_t rectangle,
+                                                  int32_t* out_ok);
+GUI_EXPORT int32_t gui_session_set_selection_screen_rect(uint64_t handle, uint16_t start_x,
+                                                         uint32_t start_y, uint16_t end_x,
+                                                         uint32_t end_y, int32_t rectangle,
+                                                         int32_t* out_ok);
+GUI_EXPORT int32_t gui_session_select_word(uint64_t handle, uint16_t col, uint32_t row,
+                                           const uint32_t* boundaries, size_t boundaries_len,
+                                           int32_t* out_ok);
+GUI_EXPORT int32_t gui_session_select_word_between(uint64_t handle, uint16_t start_col,
+                                                   uint32_t start_row, uint16_t end_col,
+                                                   uint32_t end_row, const uint32_t* boundaries,
+                                                   size_t boundaries_len, int32_t* out_ok);
+GUI_EXPORT int32_t gui_session_select_words_between(uint64_t handle, uint16_t start_col,
+                                                    uint32_t start_row, uint16_t end_col,
+                                                    uint32_t end_row, const uint32_t* boundaries,
+                                                    size_t boundaries_len, int32_t* out_ok);
+GUI_EXPORT int32_t gui_session_select_line(uint64_t handle, uint16_t row, uint16_t col,
+                                           int32_t semantic_prompt_boundary, int32_t* out_ok);
+GUI_EXPORT int32_t gui_session_select_all(uint64_t handle, int32_t* out_ok);
+GUI_EXPORT int32_t gui_session_select_output(uint64_t handle, uint16_t col, uint32_t row,
+                                             int32_t* out_ok);
+GUI_EXPORT int32_t gui_session_adjust_selection(uint64_t handle, int32_t adjustment,
+                                                int32_t* out_ok);
+GUI_EXPORT int32_t gui_session_selection_viewport_range(uint64_t handle, uint16_t cols,
+                                                        uint16_t rows, uint32_t* out_location,
+                                                        uint32_t* out_length);
+GUI_EXPORT int32_t gui_session_selection_top_left_cell(uint64_t handle, uint16_t* out_col,
+                                                       uint32_t* out_row);
+GUI_EXPORT int32_t gui_session_scroll_to_selection(uint64_t handle);
+
+typedef struct GuiSelectionGestureOutcome {
+    int32_t produced_selection;
+    int32_t cleared_selection;
+    int32_t click_count;
+    int32_t dragged;
+    int32_t autoscroll;
+    int32_t behavior;
+} GuiSelectionGestureOutcome;
+
+GUI_EXPORT int32_t gui_session_selection_gesture_press(
+    uint64_t handle, double position_x, double position_y, uint64_t time_ns,
+    int32_t ctrl_or_super, uint32_t columns, uint32_t rows, uint32_t cell_width,
+    uint32_t cell_height, uint32_t padding_left, uint32_t padding_top,
+    uint32_t screen_height, uint64_t repeat_interval_ns, const uint32_t* boundaries,
+    size_t boundaries_len, GuiSelectionGestureOutcome* out);
+GUI_EXPORT int32_t gui_session_selection_gesture_drag(
+    uint64_t handle, double position_x, double position_y, int32_t rectangle,
+    uint32_t columns, uint32_t rows, uint32_t cell_width, uint32_t cell_height,
+    uint32_t padding_left, uint32_t padding_top, uint32_t screen_height,
+    const uint32_t* boundaries, size_t boundaries_len, GuiSelectionGestureOutcome* out);
+GUI_EXPORT int32_t gui_session_selection_gesture_autoscroll_tick(
+    uint64_t handle, double position_x, double position_y, int32_t rectangle,
+    uint32_t columns, uint32_t rows, uint32_t cell_width, uint32_t cell_height,
+    uint32_t padding_left, uint32_t padding_top, uint32_t screen_height,
+    const uint32_t* boundaries, size_t boundaries_len, GuiSelectionGestureOutcome* out);
+GUI_EXPORT int32_t gui_session_selection_gesture_release(
+    uint64_t handle, int32_t has_position, double position_x, double position_y,
+    uint32_t columns, uint32_t rows, uint32_t cell_width, uint32_t cell_height,
+    uint32_t padding_left, uint32_t padding_top, uint32_t screen_height,
+    GuiSelectionGestureOutcome* out);
+GUI_EXPORT int32_t gui_session_selection_gesture_deep_press(
+    uint64_t handle, const uint32_t* boundaries, size_t boundaries_len,
+    GuiSelectionGestureOutcome* out);
+GUI_EXPORT int32_t gui_session_selection_gesture_reset(uint64_t handle);
+GUI_EXPORT int32_t gui_session_selection_gesture_state(
+    uint64_t handle, GuiSelectionGestureOutcome* out);
+GUI_EXPORT int32_t gui_session_format_full(uint64_t handle, uint32_t emit_kind,
+                                           int32_t selection_only, int32_t history_only,
+                                           int32_t trim, int32_t unwrap, uint8_t* dst, size_t cap,
+                                           size_t* out_len);
+typedef struct GuiMemoryUsage {
+    int32_t compression_supported;
+    int32_t reserved;
+    uint64_t primary_pages;
+    uint64_t primary_virtual_bytes;
+    uint64_t primary_resident_bytes;
+    uint64_t primary_compressed_pages;
+    uint64_t primary_compressed_bytes;
+    uint64_t primary_image_bytes;
+    uint64_t alternate_pages;
+    uint64_t alternate_virtual_bytes;
+    uint64_t alternate_resident_bytes;
+    uint64_t alternate_compressed_pages;
+    uint64_t alternate_compressed_bytes;
+    uint64_t alternate_image_bytes;
+} GuiMemoryUsage;
+
+typedef struct GuiPromptCell {
+    int32_t semantic;
+    int32_t wide;
+    int32_t has_text;
+} GuiPromptCell;
+
+GUI_EXPORT int32_t gui_session_set_xtversion(uint64_t handle, const uint8_t* input, size_t len);
+GUI_EXPORT int32_t gui_session_set_terminfo_name(uint64_t handle, const uint8_t* input, size_t len);
+GUI_EXPORT int32_t gui_session_scrollback_rows(uint64_t handle, size_t* out_value);
+GUI_EXPORT int32_t gui_session_total_rows(uint64_t handle, size_t* out_value);
+GUI_EXPORT int32_t gui_session_scrollback_max_bytes(uint64_t handle, uint64_t* out_value);
+GUI_EXPORT int32_t gui_session_scrollback_max_lines(uint64_t handle, uint64_t* out_value);
+GUI_EXPORT int32_t gui_session_clipboard_write_limit(uint64_t handle, uint64_t* out_value);
+GUI_EXPORT int32_t gui_session_memory_usage(uint64_t handle, GuiMemoryUsage* out);
+GUI_EXPORT int32_t gui_session_compression_activity_token(uint64_t handle, uint64_t* out_value);
+GUI_EXPORT int32_t gui_session_compress_scrollback(uint64_t handle, int32_t mode,
+                                                  int32_t* out_status, int32_t* out_result);
+GUI_EXPORT int32_t gui_session_kitty_image_options(uint64_t handle, uint64_t* out_storage_limit,
+                                                  int32_t* out_file_enabled, uint8_t* dst,
+                                                  size_t cap, size_t* out_len,
+                                                  int32_t* out_shared_memory);
+GUI_EXPORT int32_t gui_session_mouse_shape(uint64_t handle, int32_t* out_shape);
+GUI_EXPORT int32_t gui_session_active_screen(uint64_t handle, int32_t* out_screen);
+GUI_EXPORT int32_t gui_session_cursor_at_prompt(uint64_t handle, int32_t* out_prompt);
+GUI_EXPORT int32_t gui_session_cursor_screen_cell(uint64_t handle, uint16_t* out_col,
+                                                  uint32_t* out_row);
+GUI_EXPORT int32_t gui_session_viewport_to_screen(uint64_t handle, uint16_t col, uint32_t row,
+                                                  uint16_t* out_col, uint32_t* out_row);
+GUI_EXPORT int32_t gui_session_output_bottom_pin(uint64_t handle, uint16_t cols, uint16_t rows,
+                                                 uint64_t* out_node, uint32_t* out_x,
+                                                 uint32_t* out_y);
+GUI_EXPORT int32_t gui_session_prompt_row_info(uint64_t handle, uint32_t screen_y, uint16_t cols,
+                                               int32_t* out_wrap, int32_t* out_wrap_continuation,
+                                               int32_t* out_semantic_prompt,
+                                               GuiPromptCell* out_cells, size_t cells_cap);
+GUI_EXPORT int32_t gui_session_color_scheme_report(uint64_t handle, int32_t light,
+                                                   uint8_t* dst, size_t cap, size_t* out_len);
 
 /* Wave-2 pure helpers:
  * - modifier physical_bits: bit0 Shift, 1 Control, 2 Alt, 3 Super, 4 LShift, 5 RShift,
@@ -452,6 +671,134 @@ GUI_EXPORT int32_t gui_color_report_apply(const uint8_t* data, size_t len,
 GUI_EXPORT int32_t gui_restore_without_dividers(const uint8_t* text, size_t len,
                                                 uint8_t* dst, size_t cap, size_t* out_len);
 
+/* ---- macOS front-end models shared with the Swift app ---- */
+
+typedef struct GuiRgb {
+    uint8_t r;
+    uint8_t g;
+    uint8_t b;
+} GuiRgb;
+
+typedef struct GuiRgba {
+    uint8_t a;
+    uint8_t r;
+    uint8_t g;
+    uint8_t b;
+} GuiRgba;
+
+typedef struct GuiThemeState {
+    uint8_t light;
+    uint8_t window_light;
+    uint8_t custom;
+    uint8_t design;
+    GuiRgb background;
+    GuiRgb foreground;
+    GuiRgb accent_normal;
+    GuiRgb accent_bright;
+} GuiThemeState;
+
+typedef struct GuiKeyRemapEntry {
+    int32_t from;
+    int32_t to;
+    uint8_t from_right;
+    uint8_t to_right;
+} GuiKeyRemapEntry;
+
+typedef struct GuiKeyModState {
+    uint8_t shift;
+    uint8_t ctrl;
+    uint8_t alt;
+    uint8_t super_key;
+    uint8_t caps_lock;
+    uint8_t num_lock;
+    uint8_t shift_right;
+    uint8_t ctrl_right;
+    uint8_t alt_right;
+    uint8_t super_right;
+} GuiKeyModState;
+
+GUI_EXPORT int32_t gui_strings_get(int32_t language, const char *key, size_t key_len,
+                                   char *dst, size_t cap, size_t *out_len);
+GUI_EXPORT int32_t gui_strings_go_to_tab(int32_t language, int32_t slot,
+                                         char *dst, size_t cap, size_t *out_len);
+GUI_EXPORT int32_t gui_action_catalog_json(int32_t language,
+                                           char *dst, size_t cap, size_t *out_len);
+
+GUI_EXPORT GuiRgba gui_theme_token_rgba(int32_t token, const GuiThemeState *state,
+                                        int32_t arg_int, double arg_double);
+GUI_EXPORT GuiRgb gui_theme_token_rgb(int32_t token, const GuiThemeState *state,
+                                      int32_t arg_int, double arg_double);
+GUI_EXPORT double gui_theme_perceived_luminance(GuiRgb color);
+GUI_EXPORT GuiRgb gui_theme_mix(GuiRgb from, GuiRgb to, double amount);
+GUI_EXPORT GuiRgba gui_theme_tint(uint8_t alpha, GuiRgb color);
+GUI_EXPORT GuiRgba gui_theme_over(GuiRgba top, GuiRgba bottom);
+GUI_EXPORT int32_t gui_theme_design_palette(int32_t light, GuiRgb *out_palette);
+GUI_EXPORT int32_t gui_theme_palette_default(GuiRgb *out_palette);
+GUI_EXPORT int32_t gui_theme_palette_generate(const GuiRgb *base_colors,
+                                              const uint64_t *skip_words,
+                                              GuiRgb background, GuiRgb foreground,
+                                              int32_t harmonious, GuiRgb *out_palette);
+GUI_EXPORT double gui_mac_contrast_luminance(GuiRgb color);
+GUI_EXPORT double gui_mac_contrast_ratio(GuiRgb first, GuiRgb second);
+GUI_EXPORT GuiRgb gui_mac_contrast_raise(GuiRgb foreground, GuiRgb background, double minimum);
+GUI_EXPORT int32_t gui_color_parse(const char *text, size_t len, GuiRgb *out);
+
+GUI_EXPORT int32_t gui_mac_config_parse(const char *text, size_t text_len,
+                                        const char *base_dir, size_t base_dir_len,
+                                        const char *file, size_t file_len,
+                                        const char *theme_dirs_json, size_t theme_dirs_len,
+                                        const char *base_config_json, size_t base_config_len,
+                                        char *dst, size_t cap, size_t *out_len);
+GUI_EXPORT int32_t gui_mac_config_load(const char *path, size_t path_len,
+                                       const char *theme_dirs_json, size_t theme_dirs_len,
+                                       char *dst, size_t cap, size_t *out_len);
+
+#define GUI_PARSE_INVALID_ESCAPE 10
+#define GUI_PARSE_INVALID_UNICODE 11
+#define GUI_PARSE_INVALID_UTF8 12
+GUI_EXPORT int32_t gui_config_string_parse_bytes(const char *text, size_t len,
+                                                 char *dst, size_t cap, size_t *out_len);
+GUI_EXPORT int32_t gui_config_string_parse_string(const char *text, size_t len,
+                                                  char *dst, size_t cap, size_t *out_len);
+GUI_EXPORT int32_t gui_config_string_parse_codepoints(const char *text, size_t len,
+                                                      uint32_t *dst, size_t cap, size_t *out_len);
+
+GUI_EXPORT uint64_t gui_program_status_create(void);
+GUI_EXPORT void gui_program_status_destroy(uint64_t handle);
+GUI_EXPORT int32_t gui_program_status_count(uint64_t handle);
+GUI_EXPORT int32_t gui_program_status_apply(uint64_t handle, int32_t state, int32_t kind,
+                                            int32_t progress,
+                                            const char *id, size_t id_len,
+                                            const char *app, size_t app_len,
+                                            const char *title, size_t title_len,
+                                            const char *message, size_t message_len,
+                                            int32_t *out_changed);
+GUI_EXPORT int32_t gui_program_status_clear(uint64_t handle, const char *id, size_t id_len,
+                                            int32_t *out_changed);
+GUI_EXPORT int32_t gui_program_status_current_json(uint64_t handle,
+                                                   char *dst, size_t cap, size_t *out_len);
+
+GUI_EXPORT int32_t gui_keybind_apply_config(const char *state_json, size_t state_len,
+                                            const char *raw, size_t raw_len,
+                                            char *dst, size_t cap, size_t *out_len);
+GUI_EXPORT int32_t gui_keybind_parse_triggers_json(const char *input, size_t input_len,
+                                                   const char *separator, size_t separator_len,
+                                                   char *dst, size_t cap, size_t *out_len);
+GUI_EXPORT int32_t gui_keybind_parse_trigger_json(const char *input, size_t input_len,
+                                                  char *dst, size_t cap, size_t *out_len);
+GUI_EXPORT int32_t gui_keybind_parse_key_json(const char *part, size_t part_len,
+                                              char *dst, size_t cap, size_t *out_len);
+GUI_EXPORT uint32_t gui_keybind_fold(uint32_t codepoint);
+GUI_EXPORT int32_t gui_keybind_key_name(int32_t key, char *dst, size_t cap, size_t *out_len);
+GUI_EXPORT int32_t gui_keybind_w3c_name(int32_t key, char *dst, size_t cap, size_t *out_len);
+GUI_EXPORT uint32_t gui_keybind_us_layout_codepoint(int32_t key);
+
+GUI_EXPORT int32_t gui_keyremap_apply_config(const char *entries_json, size_t entries_len,
+                                             const char *raw, size_t raw_len,
+                                             char *dst, size_t cap, size_t *out_len);
+GUI_EXPORT void gui_keyremap_apply_state(const GuiKeyRemapEntry *entries, size_t count,
+                                         const GuiKeyModState *state, GuiKeyModState *out_state);
+
 #ifdef __cplusplus
 }
 #endif
@@ -460,3 +807,5 @@ GUI_EXPORT int32_t gui_restore_without_dividers(const uint8_t* text, size_t len,
 
 #include "gui_core_keys_wave3.h"
 #include "gui_core_text_theme.h"
+
+#include "gui_core_ghostty_types.h"

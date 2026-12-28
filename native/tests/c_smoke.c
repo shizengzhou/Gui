@@ -13,7 +13,7 @@ _Static_assert(sizeof(GuiScrollbar) == 24, "GuiScrollbar size");
 _Static_assert(sizeof(GuiFrameRow) == 32, "GuiFrameRow size");
 _Static_assert(sizeof(GuiFrameCell) == 32, "GuiFrameCell size");
 _Static_assert(offsetof(GuiFrameCell, style_flags) == 20, "GuiFrameCell style_flags offset");
-_Static_assert(sizeof(GuiImagePlacement) == 80, "GuiImagePlacement size");
+_Static_assert(sizeof(GuiImagePlacement) == 88, "GuiImagePlacement size");
 _Static_assert(sizeof(GuiFrameView) == 168, "GuiFrameView size");
 _Static_assert(offsetof(GuiFrameView, row_items) == 136, "GuiFrameView row_items offset");
 _Static_assert(offsetof(GuiFrameView, cell_items) == 144, "GuiFrameView cell_items offset");
@@ -21,7 +21,7 @@ _Static_assert(offsetof(GuiFrameView, strings) == 152, "GuiFrameView strings off
 _Static_assert(offsetof(GuiFrameView, images) == 160, "GuiFrameView images offset");
 _Static_assert(sizeof(GuiEvent) == 40, "GuiEvent size");
 _Static_assert(sizeof(GuiEventsView) == 40, "GuiEventsView size");
-_Static_assert(sizeof(GuiCallbacks) == 32, "GuiCallbacks size");
+_Static_assert(sizeof(GuiCallbacks) == 48, "GuiCallbacks size");
 _Static_assert(sizeof(GuiPngDecoder) == 24, "GuiPngDecoder size");
 _Static_assert(sizeof(GuiFitRect) == 16, "GuiFitRect size");
 #endif
@@ -151,6 +151,17 @@ static void host_write_output(void* userdata, const uint8_t* data, size_t len) {
         memcpy(host_output + host_output_len, data, len);
         host_output_len += len;
     }
+}
+
+static uint64_t self_clear_handle = 0;
+static int32_t self_clear_status = -1;
+static volatile int self_clear_calls = 0;
+
+static void host_on_wake_self_clear(void* userdata, uint64_t revision) {
+    (void)userdata;
+    (void)revision;
+    self_clear_calls++;
+    self_clear_status = gui_session_clear_callbacks(self_clear_handle);
 }
 
 static void headless_session_tests(void) {
@@ -288,6 +299,25 @@ static void headless_session_tests(void) {
     assert(wake_count == wakes_before);
     CHECK_STATUS(gui_session_release(s));
     assert(gui_session_acquire_frame(s, &kf) == GUI_STATUS_INVALID_HANDLE);
+
+    // Callback-internal clear reports PENDING; completion is observed by a later
+    // outside clear returning OK and by no further callbacks entering the host.
+    self_clear_handle = 0;
+    self_clear_status = -1;
+    self_clear_calls = 0;
+    GuiCallbacks self_cb = {0};
+    self_cb.struct_size = sizeof(self_cb);
+    self_cb.on_wake = host_on_wake_self_clear;
+    uint64_t sc = 0;
+    CHECK_STATUS(gui_session_create(0, NULL, 0, 80, 24, &self_cb, &sc));
+    self_clear_handle = sc;
+    CHECK_STATUS(gui_session_feed_vt(sc, (const uint8_t*)"first", 5));
+    assert(self_clear_calls == 1);
+    assert(self_clear_status == GUI_STATUS_PENDING);
+    CHECK_STATUS(gui_session_clear_callbacks(sc));
+    CHECK_STATUS(gui_session_feed_vt(sc, (const uint8_t*)"second", 6));
+    assert(self_clear_calls == 1);
+    CHECK_STATUS(gui_session_release(sc));
     printf("ok headless session, kitty, snapshot, callbacks\n");
 }
 

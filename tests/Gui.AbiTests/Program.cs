@@ -13,7 +13,7 @@ using Gui.Term;
 namespace Gui.AbiTests;
 
 /// <summary>
-/// ABI contract test for Gui/Gui/Term/GhosttyNative.cs.
+/// ABI contract test for src/Gui/Term/GhosttyNative.cs.
 ///
 /// libghostty-vt exports ghostty_type_json(): a machine-readable manifest of every C type's
 /// size, alignment and field offsets for the exact DLL that was built. This program compiles
@@ -22,7 +22,7 @@ namespace Gui.AbiTests;
 /// instead of u32 at offset 12) fails instead of silently corrupting terminal selection.
 ///
 /// Run:     dotnet run --project tests/Gui.AbiTests -c Release
-/// DLL:     GUI_GHOSTTY_DLL=&lt;path&gt; (defaults to Gui/Gui/native/x64/ghostty-vt.dll)
+/// DLL:     GUI_GHOSTTY_DLL=&lt;path&gt; (defaults to src/Gui/native/x64/ghostty-vt.dll)
 /// Exit:    0 = all checks passed, 1 = ABI mismatch, 2 = could not run the test.
 /// </summary>
 internal static class Program
@@ -131,7 +131,7 @@ internal static class Program
 
         for (DirectoryInfo? dir = new(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            string sourceTree = Path.Combine(dir.FullName, "Gui", "Gui", "native", "x64", DllName);
+            string sourceTree = Path.Combine(dir.FullName, "src", "Gui", "native", "x64", DllName);
             if (File.Exists(sourceTree)) return sourceTree;
 
             string besideExe = Path.Combine(dir.FullName, DllName);
@@ -694,7 +694,7 @@ internal static class Program
     /// <summary>
     /// Drives the mouse encoder through the same P/Invoke surface the app uses. The terminal
     /// is put into SGR mouse tracking mode and the encoder is told the grid, exactly as
-    /// TerminalSession does before every event: without that size the encoder's screen is a
+    /// GuiCoreTerminalSession does before every event: without that size the encoder's screen is a
     /// single cell, every real position falls outside it, and it silently writes nothing -
     /// which is how mouse support could be dead while this smoke check still passed.
     /// </summary>
@@ -1742,7 +1742,7 @@ internal static class Program
         Section("platform injection smoke");
 
         var platform = new FakePlatform();
-        using var session = new TerminalSession(platform);
+        using var session = new GuiCoreTerminalSession(platform);
         session.Post = action => action();
 
         bool started = session.Start(string.Empty, @"C:\work", 80, 24, new CellMetrics(8, 16), null,

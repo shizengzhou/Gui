@@ -21,7 +21,7 @@ public class CoreBoundaryTests
         Assert.Equal("Gui.Core", core.GetName().Name);
         Assert.Equal("Gui.Core", typeof(Config).Assembly.GetName().Name);
         Assert.Equal("Gui.Core", typeof(ThemeTokens).Assembly.GetName().Name);
-        Assert.Equal("Gui.Core", typeof(TerminalSession).Assembly.GetName().Name);
+        Assert.Equal("Gui.Core", typeof(GuiCoreTerminalSession).Assembly.GetName().Name);
 
         string[] uiReferences = core.GetReferencedAssemblies()
             .Select(reference => reference.Name ?? string.Empty)

@@ -1,5 +1,6 @@
 mod config_api;
 mod keys_wave3_api;
+mod mac_api;
 mod pure_api;
 mod pure_wave2_api;
 mod registry;
@@ -20,6 +21,7 @@ pub(crate) const STATUS_UNSUPPORTED: i32 = 5;
 pub(crate) const STATUS_IO: i32 = 6;
 pub(crate) const STATUS_PANIC: i32 = 7;
 pub(crate) const STATUS_GHOSTTY: i32 = 8;
+pub(crate) const STATUS_PENDING: i32 = 9;
 
 pub(crate) type ApiResult = Result<(), (i32, String)>;
 

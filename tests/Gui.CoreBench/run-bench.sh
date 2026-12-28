@@ -8,7 +8,7 @@ mkdir -p "$BENCH_DIR"
 # 1. Build macOS shared libghostty-vt for C# P/Invoke from the official xcframework static library.
 A="$ROOT_DIR/native/apple/Vendor/ghostty-vt.xcframework/macos-arm64_x86_64/libghostty-vt.a"
 if [[ ! -f "$A" ]]; then
-  "$ROOT_DIR/native/fetch-ghostty-vt-macos.sh" 1.0.2
+  "$ROOT_DIR/scripts/native/fetch-ghostty-vt-macos.sh" 1.0.2
 fi
 if [[ ! -f "$BENCH_DIR/libghostty-vt.dylib" ]]; then
   clang -dynamiclib -arch arm64 -Wl,-force_load,"$A" -o "$BENCH_DIR/libghostty-vt.dylib"

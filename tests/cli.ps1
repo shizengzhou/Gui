@@ -29,7 +29,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrEmpty($Exe)) {
-    $Exe = Join-Path $root 'Gui/Gui.Cli/bin/x64/Release/net10.0-windows10.0.19041.0/win-x64/gui-cli.exe'
+    $Exe = Join-Path $root 'src/Gui.Cli/bin/x64/Release/net10.0-windows10.0.19041.0/win-x64/gui-cli.exe'
 }
 if (-not (Test-Path $Exe)) { throw "gui-cli.exe not found at $Exe; build Release x64 first." }
 

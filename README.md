@@ -15,21 +15,33 @@ The config is Ghostty's own format, at `%APPDATA%\gui\config`.
 - Windows 10 1809 (build 17763) or later, x64 or ARM64
 - The installer is self-contained: Native AOT links the .NET 10 runtime into Gui.exe
 
+## Repository layout
+
+```text
+src/          C# 共享层、Windows 应用与平台库、CLI、macOS 应用
+native/       Rust 核心、C ABI 头文件、Swift 核心绑定与 C 测试
+scripts/      安装包构建入口和原生依赖下载脚本
+tests/        C# 测试项目和 Windows UI 回归脚本
+installer/    Inno Setup 定义与安装资源
+docs/         功能说明
+site/         文档网站
+```
+
 ## Build
 
 ```bash
 # App (add -c Release for a release build)
-dotnet build Gui/Gui/Gui.csproj -p:Platform=x64
-Gui/Gui/bin/x64/Debug/net10.0-windows10.0.19041.0/win-x64/Gui.exe
+dotnet build src/Gui/Gui.csproj -p:Platform=x64
+src/Gui/bin/x64/Debug/net10.0-windows10.0.19041.0/win-x64/Gui.exe
 
 # Native core: the official prebuilt libghostty-vt DLLs, checked in under
-# Gui/Gui/native/{x64,ARM64}; re-install them after changing the version
-./native/get-ghostty-vt.ps1
+# src/Gui/native/{x64,ARM64}; re-install them after changing the version
+./scripts/native/get-ghostty-vt.ps1
 
 # Installers: tests, publish, Inno Setup -> dist/Gui-<version>-<arch>-setup.exe
 # (self-contained AOT); -Platform x64,ARM64 packages both. -Variant lite still
 # builds the old framework-dependent payload on request
-./build-installer.ps1 0.1.0
+./scripts/build-installer.ps1 0.1.0
 ```
 
 ## Tests
@@ -63,8 +75,8 @@ Gui is not affiliated with or endorsed by the Ghostty project.
 
 | Component | Licence |
 | --- | --- |
-| libghostty-vt (`Gui/Gui/native/*/ghostty-vt.dll`) | MIT, official prebuilt Windows build |
-| ConPTY (`native/*/conpty/`) | MIT, see `ConPTY-LICENSE.txt` |
+| libghostty-vt (`src/Gui/native/*/ghostty-vt.dll`) | MIT, official prebuilt Windows build |
+| ConPTY (`src/Gui/native/*/conpty/`) | MIT, see `ConPTY-LICENSE.txt` |
 | Symbols Nerd Font | MIT, see `Assets/Fonts/SymbolsNerdFont-LICENSE.txt` |
 | Bundled themes | Ghostty's theme collection, MIT, see `Assets/Themes/CREDITS.md` |
 | Installer Chinese messages (`installer/languages/`) | MIT, see the licence file there |

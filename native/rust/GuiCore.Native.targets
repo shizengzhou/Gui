@@ -37,15 +37,15 @@
 
   <Target Name="CopyGuiCoreRust" AfterTargets="Build" Condition="'$(GuiCoreRustBuilt)' == 'true' and Exists('$(GuiCoreNativeDll)')">
     <Copy SourceFiles="$(GuiCoreNativeDll)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
-    <Copy SourceFiles="$(MSBuildThisFileDirectory)..\..\Gui\Gui\native\$(Platform)\ghostty-vt.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildThisFileDirectory)..\..\Gui\Gui\native\$(Platform)\ghostty-vt.dll')" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)..\..\src\Gui\native\$(Platform)\ghostty-vt.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildThisFileDirectory)..\..\src\Gui\native\$(Platform)\ghostty-vt.dll')" />
     <ItemGroup>
-      <_GuiCoreConPtyFiles Include="$(MSBuildThisFileDirectory)..\..\Gui\Gui\native\$(Platform)\conpty\*" Condition="Exists('$(MSBuildThisFileDirectory)..\..\Gui\Gui\native\$(Platform)\conpty')" />
+      <_GuiCoreConPtyFiles Include="$(MSBuildThisFileDirectory)..\..\src\Gui\native\$(Platform)\conpty\*" Condition="Exists('$(MSBuildThisFileDirectory)..\..\src\Gui\native\$(Platform)\conpty')" />
     </ItemGroup>
     <Copy SourceFiles="@(_GuiCoreConPtyFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="'@(_GuiCoreConPtyFiles)' != ''" />
   </Target>
 
   <Target Name="PublishGuiCoreRust" AfterTargets="Publish" Condition="'$(GuiCoreRustBuilt)' == 'true' and Exists('$(GuiCoreNativeDll)') and '$(PublishDir)' != ''">
     <Copy SourceFiles="$(GuiCoreNativeDll)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
-    <Copy SourceFiles="$(MSBuildThisFileDirectory)..\..\Gui\Gui\native\$(Platform)\ghostty-vt.dll" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildThisFileDirectory)..\..\Gui\Gui\native\$(Platform)\ghostty-vt.dll')" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)..\..\src\Gui\native\$(Platform)\ghostty-vt.dll" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildThisFileDirectory)..\..\src\Gui\native\$(Platform)\ghostty-vt.dll')" />
   </Target>
 </Project>

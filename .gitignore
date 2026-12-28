@@ -63,16 +63,16 @@ desktop.ini
 .DS_Store
 
 # Keep the prebuilt libghostty-vt binaries that ship next to Gui.exe
-!Gui/Gui/native/*/ghostty-vt.dll
+!src/Gui/native/*/ghostty-vt.dll
 
 # Per-machine performance baselines (tests/Gui.PerfTests --save, tests/perf-gui.ps1 -Save)
 tests/Gui.PerfTests/baseline.json
 tests/perf-gui*.json
 
-# macOS SwiftPM build artifacts and downloaded xcframework (fetched by native/get-ghostty-vt-macos.sh)
-Gui/Gui.macOS/.build/
-Gui/Gui.macOS/.swiftpm/
-Gui/Gui.macOS/Vendor/ghostty-vt.xcframework/
+# macOS SwiftPM build artifacts and downloaded xcframework (fetched by scripts/native/get-ghostty-vt-macos.sh)
+src/Gui.macOS/.build/
+src/Gui.macOS/.swiftpm/
+src/Gui.macOS/Vendor/ghostty-vt.xcframework/
 
-# NativeAOT bridge staged by Tools/build-core-native.sh
-Gui/Gui.macOS/Vendor/GuiCoreFFI-system/
+# Rust core static library staged by Tools/build-core-native.sh
+src/Gui.macOS/Vendor/GuiCoreFFI-system/

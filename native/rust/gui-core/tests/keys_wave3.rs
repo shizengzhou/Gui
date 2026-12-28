@@ -21,12 +21,13 @@ fn keymap_text_and_modifier_classification() {
 
 #[test]
 fn catalog_table_integrity_and_surface_rules() {
-    assert_eq!(cat::ALL.len(), 89);
+    assert_eq!(cat::ALL.len(), 113);
     assert_eq!(cat::GROUPS.len(), 7);
     let mut ids = std::collections::HashSet::new();
     for row in cat::ALL {
         assert!(ids.insert(row.id));
         assert!(!row.label(false).is_empty() && !row.label(true).is_empty());
+        assert!(!row.label_localized(true, false).is_empty());
         if row.group >= 0 {
             assert!(cat::GROUPS.iter().any(|g| g.0 == row.group));
         }

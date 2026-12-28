@@ -23,5 +23,6 @@ pub mod sys;
 pub mod vt;
 
 pub mod keys;
+pub mod mac;
 pub mod pty;
 pub mod text_theme;

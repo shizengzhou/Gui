@@ -26,7 +26,7 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Install Inno Setup
-        # build-installer.ps1 looks for ISCC.exe in the usual install locations, which is
+        # scripts/build-installer.ps1 looks for ISCC.exe in the usual install locations, which is
         # where the Chocolatey package puts it.
         run: choco install innosetup --no-progress -y
 
@@ -47,7 +47,7 @@ jobs:
         # Both architectures and only the self-contained payload: Native AOT links the
         # runtime into the exe, so there is no framework-dependent variant to ship. The
         # runner is an x64 host, which cross-publishes the arm64 payload without running it.
-        run: ./build-installer.ps1 -Version $env:VERSION -Platform x64,ARM64 -Variant full
+        run: ./scripts/build-installer.ps1 -Version $env:VERSION -Platform x64,ARM64 -Variant full
 
       - name: Write the changelog
         shell: pwsh

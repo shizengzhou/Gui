@@ -60,11 +60,11 @@ internal static unsafe class Program
     {
         byte[][] chunks = ChunkCorpus(corpus);
         var raw = new List<double>();
-        var legacy = new List<double>();
+        var wrapper = new List<double>();
         var rustWrapper = new List<double>();
 
         RunRawVt(chunks, out _);
-        RunLegacySession(chunks, out _);
+        RunWrapperSession(chunks, out _);
         RunRustSession(chunks, out _);
 
         for (int round = 0; round < 8; round++)
@@ -72,12 +72,12 @@ internal static unsafe class Program
             if (round % 3 == 0)
             {
                 raw.Add(RunRawVt(chunks, out _));
-                legacy.Add(RunLegacySession(chunks, out _));
+                wrapper.Add(RunWrapperSession(chunks, out _));
                 rustWrapper.Add(RunRustSession(chunks, out _));
             }
             else if (round % 3 == 1)
             {
-                legacy.Add(RunLegacySession(chunks, out _));
+                wrapper.Add(RunWrapperSession(chunks, out _));
                 rustWrapper.Add(RunRustSession(chunks, out _));
                 raw.Add(RunRawVt(chunks, out _));
             }
@@ -85,12 +85,12 @@ internal static unsafe class Program
             {
                 rustWrapper.Add(RunRustSession(chunks, out _));
                 raw.Add(RunRawVt(chunks, out _));
-                legacy.Add(RunLegacySession(chunks, out _));
+                wrapper.Add(RunWrapperSession(chunks, out _));
             }
         }
 
         Emit($"parse/{corpusName}/csharp-raw-vt", "MB/s", Median(raw), "higher", Spread(raw));
-        Emit($"parse/{corpusName}/csharp-legacy-session", "MB/s", Median(legacy), "higher", Spread(legacy));
+        Emit($"parse/{corpusName}/csharp-wrapper-session", "MB/s", Median(wrapper), "higher", Spread(wrapper));
         Emit($"parse/{corpusName}/csharp-to-rust-session", "MB/s", Median(rustWrapper), "higher", Spread(rustWrapper));
         VerifyScrollbackParity(corpusName, chunks);
     }
@@ -98,11 +98,11 @@ internal static unsafe class Program
     private static void VerifyScrollbackParity(string name, byte[][] chunks)
     {
         var platform = new BenchPlatform();
-        using var legacy = new TerminalSession(platform) { Post = a => a() };
-        legacy.Start(string.Empty, "/tmp", 200, 50, new CellMetrics(8, 16), null, "xterm-256color", "", "none", ShellIntegrationFeatures.Default);
-        legacy.SetScrollbackLimit(256UL * 1024 * 1024);
+        using var wrapper = new GuiCoreTerminalSession(platform) { Post = a => a() };
+        wrapper.Start(string.Empty, "/tmp", 200, 50, new CellMetrics(8, 16), null, "xterm-256color", "", "none", ShellIntegrationFeatures.Default);
+        wrapper.SetScrollbackLimit(256UL * 1024 * 1024);
         foreach (byte[] c in chunks) platform.Pty.Last!.Emit(c);
-        legacy.Scrollbar(out ulong lTotal, out ulong lOffset, out ulong lLen);
+        wrapper.Scrollbar(out ulong lTotal, out ulong lOffset, out ulong lLen);
 
         using var rust = new GuiCoreSession(cols: 200, rows: 50);
         rust.Resize(200, 50, 8, 16);
@@ -110,7 +110,7 @@ internal static unsafe class Program
         foreach (byte[] c in chunks) rust.FeedPtyOutput(c);
         GuiScrollbar rBar = rust.Scrollbar();
 
-        Console.WriteLine($"PARITY|{name}|legacy-scrollbar={lTotal}/{lOffset}/{lLen}|rust-scrollbar={rBar.Total}/{rBar.Offset}/{rBar.Len}");
+        Console.WriteLine($"PARITY|{name}|wrapper-scrollbar={lTotal}/{lOffset}/{lLen}|rust-scrollbar={rBar.Total}/{rBar.Offset}/{rBar.Len}");
         if (lTotal != rBar.Total || lOffset != rBar.Offset)
             throw new InvalidOperationException($"Scrollbar parity failed for {name}: {lTotal}/{lOffset} vs {rBar.Total}/{rBar.Offset}");
     }
@@ -142,10 +142,10 @@ internal static unsafe class Program
         }
     }
 
-    private static double RunLegacySession(byte[][] chunks, out long callbackCount)
+    private static double RunWrapperSession(byte[][] chunks, out long callbackCount)
     {
         var platform = new BenchPlatform();
-        using var session = new TerminalSession(platform) { Post = action => action() };
+        using var session = new GuiCoreTerminalSession(platform) { Post = action => action() };
         int updates = 0;
         session.OnUpdate += () => updates++;
         session.Start(string.Empty, "/tmp", 200, 50, new CellMetrics(8, 16), null, "xterm-256color", "", "none", ShellIntegrationFeatures.Default);
@@ -193,80 +193,91 @@ internal static unsafe class Program
             "wrote 128 bytes to C:\\dev\\project\\out\\artifact.bin                 \r\n");
         const int frames = 3000;
 
-        LegacyFrameRound(line, frames, out _);
+        RawFrameRound(line, frames, out _);
         RustFrameRound(line, frames, false, out _);
         RustFrameRound(line, frames, true, out _);
 
-        var legacy = new List<double>();
+        var raw = new List<double>();
         var producer = new List<double>();
         var consumer = new List<double>();
-        var legacyAlloc = new List<double>();
+        var rawAlloc = new List<double>();
         var producerAlloc = new List<double>();
         var consumerAlloc = new List<double>();
 
         for (int round = 0; round < 9; round++)
         {
-            legacy.Add(LegacyFrameRound(line, frames, out double la));
-            legacyAlloc.Add(la);
+            raw.Add(RawFrameRound(line, frames, out double ra));
+            rawAlloc.Add(ra);
             producer.Add(RustFrameRound(line, frames, false, out double pa));
             producerAlloc.Add(pa);
             consumer.Add(RustFrameRound(line, frames, true, out double ca));
             consumerAlloc.Add(ca);
         }
 
-        Emit("frame/legacy-session+win2d-walk", "us/frame", Median(legacy), "lower", Spread(legacy));
+        Emit("frame/raw-vt+render-state-walk", "us/frame", Median(raw), "lower", Spread(raw));
         Emit("frame/rust-producer-only", "us/frame", Median(producer), "lower", Spread(producer));
         Emit("frame/rust-producer+csharp-read", "us/frame", Median(consumer), "lower", Spread(consumer));
-        Emit("frame/legacy-managed-alloc", "bytes/frame", Median(legacyAlloc), "lower", 0);
+        Emit("frame/raw-managed-alloc", "bytes/frame", Median(rawAlloc), "lower", 0);
         Emit("frame/rust-producer-managed-alloc", "bytes/frame", Median(producerAlloc), "lower", 0);
         Emit("frame/rust-consumer-managed-alloc", "bytes/frame", Median(consumerAlloc), "lower", 0);
     }
 
-    private static double LegacyFrameRound(byte[] line, int frames, out double allocPerFrame)
+    private static double RawFrameRound(byte[] line, int frames, out double allocPerFrame)
     {
-        var platform = new BenchPlatform();
-        using var session = new TerminalSession(platform) { Post = action => action() };
-        session.Start(string.Empty, "/tmp", 120, 40, new CellMetrics(8, 16), null, "xterm-256color", "", "none", ShellIntegrationFeatures.Default);
-        session.SetScrollbackLimit(64UL * 1024 * 1024);
-        BenchPty pty = platform.Pty.Last!;
-        for (int i = 0; i < 40; i++) pty.Emit(line);
-
-        IntPtr state = session.RenderState;
+        IntPtr terminal = IntPtr.Zero;
+        GhosttyNative.ghostty_terminal_new(IntPtr.Zero, out terminal, 120, 40);
+        nuint limit = (nuint)(64UL * 1024 * 1024);
+        GhosttyNative.ghostty_terminal_set(terminal, GhosttyNative.OPT_SCROLLBACK_MAX_BYTES, &limit);
+        IntPtr state = IntPtr.Zero;
         IntPtr rowIter = IntPtr.Zero;
         IntPtr cellIter = IntPtr.Zero;
-        GhosttyNative.ghostty_render_state_row_iterator_new(IntPtr.Zero, out rowIter);
-        GhosttyNative.ghostty_render_state_row_cells_new(IntPtr.Zero, out cellIter);
-
-        long sink = 0;
-        long allocBefore = GC.GetAllocatedBytesForCurrentThread();
-        long start = Stopwatch.GetTimestamp();
-        for (int f = 0; f < frames; f++)
+        try
         {
-            pty.Emit(line);
-            session.UpdateRenderState();
-            IntPtr iterHandle = rowIter;
-            GhosttyNative.ghostty_render_state_get(state, GhosttyNative.RS_ROW_ITERATOR, &iterHandle);
-            while (GhosttyNative.ghostty_render_state_row_iterator_next(iterHandle))
+            fixed (byte* linePtr = line)
             {
-                if (GhosttyNative.ghostty_render_state_row_get(iterHandle, GhosttyNative.ROW_DATA_CELLS, &cellIter) != GhosttyNative.SUCCESS)
-                    continue;
-                while (GhosttyNative.ghostty_render_state_row_cells_next(cellIter))
+                for (int i = 0; i < 40; i++)
+                    GhosttyNative.ghostty_terminal_vt_write(terminal, linePtr, (nuint)line.Length);
+                GhosttyNative.ghostty_render_state_new(IntPtr.Zero, out state);
+                GhosttyNative.ghostty_render_state_row_iterator_new(IntPtr.Zero, out rowIter);
+                GhosttyNative.ghostty_render_state_row_cells_new(IntPtr.Zero, out cellIter);
+
+                long sink = 0;
+                long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+                long start = Stopwatch.GetTimestamp();
+                for (int f = 0; f < frames; f++)
                 {
-                    var style = new GhosttyNative.GhosttyStyle();
-                    GhosttyNative.ghostty_render_state_row_cells_get(cellIter, GhosttyNative.CELL_STYLE, &style);
-                    Rgb bg, fg;
-                    GhosttyNative.ghostty_render_state_row_cells_get(cellIter, GhosttyNative.CELL_BG_COLOR, &bg);
-                    GhosttyNative.ghostty_render_state_row_cells_get(cellIter, GhosttyNative.CELL_FG_COLOR, &fg);
-                    sink += style.Flags + (uint)bg.R + (uint)fg.G + (uint)CellText.Read(cellIter).Length;
+                    GhosttyNative.ghostty_terminal_vt_write(terminal, linePtr, (nuint)line.Length);
+                    GhosttyNative.ghostty_render_state_update(state, terminal);
+                    IntPtr iterHandle = rowIter;
+                    GhosttyNative.ghostty_render_state_get(state, GhosttyNative.RS_ROW_ITERATOR, &iterHandle);
+                    while (GhosttyNative.ghostty_render_state_row_iterator_next(iterHandle))
+                    {
+                        if (GhosttyNative.ghostty_render_state_row_get(iterHandle, GhosttyNative.ROW_DATA_CELLS, &cellIter) != GhosttyNative.SUCCESS)
+                            continue;
+                        while (GhosttyNative.ghostty_render_state_row_cells_next(cellIter))
+                        {
+                            var style = new GhosttyNative.GhosttyStyle();
+                            GhosttyNative.ghostty_render_state_row_cells_get(cellIter, GhosttyNative.CELL_STYLE, &style);
+                            Rgb bg, fg;
+                            GhosttyNative.ghostty_render_state_row_cells_get(cellIter, GhosttyNative.CELL_BG_COLOR, &bg);
+                            GhosttyNative.ghostty_render_state_row_cells_get(cellIter, GhosttyNative.CELL_FG_COLOR, &fg);
+                            sink += style.Flags + (uint)bg.R + (uint)fg.G + (uint)CellText.Read(cellIter).Length;
+                        }
+                    }
                 }
+                double us = (Stopwatch.GetTimestamp() - start) / (double)Stopwatch.Frequency * 1_000_000.0 / frames;
+                allocPerFrame = (GC.GetAllocatedBytesForCurrentThread() - allocBefore) / (double)frames;
+                GC.KeepAlive(sink);
+                return us;
             }
         }
-        double us = (Stopwatch.GetTimestamp() - start) / (double)Stopwatch.Frequency * 1_000_000.0 / frames;
-        allocPerFrame = (GC.GetAllocatedBytesForCurrentThread() - allocBefore) / (double)frames;
-        GC.KeepAlive(sink);
-        GhosttyNative.ghostty_render_state_row_cells_free(cellIter);
-        GhosttyNative.ghostty_render_state_row_iterator_free(rowIter);
-        return us;
+        finally
+        {
+            if (cellIter != IntPtr.Zero) GhosttyNative.ghostty_render_state_row_cells_free(cellIter);
+            if (rowIter != IntPtr.Zero) GhosttyNative.ghostty_render_state_row_iterator_free(rowIter);
+            if (state != IntPtr.Zero) GhosttyNative.ghostty_render_state_free(state);
+            GhosttyNative.ghostty_terminal_free(terminal);
+        }
     }
 
     private static double RustFrameRound(byte[] line, int frames, bool readCells, out double allocPerFrame)
@@ -329,18 +340,18 @@ internal static unsafe class Program
             }
         }
 
-        Emit("keys/legacy-SendKey", "ns/key", Median(legacy), "lower", Spread(legacy));
-        Emit("keys/csharp-wrapper-SendKey", "ns/key", Median(rustWrapper), "lower", Spread(rustWrapper));
+        Emit("keys/wrapper-SendKey", "ns/key", Median(legacy), "lower", Spread(legacy));
+        Emit("keys/rust-session-SendKey", "ns/key", Median(rustWrapper), "lower", Spread(rustWrapper));
     }
 
     private static double MeasureLegacyKeys(int key, byte[] utf8, int count)
     {
         var platform = new BenchPlatform();
-        using var session = new TerminalSession(platform) { Post = action => action() };
+        using var session = new GuiCoreTerminalSession(platform) { Post = action => action() };
         session.Start(string.Empty, "/tmp", 80, 24, new CellMetrics(8, 16), null, "xterm-256color", "", "none", ShellIntegrationFeatures.Default);
         long start = Stopwatch.GetTimestamp();
         for (int i = 0; i < count; i++)
-            session.SendKey(key, 0, utf8, GhosttyNative.KEY_ACTION_PRESS, (uint)'a');
+            session.SendKey(key, 0, utf8, (int)GuiCoreConstants.KeyActionPress, (uint)'a');
         double sec = (Stopwatch.GetTimestamp() - start) / (double)Stopwatch.Frequency;
         return sec * 1_000_000_000.0 / count;
     }
@@ -375,20 +386,20 @@ internal static unsafe class Program
         var rustTimes = new List<double>();
         ulong expectedTotal = 0;
 
-        // Pre-create 7 independent legacy sessions so each timed run gets a fresh search cache.
-        var legacySessions = new List<(TerminalSession S, BenchPlatform P)>();
+        // Pre-create 7 independent wrapper sessions so each timed run gets a fresh search cache.
+        var wrapperSessions = new List<(GuiCoreTerminalSession S, BenchPlatform P)>();
         for (int i = 0; i < 8; i++)
         {
             var platform = new BenchPlatform();
-            var session = new TerminalSession(platform) { Post = a => a() };
+            var session = new GuiCoreTerminalSession(platform) { Post = a => a() };
             session.Start(string.Empty, "/tmp", 200, 50, new CellMetrics(8, 16), null, "xterm-256color", "", "none", ShellIntegrationFeatures.Default);
             session.SetScrollbackLimit(128UL * 1024 * 1024);
             for (int j = 0; j < chunks.Length; j++) platform.Pty.Last!.Emit(chunks[j]);
-            legacySessions.Add((session, platform));
+            wrapperSessions.Add((session, platform));
         }
-        for (int i = 0; i < legacySessions.Count; i++)
+        for (int i = 0; i < wrapperSessions.Count; i++)
         {
-            var s = legacySessions[i].S;
+            var s = wrapperSessions[i].S;
             long start = Stopwatch.GetTimestamp();
             s.SearchSetNeedle("NEEDLE_XYZ");
             int guard = 0;
@@ -429,10 +440,10 @@ internal static unsafe class Program
             s.Dispose();
         }
 
-        Console.WriteLine($"PARITY|search-total|legacy={expectedTotal}|rust={rustTotal}");
+        Console.WriteLine($"PARITY|search-total|wrapper={expectedTotal}|rust={rustTotal}");
         if (expectedTotal != rustTotal)
-            throw new InvalidOperationException($"Search match total mismatch: legacy {expectedTotal}, rust {rustTotal}");
-        Emit("search/legacy-scan-to-complete", "ms", Median(legacyTimes), "lower", Spread(legacyTimes));
+            throw new InvalidOperationException($"Search match total mismatch: wrapper {expectedTotal}, rust {rustTotal}");
+        Emit("search/wrapper-scan-to-complete", "ms", Median(legacyTimes), "lower", Spread(legacyTimes));
         Emit("search/rust-scan-to-complete", "ms", Median(rustTimes), "lower", Spread(rustTimes));
     }
 
@@ -445,26 +456,28 @@ internal static unsafe class Program
             sb.Append("line ").Append(i).Append(" \u001b[32mstatus-ok\u001b[0m payload content for snapshot test\r\n");
         byte[] corpus = Encoding.UTF8.GetBytes(sb.ToString());
 
-        var legacyEnc = new List<double>();
-        var legacyFmt = new List<double>();
+        var rawEnc = new List<double>();
+        var rawFmt = new List<double>();
         var rustEnc = new List<double>();
         var rustFmt = new List<double>();
-        int legacySnapLen = 0, rustSnapLen = 0;
+        int rawSnapLen = 0, rustSnapLen = 0;
 
-        var platform = new BenchPlatform();
-        using (var session = new TerminalSession(platform) { Post = a => a() })
+        IntPtr terminal = IntPtr.Zero;
+        GhosttyNative.ghostty_terminal_new(IntPtr.Zero, out terminal, 120, 40);
+        nuint limit = (nuint)(128UL * 1024 * 1024);
+        GhosttyNative.ghostty_terminal_set(terminal, GhosttyNative.OPT_SCROLLBACK_MAX_BYTES, &limit);
+        try
         {
-            session.Start(string.Empty, "/tmp", 120, 40, new CellMetrics(8, 16), null, "xterm-256color", "", "none", ShellIntegrationFeatures.Default);
-            session.SetScrollbackLimit(128UL * 1024 * 1024);
-            platform.Pty.Last!.Emit(corpus);
-            byte[] sample = EncodeRawSnapshot(session.Terminal);
-            legacySnapLen = sample.Length;
-            string legacyVt = SnapshotVt.Format(sample) ?? "";
+            fixed (byte* corpusPtr = corpus)
+                GhosttyNative.ghostty_terminal_vt_write(terminal, corpusPtr, (nuint)corpus.Length);
+            byte[] sample = EncodeRawSnapshot(terminal);
+            rawSnapLen = sample.Length;
+            string rawVt = SnapshotVt.Format(sample) ?? "";
 
             for (int r = 0; r < 10; r++)
             {
                 long start = Stopwatch.GetTimestamp();
-                byte[] bytes = EncodeRawSnapshot(session.Terminal);
+                byte[] bytes = EncodeRawSnapshot(terminal);
                 double encMs = (Stopwatch.GetTimestamp() - start) / (double)Stopwatch.Frequency * 1000.0;
                 GC.KeepAlive(bytes.Length);
 
@@ -473,8 +486,12 @@ internal static unsafe class Program
                 double fmtMs = (Stopwatch.GetTimestamp() - start) / (double)Stopwatch.Frequency * 1000.0;
                 GC.KeepAlive(text != null ? text.Length : 0);
 
-                if (r >= 2) { legacyEnc.Add(encMs); legacyFmt.Add(fmtMs); }
+                if (r >= 2) { rawEnc.Add(encMs); rawFmt.Add(fmtMs); }
             }
+        }
+        finally
+        {
+            GhosttyNative.ghostty_terminal_free(terminal);
         }
 
         using (var session = new GuiCoreSession(cols: 120, rows: 40))
@@ -500,10 +517,10 @@ internal static unsafe class Program
             }
         }
 
-        Console.WriteLine($"PARITY|snapshot-bytes|legacy={legacySnapLen}|rust={rustSnapLen}");
-        Emit("snapshot/legacy-encode-mem", "ms", Median(legacyEnc), "lower", Spread(legacyEnc));
+        Console.WriteLine($"PARITY|snapshot-bytes|raw={rawSnapLen}|rust={rustSnapLen}");
+        Emit("snapshot/raw-encode-mem", "ms", Median(rawEnc), "lower", Spread(rawEnc));
         Emit("snapshot/rust-encode-mem", "ms", Median(rustEnc), "lower", Spread(rustEnc));
-        Emit("snapshot/legacy-to-vt", "ms", Median(legacyFmt), "lower", Spread(legacyFmt));
+        Emit("snapshot/raw-to-vt", "ms", Median(rawFmt), "lower", Spread(rawFmt));
         Emit("snapshot/rust-to-vt", "ms", Median(rustFmt), "lower", Spread(rustFmt));
     }
 
@@ -530,7 +547,7 @@ internal static unsafe class Program
 
     private static void RunMemoryChildren()
     {
-        foreach (string mode in new[] { "legacy", "rust" })
+        foreach (string mode in new[] { "wrapper", "rust" })
         {
             string proc = Environment.ProcessPath ?? string.Empty;
             ProcessStartInfo psi;
@@ -572,10 +589,10 @@ internal static unsafe class Program
         double seconds;
         long managedAlloc;
 
-        if (mode == "legacy")
+        if (mode == "wrapper")
         {
             var platform = new BenchPlatform();
-            var session = new TerminalSession(platform) { Post = a => a() };
+            var session = new GuiCoreTerminalSession(platform) { Post = a => a() };
             session.Start(string.Empty, "/tmp", 200, 50, new CellMetrics(8, 16), null, "xterm-256color", "", "none", ShellIntegrationFeatures.Default);
             session.SetScrollbackLimit(16UL * 1024 * 1024);
             BenchPty pty = platform.Pty.Last!;
@@ -602,7 +619,7 @@ internal static unsafe class Program
             double rssAfterDispose = RssMb();
 
             Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                $"MEM|legacy|{rssBefore:F1}|{rssAfterFeed:F1}|{rssAfterGc:F1}|{rssAfterDispose:F1}|{managedAlloc / (1024.0 * 1024.0):F2}|{seconds * 1000:F1}"));
+                $"MEM|wrapper|{rssBefore:F1}|{rssAfterFeed:F1}|{rssAfterGc:F1}|{rssAfterDispose:F1}|{managedAlloc / (1024.0 * 1024.0):F2}|{seconds * 1000:F1}"));
             GC.KeepAlive(chunks);
             return;
         }

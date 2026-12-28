@@ -51,6 +51,7 @@ fn native_size_option_answers_xtwinops_once_with_pixel_geometry() {
         userdata: 0,
         on_wake: None,
         write_output: Some(capture_write),
+        ..SessionCallbacks::default()
     };
     let session = SessionCore::create(None, None, SessionOptions::default(), callbacks).unwrap();
     session.feed_vt(b"\x1b[14t").unwrap();
@@ -67,8 +68,12 @@ fn native_size_option_answers_xtwinops_once_with_pixel_geometry() {
     let direct_da = collect_direct_replies(b"\x1b[c");
     assert!(!session_da.is_empty());
     assert_eq!(
-        session_da, direct_da,
-        "DA1 reply must match direct libghostty"
+        session_da, b"\x1b[?62;22;52c",
+        "DA1 reply must advertise the host clipboard feature"
+    );
+    assert_eq!(
+        direct_da, b"\x1b[?62;22c",
+        "direct libghostty without host callbacks omits the clipboard feature"
     );
     drop(session);
 }

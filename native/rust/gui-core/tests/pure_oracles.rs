@@ -23,7 +23,7 @@ use gui_core::theme::{self, TerminalTheme};
 fn themes_root() -> PathBuf {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let root = manifest.join("../../..").canonicalize().unwrap();
-    root.join("Gui/Gui/Assets/Themes")
+    root.join("src/Gui/Assets/Themes")
 }
 
 fn collect_bundled_themes() -> Vec<(String, bool, PathBuf)> {

@@ -17,7 +17,7 @@ namespace Gui.PerfTests;
 /// Release performance regression harness for the libghostty-vt pipeline the app drives:
 /// terminal parsing, the render-state walk that runs once per painted frame, and scrollback
 /// trimming. It is headless on purpose: the shipped P/Invoke declarations are compiled in and
-/// exercised through the same calls TerminalSession and TerminalRenderer make, so a regression
+/// exercised through the same calls GuiCoreTerminalSession and TerminalRenderer make, so a regression
 /// in the hot path is measured without a WinUI window, a compositor or a GPU in the way.
 ///
 /// Run:      dotnet run --project tests/Gui.PerfTests -c Release
@@ -396,7 +396,7 @@ internal static class Program
 
         for (DirectoryInfo? dir = new(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            string sourceTree = Path.Combine(dir.FullName, "Gui", "Gui", "native", "x64", DllName);
+            string sourceTree = Path.Combine(dir.FullName, "src", "Gui", "native", "x64", DllName);
             if (File.Exists(sourceTree)) return sourceTree;
 
             string besideExe = Path.Combine(dir.FullName, DllName);

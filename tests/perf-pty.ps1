@@ -120,9 +120,9 @@ Write-Detail "emitter      $emitExe"
 
 if (-not $GuiExe) {
     $candidates = @(
-        (Join-Path $repo 'Gui/Gui/bin/x64/Release/net10.0-windows10.0.19041.0/win-x64/Gui.exe'),
-        (Join-Path $repo 'Gui/Gui/bin/x64/Debug/net10.0-windows10.0.19041.0/win-x64/Gui.exe'),
-        (Join-Path ${env:ProgramFiles} 'Gui/Gui.exe')
+        (Join-Path $repo 'src/Gui/bin/x64/Release/net10.0-windows10.0.19041.0/win-x64/Gui.exe'),
+        (Join-Path $repo 'src/Gui/bin/x64/Debug/net10.0-windows10.0.19041.0/win-x64/Gui.exe'),
+        (Join-Path ${env:ProgramFiles} 'src/Gui.exe')
     )
     foreach ($c in $candidates) { if (Test-Path $c) { $GuiExe = $c; break } }
 }

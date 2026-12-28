@@ -4,22 +4,22 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
-  <Project Path="Gui/Gui.Core/Gui.Core.csproj">
+  <Project Path="src/Gui.Core/Gui.Core.csproj">
     <Platform Solution="*|ARM64" Project="AnyCPU" />
     <Platform Solution="*|x64" Project="AnyCPU" />
     <Platform Solution="*|x86" Project="AnyCPU" />
   </Project>
-  <Project Path="Gui/Gui.Windows/Gui.Windows.csproj">
+  <Project Path="src/Gui.Windows/Gui.Windows.csproj">
     <Platform Solution="*|ARM64" Project="AnyCPU" />
     <Platform Solution="*|x64" Project="AnyCPU" />
     <Platform Solution="*|x86" Project="AnyCPU" />
   </Project>
-  <Project Path="Gui/Gui/Gui.csproj">
+  <Project Path="src/Gui/Gui.csproj">
     <Platform Solution="*|ARM64" Project="ARM64" />
     <Platform Solution="*|x64" Project="x64" />
     <Platform Solution="*|x86" Project="x86" />
   </Project>
-  <Project Path="Gui/Gui.Cli/Gui.Cli.csproj">
+  <Project Path="src/Gui.Cli/Gui.Cli.csproj">
     <Platform Solution="*|ARM64" Project="ARM64" />
     <Platform Solution="*|x64" Project="x64" />
     <Platform Solution="*|x86" Project="x86" />

@@ -15,20 +15,32 @@ https://github.com/user-attachments/assets/b5013ff2-d1bd-45a0-a6ec-2fb226c59656
 - Windows 10 1809（17763）及以上，x64 或 ARM64
 - 安装包是自包含的：Native AOT 已把 .NET 10 运行时链接进 Gui.exe
 
+## 目录
+
+```text
+src/          C# 共享层、Windows 应用与平台库、CLI、macOS 应用
+native/       Rust 核心、C ABI 头文件、Swift 核心绑定与 C 测试
+scripts/      安装包构建入口和原生依赖下载脚本
+tests/        C# 测试项目和 Windows UI 回归脚本
+installer/    Inno Setup 定义与安装资源
+docs/         功能说明
+site/         文档网站
+```
+
 ## 构建
 
 ```bash
 # 应用（发布版加 -c Release）
-dotnet build Gui/Gui/Gui.csproj -p:Platform=x64
-Gui/Gui/bin/x64/Debug/net10.0-windows10.0.19041.0/win-x64/Gui.exe
+dotnet build src/Gui/Gui.csproj -p:Platform=x64
+src/Gui/bin/x64/Debug/net10.0-windows10.0.19041.0/win-x64/Gui.exe
 
-# 原生内核：官方预编译的 libghostty-vt DLL，入库在 Gui/Gui/native/{x64,ARM64}；
+# 原生内核：官方预编译的 libghostty-vt DLL，入库在 src/Gui/native/{x64,ARM64}；
 # 换版本时重新安装
-./native/get-ghostty-vt.ps1
+./scripts/native/get-ghostty-vt.ps1
 
 # 安装包：测试 + 发布 + Inno Setup -> dist/Gui-<version>-<arch>-setup.exe（自包含 AOT）；
 # -Platform x64,ARM64 两个架构一起打包；-Variant lite 仍可按需产出旧的框架依赖包
-./build-installer.ps1 0.1.0
+./scripts/build-installer.ps1 0.1.0
 ```
 
 ## 测试
@@ -62,8 +74,8 @@ Gui 与 Ghostty 项目没有隶属关系，也未获其背书。
 
 | 组件 | 许可 |
 | --- | --- |
-| libghostty-vt（`Gui/Gui/native/*/ghostty-vt.dll`） | MIT，官方 Windows 预编译包 |
-| ConPTY（`native/*/conpty/`） | MIT，见 `ConPTY-LICENSE.txt` |
+| libghostty-vt（`src/Gui/native/*/ghostty-vt.dll`） | MIT，官方 Windows 预编译包 |
+| ConPTY（`src/Gui/native/*/conpty/`） | MIT，见 `ConPTY-LICENSE.txt` |
 | Symbols Nerd Font | MIT，见 `Assets/Fonts/SymbolsNerdFont-LICENSE.txt` |
 | 内置主题 | Ghostty 主题集，MIT，见 `Assets/Themes/CREDITS.md` |
 | 安装程序简体中文消息（`installer/languages/`） | MIT，见目录中的许可文件 |

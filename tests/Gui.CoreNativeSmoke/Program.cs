@@ -38,6 +38,7 @@ internal static class Program
             if (!pureOnly)
             {
                 RunStep("Headless session FeedVt/frame/selection/link/snapshot", HeadlessSessionChecks);
+                RunStep("Callback clear and callback-internal dispose lifecycle", CallbackLifecycleChecks);
                 RunStep("Wave-2 M1 session extensions (enquiry/color report/OSC52/7501/owner)", Wave2Tests.RunSessionExtensions);
 #if WINDOWS
                 RunStep("Windows ConPTY via AttachPtyProcess", WindowsPtyChecks);
@@ -91,6 +92,37 @@ internal static class Program
         string quoted = GuiCorePure.QuotePosixPath("/tmp/quote test");
         LayoutChecks.Require(quoted.Contains("/tmp/quote test") || quoted.Contains('\''),
             $"POSIX quote result looks wrong: {quoted}");
+
+        // Design palettes come from the Rust core: the light base16 and the generated
+        // index 16, and the dark Ghostty default palette.
+        var darkPalette = new Gui.Term.Rgb[256];
+        GuiCorePalette.DesignPalette(false, darkPalette);
+        LayoutChecks.Require(darkPalette[0] == new Gui.Term.Rgb(29, 31, 33) &&
+            darkPalette[1] == new Gui.Term.Rgb(204, 102, 102) &&
+            darkPalette[15] == new Gui.Term.Rgb(234, 234, 234),
+            $"Dark design palette unexpected: {darkPalette[0]} {darkPalette[1]} {darkPalette[15]}");
+        var lightPalette = new Gui.Term.Rgb[256];
+        GuiCorePalette.DesignPalette(true, lightPalette);
+        LayoutChecks.Require(lightPalette[0] == new Gui.Term.Rgb(36, 41, 47) &&
+            lightPalette[15] == new Gui.Term.Rgb(36, 41, 47) &&
+            lightPalette[16] == new Gui.Term.Rgb(36, 41, 47),
+            $"Light design palette unexpected: {lightPalette[0]} {lightPalette[15]} {lightPalette[16]}");
+
+        var defaultPalette = new Gui.Term.Rgb[256];
+        GuiCorePalette.DefaultPalette(defaultPalette);
+        LayoutChecks.Require(defaultPalette[1] == new Gui.Term.Rgb(204, 102, 102) &&
+            defaultPalette[196] == new Gui.Term.Rgb(255, 0, 0),
+            $"Default palette unexpected: {defaultPalette[1]} {defaultPalette[196]}");
+
+        var skip = new GuiCorePaletteMask();
+        skip.Set(4);
+        var generated = new Gui.Term.Rgb[256];
+        GuiCorePalette.Generate(lightPalette, skip, new Gui.Term.Rgb(255, 255, 255),
+            new Gui.Term.Rgb(36, 41, 47), false, generated);
+        LayoutChecks.Require(generated[4] == lightPalette[4],
+            $"Palette generate must keep the skipped entry: {generated[4]}");
+        LayoutChecks.Require(Math.Abs(GuiCorePalette.PerceivedLuminance(new Gui.Term.Rgb(255, 255, 255)) - 1.0) < 1e-9,
+            "Perceived luminance of white must be 1.0.");
     }
 
     private static void ConfigChecks()
@@ -144,6 +176,59 @@ internal static class Program
         int invalidRelease = GuiCoreNative.gui_config_release(999999);
         LayoutChecks.Require(invalidRelease == GuiCoreStatus.InvalidHandle,
             $"Expected INVALID_HANDLE ({GuiCoreStatus.InvalidHandle}) from releasing bogus handle, got {invalidRelease}.");
+    }
+
+    private static void CallbackLifecycleChecks()
+    {
+        using (var session = new GuiCoreSession(cols: 80, rows: 24))
+        {
+            int wakes = 0;
+            session.Wake += _ => Interlocked.Increment(ref wakes);
+            session.FeedVt("wake\r\n");
+            LayoutChecks.Require(wakes > 0, "Wake callback did not fire.");
+            session.ClearCallbacks();
+            int afterClear = wakes;
+            session.FeedVt("after-clear\r\n");
+            LayoutChecks.Require(wakes == afterClear, "Wake callback fired after ClearCallbacks.");
+        }
+
+        var disposedInCallback = new ManualResetEventSlim(false);
+        var session2 = new GuiCoreSession(cols: 80, rows: 24);
+        session2.Wake += _ =>
+        {
+            session2.Dispose();
+            disposedInCallback.Set();
+        };
+        session2.FeedVt("dispose-in-callback\r\n");
+        LayoutChecks.Require(disposedInCallback.Wait(2000), "Dispose inside callback deadlocked.");
+        bool threw = false;
+        try
+        {
+            session2.FeedVt("after-dispose");
+        }
+        catch (ObjectDisposedException)
+        {
+            threw = true;
+        }
+        LayoutChecks.Require(threw, "FeedVt after callback-internal Dispose must reject new calls.");
+        Thread.Sleep(100);
+
+        var clearedInCallback = new ManualResetEventSlim(false);
+        int callbackWakes = 0;
+        var session3 = new GuiCoreSession(cols: 80, rows: 24);
+        session3.Wake += _ =>
+        {
+            Interlocked.Increment(ref callbackWakes);
+            session3.ClearCallbacks();
+            clearedInCallback.Set();
+        };
+        session3.FeedVt("clear-in-callback\r\n");
+        LayoutChecks.Require(clearedInCallback.Wait(2000), "ClearCallbacks inside callback deadlocked or threw.");
+        int beforeClear = Volatile.Read(ref callbackWakes);
+        session3.FeedVt("after-clear-in-callback\r\n");
+        LayoutChecks.Require(Volatile.Read(ref callbackWakes) == beforeClear,
+            "Wake callback fired after callback-internal ClearCallbacks.");
+        session3.Dispose();
     }
 
     private static void HeadlessSessionChecks()

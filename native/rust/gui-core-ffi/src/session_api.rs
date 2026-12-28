@@ -30,7 +30,24 @@ pub struct RawGuiCallbacks {
     pub userdata: *mut c_void,
     pub on_wake: Option<unsafe extern "C" fn(*mut c_void, u64)>,
     pub write_output: Option<unsafe extern "C" fn(*mut c_void, *const u8, usize)>,
+    pub clipboard_read: Option<gui_core::vt::bridge::GuiClipboardReadHostFn>,
+    pub clipboard_write: Option<gui_core::vt::bridge::GuiClipboardWriteHostFn>,
 }
+
+/// Legacy 32-byte `GuiCallbacks` prefix (no clipboard callbacks). Kept separate
+/// so a caller passing only the prefix never causes a full-struct read.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RawGuiCallbacksPrefix {
+    struct_size: u32,
+    version: u32,
+    userdata: *mut c_void,
+    on_wake: Option<unsafe extern "C" fn(*mut c_void, u64)>,
+    write_output: Option<unsafe extern "C" fn(*mut c_void, *const u8, usize)>,
+}
+
+const _: () = assert!(std::mem::size_of::<RawGuiCallbacks>() == 48);
+const _: () = assert!(std::mem::size_of::<RawGuiCallbacksPrefix>() == 32);
 
 #[repr(C)]
 pub struct RawGuiPngDecoder {
@@ -91,7 +108,7 @@ mod layout_tests {
         assert_eq!(std::mem::size_of::<GuiScrollbar>(), 24);
         assert_eq!(std::mem::size_of::<GuiFrameRow>(), 32);
         assert_eq!(std::mem::size_of::<GuiFrameCell>(), 32);
-        assert_eq!(std::mem::size_of::<GuiImagePlacement>(), 80);
+        assert_eq!(std::mem::size_of::<GuiImagePlacement>(), 88);
         assert_eq!(std::mem::size_of::<GuiFrameView>(), 168);
         assert_eq!(std::mem::offset_of!(GuiFrameView, row_items), 136);
         assert_eq!(std::mem::offset_of!(GuiFrameView, cell_items), 144);
@@ -100,8 +117,155 @@ mod layout_tests {
         assert_eq!(std::mem::size_of::<GuiEvent>(), 40);
         assert_eq!(std::mem::size_of::<GuiEventsView>(), 40);
         assert_eq!(std::mem::offset_of!(GuiEventsView, events), 24);
-        assert_eq!(std::mem::size_of::<RawGuiCallbacks>(), 32);
+        assert_eq!(std::mem::size_of::<RawGuiCallbacks>(), 48);
         assert_eq!(std::mem::size_of::<RawGuiPngDecoder>(), 24);
+    }
+}
+
+#[cfg(test)]
+mod callback_contract_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
+    use std::sync::Mutex;
+
+    struct SelfClearState {
+        handle: Mutex<u64>,
+        calls: AtomicUsize,
+        status: AtomicI32,
+    }
+
+    unsafe extern "C" fn self_clear_wake(userdata: *mut c_void, _revision: u64) {
+        let state = &*(userdata as *const SelfClearState);
+        state.calls.fetch_add(1, Ordering::SeqCst);
+        let handle = *state.handle.lock().unwrap();
+        let status = gui_session_clear_callbacks(handle);
+        state.status.store(status, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn clear_callbacks_reports_pending_then_ok_completion() {
+        unsafe {
+            let state = Box::new(SelfClearState {
+                handle: Mutex::new(0),
+                calls: AtomicUsize::new(0),
+                status: AtomicI32::new(-1),
+            });
+            let mut callbacks = RawGuiCallbacks {
+                struct_size: std::mem::size_of::<RawGuiCallbacks>() as u32,
+                version: 1,
+                userdata: (&*state as *const SelfClearState) as *mut c_void,
+                on_wake: Some(self_clear_wake),
+                write_output: None,
+                clipboard_read: None,
+                clipboard_write: None,
+            };
+            let mut handle = 0u64;
+            assert_eq!(
+                gui_session_create(0, ptr::null(), 0, 80, 24, &callbacks, &mut handle),
+                crate::STATUS_OK
+            );
+            *state.handle.lock().unwrap() = handle;
+            assert_eq!(gui_session_feed_vt(handle, b"first".as_ptr(), 5), crate::STATUS_OK);
+            assert_eq!(state.calls.load(Ordering::SeqCst), 1);
+            assert_eq!(
+                state.status.load(Ordering::SeqCst),
+                crate::STATUS_PENDING,
+                "callback-internal clear must report deferred cleanup"
+            );
+            // The callback has returned; calling clear outside reports completion.
+            assert_eq!(gui_session_clear_callbacks(handle), crate::STATUS_OK);
+            assert_eq!(gui_session_feed_vt(handle, b"second".as_ptr(), 6), crate::STATUS_OK);
+            assert_eq!(state.calls.load(Ordering::SeqCst), 1);
+            assert_eq!(gui_session_release(handle), crate::STATUS_OK);
+            // Keep the callback struct addressable while the test state is alive.
+            callbacks.version = 1;
+        }
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct LegacyCallbacksPrefix {
+        struct_size: u32,
+        version: u32,
+        userdata: *mut c_void,
+        on_wake: Option<unsafe extern "C" fn(*mut c_void, u64)>,
+        write_output: Option<unsafe extern "C" fn(*mut c_void, *const u8, usize)>,
+    }
+
+    const _: () = assert!(std::mem::size_of::<LegacyCallbacksPrefix>() == 32);
+
+    #[derive(Default)]
+    struct PrefixCounts {
+        wake: AtomicUsize,
+        write: AtomicUsize,
+    }
+
+    unsafe extern "C" fn prefix_wake(userdata: *mut c_void, _revision: u64) {
+        let counts = &*(userdata as *const PrefixCounts);
+        counts.wake.fetch_add(1, Ordering::SeqCst);
+    }
+
+    unsafe extern "C" fn prefix_write(userdata: *mut c_void, _data: *const u8, _len: usize) {
+        let counts = &*(userdata as *const PrefixCounts);
+        counts.write.fetch_add(1, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn legacy_prefix_callbacks_read_only_covered_fields() {
+        unsafe {
+            let counts = Box::new(PrefixCounts::default());
+            let prefix = LegacyCallbacksPrefix {
+                struct_size: 32,
+                version: 1,
+                userdata: (&*counts as *const PrefixCounts) as *mut c_void,
+                on_wake: Some(prefix_wake),
+                write_output: Some(prefix_write),
+            };
+            let mut handle = 0u64;
+            assert_eq!(
+                gui_session_create(
+                    0,
+                    ptr::null(),
+                    0,
+                    80,
+                    24,
+                    (&prefix as *const LegacyCallbacksPrefix).cast::<RawGuiCallbacks>(),
+                    &mut handle,
+                ),
+                crate::STATUS_OK
+            );
+            assert_eq!(gui_session_feed_vt(handle, b"x".as_ptr(), 1), crate::STATUS_OK);
+            assert!(counts.wake.load(Ordering::SeqCst) > 0);
+            assert_eq!(gui_session_write_input(handle, b"y".as_ptr(), 1), crate::STATUS_OK);
+            assert!(counts.write.load(Ordering::SeqCst) > 0);
+            // OSC 52 still works without reading past the 32-byte prefix.
+            let osc = b"\x1b]52;c;aGVsbG8=\x1b\\";
+            assert_eq!(gui_session_feed_vt(handle, osc.as_ptr(), osc.len()), crate::STATUS_OK);
+            assert_eq!(gui_session_release(handle), crate::STATUS_OK);
+        }
+    }
+
+    #[test]
+    fn undersized_callbacks_header_is_rejected_without_full_read() {
+        unsafe {
+            // Only four bytes are valid here; the function must inspect struct_size
+            // and reject before reading the rest of a full GuiCallbacks.
+            let mut tiny_size: u32 = 31;
+            let mut handle = 0u64;
+            assert_eq!(
+                gui_session_create(
+                    0,
+                    ptr::null(),
+                    0,
+                    80,
+                    24,
+                    (&mut tiny_size as *mut u32).cast::<RawGuiCallbacks>(),
+                    &mut handle,
+                ),
+                crate::STATUS_INVALID_ARG
+            );
+            assert_eq!(handle, 0);
+        }
     }
 }
 
@@ -160,13 +324,14 @@ pub extern "C" fn gui_core_ghostty_version(dst: *mut u8, cap: usize, out_len: *m
 #[no_mangle]
 pub extern "C" fn gui_sys_set_png_decoder(decoder: *const RawGuiPngDecoder) -> i32 {
     run_api(|| unsafe {
-        let Some(d) = decoder.as_ref() else {
+        if decoder.is_null() {
             return Err(invalid_arg("decoder is null"));
-        };
-        if d.struct_size != 0 && (d.struct_size as usize) < std::mem::size_of::<RawGuiPngDecoder>()
-        {
+        }
+        let size = ptr::read_unaligned(decoder.cast::<u32>()) as usize;
+        if size != 0 && size < std::mem::size_of::<RawGuiPngDecoder>() {
             return Err(invalid_arg("decoder struct_size too small"));
         }
+        let d = ptr::read_unaligned(decoder);
         let Some(cb) = d.decode else {
             return Err(invalid_arg("decoder callback is null"));
         };
@@ -200,16 +365,30 @@ pub extern "C" fn gui_session_create(
         let cb = if callbacks.is_null() {
             SessionCallbacks::default()
         } else {
-            let raw = callbacks.as_ref().unwrap();
-            if raw.struct_size != 0
-                && (raw.struct_size as usize) < std::mem::size_of::<RawGuiCallbacks>()
-            {
+            // Read only struct_size first; callers may pass the 32-byte legacy
+            // prefix, so never form a full &RawGuiCallbacks from that memory.
+            let size = ptr::read_unaligned(callbacks.cast::<u32>()) as usize;
+            if size != 0 && size < std::mem::size_of::<RawGuiCallbacksPrefix>() {
                 return Err(invalid_arg("callbacks struct_size too small"));
             }
-            SessionCallbacks {
-                userdata: raw.userdata as usize,
-                on_wake: raw.on_wake,
-                write_output: raw.write_output,
+            if size == 0 || size >= std::mem::size_of::<RawGuiCallbacks>() {
+                let raw = ptr::read_unaligned(callbacks);
+                SessionCallbacks {
+                    userdata: raw.userdata as usize,
+                    on_wake: raw.on_wake,
+                    write_output: raw.write_output,
+                    clipboard_read: raw.clipboard_read,
+                    clipboard_write: raw.clipboard_write,
+                }
+            } else {
+                let prefix = ptr::read_unaligned(callbacks.cast::<RawGuiCallbacksPrefix>());
+                SessionCallbacks {
+                    userdata: prefix.userdata as usize,
+                    on_wake: prefix.on_wake,
+                    write_output: prefix.write_output,
+                    clipboard_read: None,
+                    clipboard_write: None,
+                }
             }
         };
         let options = SessionOptions {
@@ -256,8 +435,15 @@ pub extern "C" fn gui_session_release(handle: u64) -> i32 {
 #[no_mangle]
 pub extern "C" fn gui_session_clear_callbacks(handle: u64) -> i32 {
     run_api(|| {
-        get_session(handle)?.clear_callbacks();
-        Ok(())
+        let complete = get_session(handle)?.clear_callbacks();
+        if complete {
+            Ok(())
+        } else {
+            Err((
+                crate::STATUS_PENDING,
+                "callback cleanup deferred until in-flight callback returns".to_owned(),
+            ))
+        }
     })
 }
 

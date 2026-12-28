@@ -1,8 +1,10 @@
+use super::bindings::{GhosttyColorScheme, GhosttyDeviceAttributes, GhosttyTerminalProgressReport};
 use super::frame::EventRecord;
+use super::session::CallbackGate;
 use std::ffi::{c_char, c_int, c_void};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;
-use std::sync::{Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 pub const EVENT_OUTPUT_DIRTY: u32 = 1;
@@ -13,6 +15,8 @@ pub const EVENT_EXITED: u32 = 5;
 pub const EVENT_SEMANTIC_PROMPT: u32 = 6;
 pub const EVENT_CLIPBOARD_WRITE: u32 = 7;
 pub const EVENT_COMMAND_FINISHED: u32 = 8;
+pub const EVENT_RESET: u32 = 14;
+pub const EVENT_RENDER_HOLD: u32 = 15;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -175,6 +179,60 @@ pub struct RawClipboardReadReply {
     pub remember: bool,
 }
 
+#[repr(C)]
+pub struct GuiClipboardContent {
+    pub mime: RawString,
+    pub data: RawString,
+}
+
+#[repr(C)]
+pub struct GuiClipboardReadReq {
+    pub location: c_int,
+    pub mimes: *const RawString,
+    pub mimes_len: usize,
+    pub list: c_int,
+    pub name: RawString,
+    pub granted: c_int,
+    pub can_remember: c_int,
+}
+
+#[repr(C)]
+pub struct GuiClipboardReadReply {
+    pub result: c_int,
+    pub contents: *const GuiClipboardContent,
+    pub contents_len: usize,
+    pub available: *const RawString,
+    pub available_len: usize,
+    pub remember: c_int,
+}
+
+#[repr(C)]
+pub struct GuiClipboardWriteReq {
+    pub location: c_int,
+    pub contents: *const GuiClipboardContent,
+    pub contents_len: usize,
+    pub name: RawString,
+    pub granted: c_int,
+    pub can_remember: c_int,
+}
+
+#[repr(C)]
+pub struct GuiClipboardWriteReply {
+    pub result: c_int,
+    pub remember: c_int,
+}
+
+pub type GuiClipboardReadHostFn = unsafe extern "C" fn(
+    *mut c_void,
+    *const GuiClipboardReadReq,
+    *mut GuiClipboardReadReply,
+) -> i32;
+pub type GuiClipboardWriteHostFn = unsafe extern "C" fn(
+    *mut c_void,
+    *const GuiClipboardWriteReq,
+    *mut GuiClipboardWriteReply,
+) -> i32;
+
 const _: () = assert!(std::mem::size_of::<RawSizeReport>() == 12);
 const _: () = assert!(std::mem::size_of::<RawSemanticPrompt>() == 48);
 const _: () = assert!(std::mem::size_of::<RawClipboardContent>() == 32);
@@ -280,17 +338,31 @@ pub struct CallbackBridge {
     pub at_prompt: std::sync::atomic::AtomicBool,
     pub command_running: std::sync::atomic::AtomicBool,
     pub shell_integration_engaged: std::sync::atomic::AtomicBool,
+    pub semantic_prompt_active: std::sync::atomic::AtomicBool,
+    pub pending_prompt_row_mark: std::sync::atomic::AtomicBool,
+    pub prompt_row_ids: Mutex<Vec<u64>>,
+    pub command_start: Mutex<Option<std::time::Instant>>,
+    pub command_line: Mutex<Vec<u8>>,
     pub clipboard_write_allowed: std::sync::atomic::AtomicBool,
     pub clipboard_read_allowed: std::sync::atomic::AtomicBool,
     pub clipboard_text: Mutex<Vec<u8>>,
     pub enquiry: Mutex<EnquirySlot>,
     pub program_status: Mutex<ProgramStatusData>,
+    pub color_scheme: std::sync::atomic::AtomicI32,
+    pub xtversion: Mutex<EnquirySlot>,
     pub events: std::sync::Arc<EventHub>,
+    pub gate: Arc<CallbackGate>,
 }
 
 impl CallbackBridge {
     pub fn set_enquiry(&self, bytes: Vec<u8>) {
         let mut slot = self.enquiry.lock().unwrap_or_else(|e| e.into_inner());
+        let old = std::mem::replace(&mut slot.current, bytes);
+        slot.retired.push(old);
+    }
+
+    pub fn set_xtversion(&self, bytes: Vec<u8>) {
+        let mut slot = self.xtversion.lock().unwrap_or_else(|e| e.into_inner());
         let old = std::mem::replace(&mut slot.current, bytes);
         slot.retired.push(old);
     }
@@ -301,6 +373,7 @@ impl CallbackBridge {
         rows: u16,
         cell_w: u32,
         cell_h: u32,
+        gate: Arc<CallbackGate>,
     ) -> Self {
         Self {
             replies: Mutex::new(Vec::new()),
@@ -312,6 +385,11 @@ impl CallbackBridge {
             at_prompt: std::sync::atomic::AtomicBool::new(false),
             command_running: std::sync::atomic::AtomicBool::new(false),
             shell_integration_engaged: std::sync::atomic::AtomicBool::new(false),
+            semantic_prompt_active: std::sync::atomic::AtomicBool::new(false),
+            pending_prompt_row_mark: std::sync::atomic::AtomicBool::new(false),
+            prompt_row_ids: Mutex::new(Vec::new()),
+            command_start: Mutex::new(None),
+            command_line: Mutex::new(Vec::new()),
             clipboard_write_allowed: std::sync::atomic::AtomicBool::new(true),
             clipboard_read_allowed: std::sync::atomic::AtomicBool::new(false),
             clipboard_text: Mutex::new(Vec::new()),
@@ -320,7 +398,13 @@ impl CallbackBridge {
                 retired: Vec::new(),
             }),
             program_status: Mutex::new(ProgramStatusData::default()),
+            color_scheme: std::sync::atomic::AtomicI32::new(1),
+            xtversion: Mutex::new(EnquirySlot {
+                current: Vec::new(),
+                retired: Vec::new(),
+            }),
             events,
+            gate,
         }
     }
 
@@ -515,6 +599,8 @@ pub unsafe extern "C" fn on_semantic_prompt(
                 1 | 2 => {
                     b.at_prompt.store(true, Ordering::Relaxed);
                     b.command_running.store(false, Ordering::Relaxed);
+                    b.semantic_prompt_active.store(true, Ordering::Relaxed);
+                    b.pending_prompt_row_mark.store(true, Ordering::Relaxed);
                     if ev.kind == 1 {
                         let mut status = b.program_status.lock().unwrap_or_else(|e| e.into_inner());
                         if status.active && (status.state == 1 || status.state == 3) {
@@ -527,29 +613,44 @@ pub unsafe extern "C" fn on_semantic_prompt(
                 3 => {
                     b.at_prompt.store(false, Ordering::Relaxed);
                     b.command_running.store(true, Ordering::Relaxed);
+                    b.semantic_prompt_active.store(false, Ordering::Relaxed);
+                    *b.command_start.lock().unwrap_or_else(|e| e.into_inner()) =
+                        Some(std::time::Instant::now());
+                    *b.command_line.lock().unwrap_or_else(|e| e.into_inner()) =
+                        copy_raw_string(ev.command);
                 }
                 4 => {
                     b.at_prompt.store(false, Ordering::Relaxed);
                     b.command_running.store(false, Ordering::Relaxed);
+                    b.semantic_prompt_active.store(false, Ordering::Relaxed);
                 }
                 _ => {}
             }
             let code = if ev.has_exit_code { ev.exit_code } else { 0 };
             b.events.push(EventRecord {
                 kind: EVENT_SEMANTIC_PROMPT,
-                flags: if ev.has_exit_code { 1 } else { 0 },
+                flags: (if ev.has_exit_code { 1 } else { 0 })
+                    | ((ev.prompt_kind as u32 & 0x7FFF) << 1),
                 a: ev.kind as i64,
                 b: code as i64,
-                title: Vec::new(),
-                body: Vec::new(),
+                title: copy_raw_string(ev.command),
+                body: copy_raw_string(ev.error),
             });
             if ev.kind == 4 {
+                let duration_ms = b
+                    .command_start
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take()
+                    .map(|start| start.elapsed().as_millis() as i64)
+                    .unwrap_or(0);
+                let command = std::mem::take(&mut *b.command_line.lock().unwrap_or_else(|e| e.into_inner()));
                 b.events.push(EventRecord {
                     kind: EVENT_COMMAND_FINISHED,
                     flags: if ev.has_exit_code { 1 } else { 0 },
                     a: code as i64,
-                    b: 0,
-                    title: Vec::new(),
+                    b: duration_ms,
+                    title: command,
                     body: Vec::new(),
                 });
             }
@@ -564,12 +665,62 @@ pub unsafe extern "C" fn on_clipboard_write(
 ) {
     let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
         let Some(w) = write.as_ref() else { return };
-        let allowed = bridge(userdata)
-            .map(|b| {
-                b.clipboard_write_allowed
-                    .load(std::sync::atomic::Ordering::Relaxed)
-            })
-            .unwrap_or(false);
+        let Some(b) = bridge(userdata) else {
+            (w.reply)(
+                write,
+                &RawClipboardWriteReply {
+                    size: std::mem::size_of::<RawClipboardWriteReply>(),
+                    result: 1,
+                    remember: false,
+                },
+            );
+            return;
+        };
+        let mut handled = false;
+        b.gate.call(|cb| {
+            if let Some(host_fn) = cb.clipboard_write {
+                let req = GuiClipboardWriteReq {
+                    location: w.location,
+                    contents: w.contents as *const GuiClipboardContent,
+                    contents_len: w.contents_len,
+                    name: w.name,
+                    granted: if w.granted { 1 } else { 0 },
+                    can_remember: if w.can_remember { 1 } else { 0 },
+                };
+                let mut reply = GuiClipboardWriteReply {
+                    result: 1,
+                    remember: 0,
+                };
+                if host_fn(cb.userdata as *mut c_void, &req, &mut reply) != 0 {
+                    // Consume the host reply while the gate still counts this
+                    // callback in flight, so reply buffers cannot be released
+                    // between host return and terminal consumption.
+                    (w.reply)(
+                        write,
+                        &RawClipboardWriteReply {
+                            size: std::mem::size_of::<RawClipboardWriteReply>(),
+                            result: reply.result,
+                            remember: reply.remember != 0,
+                        },
+                    );
+                    b.events.push(EventRecord {
+                        kind: EVENT_CLIPBOARD_WRITE,
+                        flags: if reply.result == 0 { 1 } else { 0 },
+                        a: w.location as i64,
+                        b: 0,
+                        title: Vec::new(),
+                        body: Vec::new(),
+                    });
+                    handled = true;
+                }
+            }
+        });
+        if handled {
+            return;
+        }
+        let allowed = b
+            .clipboard_write_allowed
+            .load(std::sync::atomic::Ordering::Relaxed);
         let mut text = Vec::new();
         if !w.contents.is_null() && w.contents_len > 0 {
             let slice = std::slice::from_raw_parts(w.contents, w.contents_len);
@@ -598,16 +749,14 @@ pub unsafe extern "C" fn on_clipboard_write(
                 remember: false,
             },
         );
-        if let Some(b) = bridge(userdata) {
-            b.events.push(EventRecord {
-                kind: EVENT_CLIPBOARD_WRITE,
-                flags: if allowed { 1 } else { 0 },
-                a: w.location as i64,
-                b: text.len() as i64,
-                title: Vec::new(),
-                body: text,
-            });
-        }
+        b.events.push(EventRecord {
+            kind: EVENT_CLIPBOARD_WRITE,
+            flags: if allowed { 1 } else { 0 },
+            a: w.location as i64,
+            b: text.len() as i64,
+            title: Vec::new(),
+            body: text,
+        });
     }));
 }
 
@@ -618,36 +767,90 @@ pub unsafe extern "C" fn on_clipboard_read(
 ) {
     let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
         let Some(r) = read.as_ref() else { return };
-        if let Some(b) = bridge(userdata) {
-            if b.clipboard_read_allowed
-                .load(std::sync::atomic::Ordering::Relaxed)
-            {
-                let text = b.clipboard_text.lock().unwrap_or_else(|e| e.into_inner());
-                let mime = b"text/plain";
-                let content = RawClipboardContent {
-                    mime: RawString {
-                        ptr: mime.as_ptr(),
-                        len: mime.len(),
-                    },
-                    data: RawString {
-                        ptr: text.as_ptr(),
-                        len: text.len(),
-                    },
+        let Some(b) = bridge(userdata) else {
+            (r.reply)(
+                read,
+                &RawClipboardReadReply {
+                    size: std::mem::size_of::<RawClipboardReadReply>(),
+                    result: 1,
+                    contents: ptr::null(),
+                    contents_len: 0,
+                    available: ptr::null(),
+                    available_len: 0,
+                    remember: false,
+                },
+            );
+            return;
+        };
+        let mut handled = false;
+        b.gate.call(|cb| {
+            if let Some(host_fn) = cb.clipboard_read {
+                let req = GuiClipboardReadReq {
+                    location: r.location,
+                    mimes: r.mimes,
+                    mimes_len: r.mimes_len,
+                    list: if r.list { 1 } else { 0 },
+                    name: r.name,
+                    granted: if r.granted { 1 } else { 0 },
+                    can_remember: if r.can_remember { 1 } else { 0 },
                 };
-                (r.reply)(
-                    read,
-                    &RawClipboardReadReply {
-                        size: std::mem::size_of::<RawClipboardReadReply>(),
-                        result: 0,
-                        contents: &content,
-                        contents_len: 1,
-                        available: ptr::null(),
-                        available_len: 0,
-                        remember: false,
-                    },
-                );
-                return;
+                let mut reply = GuiClipboardReadReply {
+                    result: 1,
+                    contents: ptr::null(),
+                    contents_len: 0,
+                    available: ptr::null(),
+                    available_len: 0,
+                    remember: 0,
+                };
+                if host_fn(cb.userdata as *mut c_void, &req, &mut reply) != 0 {
+                    // Consume reply buffers before leaving the callback barrier.
+                    (r.reply)(
+                        read,
+                        &RawClipboardReadReply {
+                            size: std::mem::size_of::<RawClipboardReadReply>(),
+                            result: reply.result,
+                            contents: reply.contents as *const RawClipboardContent,
+                            contents_len: reply.contents_len,
+                            available: reply.available,
+                            available_len: reply.available_len,
+                            remember: reply.remember != 0,
+                        },
+                    );
+                    handled = true;
+                }
             }
+        });
+        if handled {
+            return;
+        }
+        if b.clipboard_read_allowed
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            let text = b.clipboard_text.lock().unwrap_or_else(|e| e.into_inner());
+            let mime = b"text/plain";
+            let content = RawClipboardContent {
+                mime: RawString {
+                    ptr: mime.as_ptr(),
+                    len: mime.len(),
+                },
+                data: RawString {
+                    ptr: text.as_ptr(),
+                    len: text.len(),
+                },
+            };
+            (r.reply)(
+                read,
+                &RawClipboardReadReply {
+                    size: std::mem::size_of::<RawClipboardReadReply>(),
+                    result: 0,
+                    contents: &content,
+                    contents_len: 1,
+                    available: ptr::null(),
+                    available_len: 0,
+                    remember: false,
+                },
+            );
+            return;
         }
         (r.reply)(
             read,
@@ -756,6 +959,42 @@ pub unsafe extern "C" fn on_desktop_notification(
     }));
 }
 
+pub unsafe extern "C" fn on_progress(
+    _term: *mut c_void,
+    userdata: *mut c_void,
+    report: *const GhosttyTerminalProgressReport,
+) {
+    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+        if let (Some(b), Some(rep)) = (bridge(userdata), report.as_ref()) {
+            b.events.push(EventRecord {
+                kind: 9,
+                flags: 0,
+                a: rep.state as i64,
+                b: rep.progress as i64,
+                title: Vec::new(),
+                body: Vec::new(),
+            });
+        }
+    }));
+}
+
+pub unsafe extern "C" fn on_reset(_term: *mut c_void, userdata: *mut c_void) {
+    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+        if let Some(b) = bridge(userdata) {
+            use std::sync::atomic::Ordering;
+            b.semantic_prompt_active.store(false, Ordering::Relaxed);
+            b.pending_prompt_row_mark.store(false, Ordering::Relaxed);
+            b.at_prompt.store(false, Ordering::Relaxed);
+            b.command_running.store(false, Ordering::Relaxed);
+            b.prompt_row_ids
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clear();
+            b.events.push(EventRecord::simple(EVENT_RESET, 0, 0));
+        }
+    }));
+}
+
 pub unsafe extern "C" fn on_resize_window(
     _term: *mut c_void,
     userdata: *mut c_void,
@@ -769,6 +1008,88 @@ pub unsafe extern "C" fn on_resize_window(
                 flags: req.tag as u32,
                 a: grid.columns as i64,
                 b: grid.rows as i64,
+                title: Vec::new(),
+                body: Vec::new(),
+            });
+        }
+    }));
+}
+
+pub unsafe extern "C" fn on_color_scheme(
+    _term: *mut c_void,
+    userdata: *mut c_void,
+    out: *mut GhosttyColorScheme,
+) -> bool {
+    catch_unwind(AssertUnwindSafe(|| unsafe {
+        if out.is_null() {
+            return false;
+        }
+        let scheme = bridge(userdata)
+            .map(|b| b.color_scheme.load(std::sync::atomic::Ordering::Relaxed))
+            .unwrap_or(1);
+        *out = scheme;
+        true
+    }))
+    .unwrap_or(false)
+}
+
+pub unsafe extern "C" fn on_device_attributes(
+    _term: *mut c_void,
+    _userdata: *mut c_void,
+    out: *mut GhosttyDeviceAttributes,
+) -> bool {
+    catch_unwind(AssertUnwindSafe(|| unsafe {
+        if out.is_null() {
+            return false;
+        }
+        let attrs = &mut *out;
+        attrs.primary.conformance_level = super::bindings::GHOSTTY_DA_CONFORMANCE_VT220 as u16;
+        attrs.primary.features[0] = super::bindings::GHOSTTY_DA_FEATURE_ANSI_COLOR as u16;
+        attrs.primary.features[1] = super::bindings::GHOSTTY_DA_FEATURE_CLIPBOARD as u16;
+        attrs.primary.num_features = 2;
+        attrs.secondary.device_type = super::bindings::GHOSTTY_DA_DEVICE_TYPE_VT220 as u16;
+        attrs.secondary.firmware_version = 10;
+        attrs.secondary.rom_cartridge = 0;
+        attrs.tertiary.unit_id = 0;
+        true
+    }))
+    .unwrap_or(false)
+}
+
+pub unsafe extern "C" fn on_xtversion(_term: *mut c_void, userdata: *mut c_void) -> RawString {
+    catch_unwind(AssertUnwindSafe(|| unsafe {
+        if let Some(b) = bridge(userdata) {
+            let slot = b.xtversion.lock().unwrap_or_else(|e| e.into_inner());
+            if !slot.current.is_empty() {
+                return RawString {
+                    ptr: slot.current.as_ptr(),
+                    len: slot.current.len(),
+                };
+            }
+        }
+        RawString {
+            ptr: ptr::null(),
+            len: 0,
+        }
+    }))
+    .unwrap_or(RawString {
+        ptr: ptr::null(),
+        len: 0,
+    })
+}
+
+pub unsafe extern "C" fn on_render_hold(
+    _term: *mut c_void,
+    userdata: *mut c_void,
+    held: bool,
+) {
+    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+        if let Some(b) = bridge(userdata) {
+            b.events.push(EventRecord {
+                kind: EVENT_RENDER_HOLD,
+                flags: if held { 1 } else { 0 },
+                a: 0,
+                b: 0,
                 title: Vec::new(),
                 body: Vec::new(),
             });
