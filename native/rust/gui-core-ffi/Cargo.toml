@@ -1,0 +1,12 @@
+[package]
+name = "gui-core-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "guicore"
+crate-type = ["cdylib", "staticlib"]
+
+[dependencies]
+gui-core = { path = "../gui-core" }

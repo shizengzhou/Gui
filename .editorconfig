@@ -56,3 +56,15 @@ dotnet_diagnostic.CA1816.severity = none
 
 [*.md]
 trim_trailing_whitespace = false
+
+[*.{rs,toml,h,c,swift,sh}]
+charset = utf-8
+end_of_line = lf
+
+[*.modulemap]
+charset = utf-8
+end_of_line = lf
+
+[Cargo.lock]
+charset = utf-8
+end_of_line = lf

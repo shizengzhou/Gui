@@ -841,6 +841,133 @@ styles are separate.
 Use a token instead of a literal when adding chrome text; the settings page keeps WinUI's
 `BodyTextBlockStyle` / `CaptionTextBlockStyle` so its content follows the platform type ramp.
 
+## Rust core (staged replacement for `Gui.Core`)
+
+A shared Rust core is being built under `native/rust/` so both Windows C# (P/Invoke, Native AOT)
+and macOS Swift (C module map) run the same terminal session and pure-logic implementations over
+official `libghostty-vt` 1.0.2. `libghostty-vt` itself is never rewritten; Rust owns the PTY,
+session lifecycle, libghostty calls, input encoding, selection/search, snapshots and immutable
+frame snapshots.
+
+Layout:
+
+| Path | Role |
+| --- | --- |
+| `native/rust/Cargo.toml` | Cargo workspace (`gui-core`, `gui-core-ffi`), `Cargo.lock` committed |
+| `native/rust/gui-core/` | Core `rlib`: pure modules (`color`, `theme`, `pending_output`, `clipboard`, `kitty_image_fit`, `key_remap`, `config_syntax` (203 schema keys' raw syntax), `shell_plan` (Unix bash/zsh/fish), plus wave 2: `modifier_keys`, `font_feature_tag`, `link_path`, `palette_search` (UTF-16 ranges), `launch_arguments`, `color_report`, `restore_text`) plus `pty/` (`openpty` + fork/setsid/execve Unix PTY) and `vt/` (`bindings.rs` full 209-function bindings, `session.rs`, `frame.rs`, `bridge.rs`, `raw.rs` re-exports) |
+| `native/rust/gui-core-ffi/` | `guicore` crate (`cdylib` + `staticlib`): handle registries, panic containment, all exported `gui_*` C functions |
+| `native/include/gui_core.h` (+ `gui_core_*_wave3.h` fragments) | Canonical C11 ABI header (main header `#include`s the wave-3 fragments; `build-xcframework.sh` copies all `native/include/*.h` into staging). Struct sizes/offsets are checked by clang `_Static_assert`, `Marshal.SizeOf/OffsetOf` in C# smoke, and Rust `size_of`/`offset_of` tests |
+| `native/apple/` | SwiftPM package `GuiCore` (`GuiCoreSession`, `GuiCoreFrame`, `GuiCoreConfig`) + `build-xcframework.sh` + `fetch-ghostty-vt-macos.sh` (official xcframework into git-ignored `Vendor/`) |
+| `Gui/Gui.Core/Native/` | C# `LibraryImport` + `[UnmanagedCallersOnly]` facades (`GuiCoreSession`, `GuiCoreFrame`, `GuiCoreConfig`, `GuiCorePure`, `GuiCoreTheme`) — still plain `net10.0`, UI-free, runs on both macOS and Windows |
+| `tests/Gui.CoreNativeSmoke/` | Standalone console smoke + random differential tests against legacy C# `Contrast`/`KittyImageFit`/`KeyRemapTable`/`ClipboardText` and real PTYs; runs JIT and Native AOT |
+
+Current milestone status (**M0 — runnable slice, WinUI not cut over yet**):
+
+- M0 (this branch): Rust session/PTY/frames/snapshot/selection/search, the pure modules above,
+  C ABI + C harness, Swift package, and C# facades all run end-to-end and pass tests. Windows MSBuild
+  (`native/rust/GuiCore.Native.targets`, imported by `Gui.csproj` and the smoke project) builds and
+  copies `guicore.dll` alongside `ghostty-vt.dll` on x64/ARM64; non-Windows and x86 skip automatically
+  unless forced. CI runs the C# smoke on real Windows ConPTY (`AttachPtyProcess`) and Native AOT.
+- M1 session extensions already implemented in Rust (tested on macOS, C# and Swift ABI): OSC 7501
+  program status (`gui_session_program_status` + text getters + `GUI_EVENT_PROGRAM_STATUS`, cleared
+  working/blocked on prompt start), OSC 9/777 desktop notifications (`kind 10`), CSI 8 t resize
+  requests (`kind 12`, `a = columns`, `b = rows`), ENQ `OPT_ENQUIRY` reply buffer, `osc-color-report-format`
+  rewrite/suppression of VT replies, Kitty animation tick (`gui_session_kitty_animation_tick`),
+  `set_owner_attached` 10 s ownerless grace (`set_owner_attached_with_grace` in Rust for tests), and
+  `restore_text::without_dividers` on snapshot restore. Remaining for M1 (needs Windows runtime):
+  bridge `TerminalRenderer` to `GuiFrameView` (row `hash` cache, Kitty texture cache keyed by
+  `(image_id, generation)`, host selection colors using `GUI_CELL_SELECTED`), cut `TerminalPane` over
+  behind a config flag, pass all PowerShell UI harnesses, make default and delete legacy
+  `TerminalSession.cs` / `GhosttyNative.cs`.
+- M2: wave-2/3 already ported `LaunchArguments`, `ModifierKeys`/`KeyRemap`, `TerminalKey`/`KeyMap`
+  (109 keys checked against `GHOSTTY_KEY_*`), full `Keybinds` (lines, sequences, named tables,
+  prefixes, Resolve/Step, Effective/Global, Format/Display — differentially tested against legacy
+  C# over tens of thousands of random probes), `KeybindEdit`, and `ActionCatalog` (all 89 rows and
+  7 groups). Still remaining in M2: full typed `Config` value resolution + codegen'd C# property
+  facade (`INotifyPropertyChanged` preserved), `ActionText`/`GlobalKeys`, and Settings domain logic.
+  XAML `Setting<T>`/`ICommand` shims stay thin in C#.
+- M3: waves 2–3 already ported `FontFeatureTag`, `Surrogates`, `EmojiPresentation`, `WideText`,
+  `FontFamilyChoice`/`FontStyleNames`/`FontLocale`, `ThemeNames`/`BackdropChoice`, `LinkPath` and
+  `PaletteSearch`. Still remaining in M3: remaining `Text` glyph tables (`BoxDrawing`/`BlockElements`/
+  `BuiltinGlyphs`), most of `Interaction`, `Strings`, `ThemeTokens`, window-state policy, IPC codec,
+  and `Gui.Cli` switching to the Rust config/key/theme engines.
+- M4: move surviving thin C# interop/property shims into `Gui.Native` (`net10.0`), delete
+  `Gui/Gui.Core` from `Gui.slnx` and disk, retarget `CoreBoundaryTests` to `Gui.Native`, and replace
+  `Gui.AbiTests` reflection checks with the Rust manifest + C ABI layout tests.
+
+C ABI and threading invariants (break these and you get use-after-free or deadlocks):
+
+- Handles are non-zero `uint64_t` IDs in per-type tables with explicit `refs` counts; registry
+  mutex is released before touching or dropping an `Arc`. `release` on an already released handle
+  returns `GUI_STATUS_INVALID_HANDLE` (never double-free).
+- `retain`/`release` map to session lifetime without killing shells on cross-window handoff;
+  PTY callbacks hold only `Weak<SessionCore>`, and `SessionCore::drop` stops PTY threads *before*
+  freeing terminal handles and drops the callback bridge *after* `ghostty_terminal_free`.
+- libghostty callbacks (`write_pty`, title, pwd, bell, size, semantic prompt, clipboard read/write)
+  never lock `vt` and never re-enter `vt_write` (libghostty forbids reentrancy). They only stage
+  bytes/events into `CallbackBridge` small mutexes and read/write geometry/prompt atomics. Staged
+  VT replies are flushed *after* `vt_write` returns and `vt` unlocks. `gui_session_clear_callbacks`
+  waits for in-flight host callbacks to finish so C# can free its `GCHandle` and Swift its box.
+- Frame lock split per `render.h`: lock `render` then `vt` -> `begin_update` + scrollbar/terminal
+  reads -> unlock `vt` -> `end_update` -> copy dense cells/strings/placements -> `clean` -> unlock
+  `render`. Lock order is always `render` before `vt`, never `vt` then `render` and never acquire
+  `render` inside `pump_lock` code paths while reversing order. Host callbacks (`on_wake`,
+  `write_output`) are invoked outside `vt`.
+- Size queries (`dst == NULL`) return `GUI_STATUS_OK` with `*out_len` set. For
+  `gui_session_drain_output_bytes` the query moves `local_output` into a per-session staging map and
+  only a successful non-null copy consumes it (so two-phase callers never drain twice on themselves). `config_get` uses
+  `SIZE_MAX` for last value (`gui-core-ffi` `config_api.rs`); `gui_session_search_step` takes
+  `forward != 0` for next and `0` for previous (scan itself runs to completion first).
+- Never strip XTWINOPS `CSI 14/16/18/19 t` in a host-side byte filter on Rust sessions: native
+  `OPT_SIZE` (7) answers them once with the session's pixel geometry. Native `OPT_SEMANTIC_PROMPT`
+  (43) drives `command_running` when `shell_integration_engaged` is true, falling back to PTY
+  foreground process group.
+- Kitty APC control data and payload are separated by `;`, and the terminal must have non-zero
+  cell pixel dimensions (set in `SessionCore::create` and `resize`) or placements are skipped.
+- POSIX PTY uses fork + `setsid` + `open(slave)` (not `posix_spawn` `POSIX_SPAWN_SETSID`, which on
+  macOS runs `setsid` after file actions and leaves no controlling terminal). Child only runs
+  async-signal-safe calls before `execve`. Shutdown joins reader via poll timeout before master
+  close to avoid fd reuse races, and reaps via `waitpid` once.
+
+Commands:
+
+```bash
+# macOS native library fetch (SHA256SUMS verified; installs into git-ignored native/apple/Vendor)
+./native/fetch-ghostty-vt-macos.sh 1.0.2
+
+# Rust tests (with and without VT linkage); workspace fmt
+cargo test --manifest-path native/rust/Cargo.toml --workspace
+cargo test --manifest-path native/rust/Cargo.toml -p gui-core --no-default-features
+cargo fmt --all --manifest-path native/rust/Cargo.toml
+
+# Windows Rust MSVC cross type-check (add aarch64 target with rustup target add first)
+cargo check --manifest-path native/rust/Cargo.toml -p gui-core-ffi --target x86_64-pc-windows-msvc
+cargo check --manifest-path native/rust/Cargo.toml -p gui-core-ffi --target aarch64-pc-windows-msvc
+
+# Pure C ABI harness (clang -std=c11 -Wall -Wextra -Werror -pedantic)
+./native/tests/run-c-smoke.sh
+
+# Swift package build + tests (builds universal staticlib + system library staging)
+./native/apple/build-xcframework.sh
+swift test --package-path native/apple -c debug
+
+# C# facade smoke on macOS or Linux (JIT), pointing at release libguicore
+cargo build --manifest-path native/rust/Cargo.toml -p gui-core-ffi --release
+GUI_CORE_NATIVE="$PWD/native/rust/target/release/libguicore.dylib"   dotnet run --project tests/Gui.CoreNativeSmoke/Gui.CoreNativeSmoke.csproj -c Release -p:SkipGuiCoreNative=true
+
+# C# Native AOT publish on Windows (CI then executes Gui.CoreNativeSmoke.exe from the publish dir)
+dotnet publish tests/Gui.CoreNativeSmoke/Gui.CoreNativeSmoke.csproj -c Release -p:Platform=x64   -r win-x64 --self-contained -p:PublishAot=true -p:PublishTrimmed=true   -p:GuiCoreRequireNative=true -o native/rust/target/aot-smoke-win-x64
+
+# Force or skip Rust DLL build in normal MSBuild: -p:GuiCoreRequireNative=true / -p:SkipGuiCoreNative=true
+```
+
+On macOS, .NET Native AOT linking needs Homebrew `libssl`/`libcrypto` and `libbrotli` search paths;
+the smoke csproj adds `-L/opt/homebrew/opt/openssl@3/lib` and `-L/opt/homebrew/lib` automatically
+when present. Full WinUI `Gui.csproj` XAML compilation still requires Windows (`XamlCompiler.exe`
+is a Windows PE binary); verify that part on Windows CI or a Windows machine. Rust, C, C header,
+Swift, TOML, shell and modulemap files use UTF-8 **without BOM** and LF; `.cs/.csproj/.slnx/.md`
+keep UTF-8 **with BOM** and CRLF (`EncodingTests` skips `target`, `Vendor`, `.build`).
+
 ## Native dependency: libghostty-vt
 
 `Gui/Gui/native/<platform>/ghostty-vt.dll` is the official prebuilt Windows binary of
@@ -857,9 +984,10 @@ and `Gui.csproj` copies it next to `Gui.exe`. Both checked-in architectures come
 
 The script downloads `ghostty-vt-<version>-{x86_64,aarch64}-windows-gnu.zip` from
 `https://release.files.ghostty.org/libghostty-vt/<version>/`, checks each against that release's
-`SHA256SUMS`, and installs `bin/ghostty-vt.dll`. Nothing else in the zip is used: the DLL needs
-no redistributable (it imports only `ntdll`, `kernel32` and the Universal C Runtime), and the
-payload rule in `installer/gui.iss` excludes `*.pdb`, so the pdb stays with the import and static
+`SHA256SUMS`, and installs `bin/ghostty-vt.dll` plus `lib/ghostty-vt.lib` (the COFF import
+library linked by the Rust `guicore.dll` into `guicore.dll` importing `ghostty-vt.dll`). The
+DLL needs no redistributable (it imports only `ntdll`, `kernel32` and the Universal C Runtime),
+and the payload rule in `installer/gui.iss` excludes `*.pdb`, so the pdb stays with the static
 libraries and the headers.
 
 - There is no 32-bit zip, so x86 has no native core: it still builds, but

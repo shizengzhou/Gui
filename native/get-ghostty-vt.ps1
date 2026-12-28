@@ -10,8 +10,9 @@
         https://release.files.ghostty.org/libghostty-vt/<version>/ghostty-vt-<version>-aarch64-windows-gnu.zip
 
     A zip holds bin/ghostty-vt.dll plus its pdb, the import and static libraries, the C
-    headers and the CMake/pkg-config files. Gui talks to the DLL through P/Invoke, so only
-    the DLL is installed; Gui.csproj copies it next to Gui.exe.
+    headers and the CMake/pkg-config files. Gui talks to the DLL through P/Invoke, so the
+    DLL and its import library (.lib, used when linking the Rust guicore.dll) are installed;
+    Gui.csproj copies the DLL next to Gui.exe.
 
     Every zip is checked against the release's SHA256SUMS before anything is copied, so a
     truncated or redirected download cannot land in the tree. That proves the archive matches
@@ -121,17 +122,31 @@ try {
         $dll = Get-ChildItem -Path $expanded -Recurse -Filter "ghostty-vt.dll" |
             Select-Object -First 1
         if (-not $dll) { Fail "$zipName does not contain ghostty-vt.dll" }
+        $lib = Get-ChildItem -Path $expanded -Recurse -Filter "ghostty-vt.lib" |
+            Where-Object { $_.FullName -match '[/\\]lib[/\\]' } |
+            Select-Object -First 1
+        if (-not $lib) { Fail "$zipName does not contain lib/ghostty-vt.lib" }
 
         $target = Join-Path $nativeDir "$plat\ghostty-vt.dll"
         New-Item -ItemType Directory -Path (Split-Path $target) -Force | Out-Null
         if ((Test-Path $target) -and
             (Get-FileHash -Path $target -Algorithm SHA256).Hash.ToLowerInvariant() -eq
             (Get-FileHash -Path $dll.FullName -Algorithm SHA256).Hash.ToLowerInvariant()) {
-            Write-Host ("    {0,-10} already up to date" -f $plat)
+            Write-Host ("    {0,-10} dll already up to date" -f $plat)
         } else {
             Copy-Item -Path $dll.FullName -Destination $target -Force
             Write-Host ("    {0,-10} {1} ({2:N1} MB)" -f $plat, $target,
                 ((Get-Item $target).Length / 1MB))
+        }
+
+        $libTarget = Join-Path $nativeDir "$plat\ghostty-vt.lib"
+        if ((Test-Path $libTarget) -and
+            (Get-FileHash -Path $libTarget -Algorithm SHA256).Hash.ToLowerInvariant() -eq
+            (Get-FileHash -Path $lib.FullName -Algorithm SHA256).Hash.ToLowerInvariant()) {
+            Write-Host ("    {0,-10} lib already up to date" -f $plat)
+        } else {
+            Copy-Item -Path $lib.FullName -Destination $libTarget -Force
+            Write-Host ("    {0,-10} {1}" -f $plat, $libTarget)
         }
         $installed += [pscustomobject]@{ Platform = $plat; Path = $target }
     }
