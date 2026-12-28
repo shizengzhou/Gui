@@ -69,7 +69,7 @@ final class CallbackLifecycleTests: XCTestCase {
             onWake: { _ in
                 wakes.inc()
                 do {
-                    try box.session?.clearCallbacks()
+                    _ = try box.session?.clearCallbacks()
                 } catch {
                     errorText = "\(error)"
                 }
@@ -85,6 +85,40 @@ final class CallbackLifecycleTests: XCTestCase {
         XCTAssertEqual(wakes.current, 1)
         try session.feedVT("second\r\n")
         XCTAssertEqual(wakes.current, 1)
+    }
+
+    func testMainThreadClearWithInFlightCallbackReportsDeferredAndCompletes() throws {
+        let entered = DispatchSemaphore(value: 0)
+        let mainSignal = DispatchSemaphore(value: 0)
+        let mainWork = expectation(description: "main work ran")
+        let session = try GuiCoreSession(
+            cols: 80,
+            rows: 24,
+            onWake: { _ in
+                entered.signal()
+                DispatchQueue.main.async {
+                    mainSignal.signal()
+                    mainWork.fulfill()
+                }
+                _ = mainSignal.wait(timeout: .now() + 3)
+            }
+        )
+        defer { session.close() }
+
+        let group = DispatchGroup()
+        group.enter()
+        DispatchQueue.global().async {
+            defer { group.leave() }
+            try? session.feedVT("main-clear\r\n")
+        }
+        XCTAssertEqual(entered.wait(timeout: .now() + 2), .success)
+        let result = try session.clearCallbacks()
+        XCTAssertEqual(result, .deferred)
+        XCTAssertTrue(session.isCallbackCleanupPending)
+        XCTAssertTrue(session.waitForCallbackCleanup(timeout: 3))
+        wait(for: [mainWork], timeout: 1)
+        XCTAssertFalse(session.isCallbackCleanupPending)
+        XCTAssertEqual(group.wait(timeout: .now() + 2), .success)
     }
 
     func testInFlightCallbackBlocksClear() throws {
@@ -110,7 +144,7 @@ final class CallbackLifecycleTests: XCTestCase {
 
         let done = LockedBool()
         DispatchQueue.global().async {
-            try? session.clearCallbacks()
+            _ = try? session.clearCallbacks()
             done.set(true)
         }
         Thread.sleep(forTimeInterval: 0.08)

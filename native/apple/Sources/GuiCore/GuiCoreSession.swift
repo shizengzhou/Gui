@@ -158,10 +158,24 @@ private let writeOutputCCallback: GuiWriteOutputFn = { userdata, data, len in
     }
 }
 
+public enum GuiCoreCleanupResult: Equatable, Sendable {
+    case completed
+    case deferred
+}
+
+private final class CallbackBoxRetainer {
+    var box: CallbackBox?
+
+    init(_ box: CallbackBox?) {
+        self.box = box
+    }
+}
+
 public final class GuiCoreSession {
     private let lock = NSCondition()
     private var handle: UInt64
     private var activeCalls = 0
+    private var pendingCleanupCount = 0
     private var callbackBox: CallbackBox?
     private let callbackCleanupQueue = DispatchQueue(
         label: "com.gui.core.callback-cleanup",
@@ -230,6 +244,15 @@ public final class GuiCoreSession {
         lock.lock()
         activeCalls = max(0, activeCalls - 1)
         if activeCalls == 0 {
+            lock.broadcast()
+        }
+        lock.unlock()
+    }
+
+    private func finishPendingCleanup() {
+        lock.lock()
+        pendingCleanupCount = max(0, pendingCleanupCount - 1)
+        if pendingCleanupCount == 0 {
             lock.broadcast()
         }
         lock.unlock()
@@ -697,7 +720,8 @@ public final class GuiCoreSession {
         return rev
     }
 
-    public func clearCallbacks() throws {
+    @discardableResult
+    public func clearCallbacks() throws -> GuiCoreCleanupResult {
         lock.lock()
         guard handle != 0 else {
             lock.unlock()
@@ -709,22 +733,66 @@ public final class GuiCoreSession {
         box?.beginClosing()
         let insideCallback = box?.isCurrentThreadInCallback ?? false
         let otherCallbacksActive = activeCalls > 1 || (box?.activeCallbackCount ?? 0) > 0
-        let deferred = !insideCallback && Thread.isMainThread && otherCallbacksActive
-        lock.unlock()
-
-        if deferred {
+        let deferredOnMain = !insideCallback && Thread.isMainThread && otherCallbacksActive
+        if deferredOnMain {
             // Never block the main thread waiting for a callback that may need
             // main-thread work (for example a clipboard confirmation prompt).
-            callbackCleanupQueue.async { gui_session_clear_callbacks(h) }
+            pendingCleanupCount += 1
+            lock.unlock()
+            callbackCleanupQueue.async { [weak self] in
+                gui_session_clear_callbacks(h)
+                self?.finishPendingCleanup()
+            }
             endCall()
-            return
+            return .deferred
         }
+        lock.unlock()
         defer { endCall() }
         let status = gui_session_clear_callbacks(h)
         if status == 9 { // GUI_STATUS_PENDING: deferred until the calling callback returns
-            return
+            lock.lock()
+            pendingCleanupCount += 1
+            lock.unlock()
+            callbackCleanupQueue.async { [weak self] in
+                gui_session_clear_callbacks(h)
+                self?.finishPendingCleanup()
+            }
+            return .deferred
         }
         try checkStatus(status)
+        return .completed
+    }
+
+    /// True while a deferred callback cleanup/release scheduled by close() or
+    /// clearCallbacks() has not completed yet.
+    public var isCallbackCleanupPending: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return pendingCleanupCount > 0
+    }
+
+    /// Waits until every deferred callback cleanup/release has completed.
+    /// On the main thread this pumps the run loop so a clipboard confirmation
+    /// or other main-thread work can make progress instead of deadlocking.
+    public func waitForCallbackCleanup(timeout: TimeInterval = 5) -> Bool {
+        let deadline = Date().addingTimeInterval(max(0, timeout))
+        while true {
+            lock.lock()
+            if pendingCleanupCount == 0 {
+                lock.unlock()
+                return true
+            }
+            if Date() >= deadline {
+                lock.unlock()
+                return false
+            }
+            if Thread.isMainThread {
+                lock.unlock()
+                RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.002))
+            } else {
+                _ = lock.wait(until: Date().addingTimeInterval(0.01))
+                lock.unlock()
+            }
+        }
     }
 
     public func stop() throws {
@@ -738,7 +806,8 @@ public final class GuiCoreSession {
     /// closure box after `gui_session_clear_callbacks` has returned. If called
     /// from a callback, or on the main thread while a callback may be waiting
     /// for main-thread work, cleanup is deferred to a background queue so it
-    /// never waits on itself or on the main thread.
+    /// never waits on itself or on the main thread; use
+    /// `waitForCallbackCleanup(timeout:)` to observe completion.
     public func close() {
         lock.lock()
         guard handle != 0 else {
@@ -755,6 +824,8 @@ public final class GuiCoreSession {
         let deferred = insideCallback || mainThreadWithActiveCallbacks
         if deferred {
             callbackBox = nil
+            pendingCleanupCount += 1
+            let retainer = CallbackBoxRetainer(box)
             lock.unlock()
             callbackCleanupQueue.async { [weak self] in
                 gui_session_clear_callbacks(h)
@@ -766,7 +837,8 @@ public final class GuiCoreSession {
                     self.lock.unlock()
                 }
                 gui_session_release(h)
-                withExtendedLifetime(box) {}
+                retainer.box = nil
+                self?.finishPendingCleanup()
             }
             return
         }

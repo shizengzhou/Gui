@@ -162,7 +162,7 @@ final class CallbackLifecycleTests: XCTestCase {
             onWake: { _ in
                 counters.incWake()
                 do {
-                    try box.session?.clearCallbacks()
+                    _ = try box.session?.clearCallbacks()
                 } catch {
                     errors.append("\(error)")
                 }
@@ -206,7 +206,7 @@ final class CallbackLifecycleTests: XCTestCase {
         let clearDone = LockedFlag()
         let clearQueue = DispatchQueue(label: "gui.test.clear-callbacks")
         clearQueue.async {
-            try? session.clearCallbacks()
+            _ = try? session.clearCallbacks()
             clearDone.set(true)
         }
         Thread.sleep(forTimeInterval: 0.08)
@@ -337,6 +337,89 @@ final class CallbackLifecycleTests: XCTestCase {
             XCTAssertEqual(error as? GuiCoreError, .invalidHandle)
         }
         Thread.sleep(forTimeInterval: 0.05)
+    }
+
+    func testMainThreadClearCallbacksWithInFlightCallbackReportsDeferredAndCompletes() throws {
+        let entered = DispatchSemaphore(value: 0)
+        let mainSignal = DispatchSemaphore(value: 0)
+        let mainWork = expectation(description: "main work ran")
+        let counters = CallbackCounters()
+        let session = try GuiCoreSession(
+            cols: 80,
+            rows: 24,
+            onWake: { _ in
+                counters.incWake()
+                entered.signal()
+                DispatchQueue.main.async {
+                    mainSignal.signal()
+                    mainWork.fulfill()
+                }
+                _ = mainSignal.wait(timeout: .now() + 3)
+            }
+        )
+        defer { session.close() }
+
+        let feedGroup = DispatchGroup()
+        feedGroup.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            defer { feedGroup.leave() }
+            try? session.feedVT("main-clear\r\n")
+        }
+        XCTAssertEqual(entered.wait(timeout: .now() + 2), .success)
+
+        let result = try session.clearCallbacks()
+        XCTAssertEqual(result, .deferred, "main-thread clear with an in-flight callback must report deferred")
+        XCTAssertTrue(session.isCallbackCleanupPending)
+        XCTAssertTrue(session.waitForCallbackCleanup(timeout: 3), "deferred cleanup did not complete")
+        wait(for: [mainWork], timeout: 1)
+        XCTAssertFalse(session.isCallbackCleanupPending)
+        XCTAssertEqual(feedGroup.wait(timeout: .now() + 2), .success)
+        XCTAssertEqual(counters.snapshot().0, 1)
+
+        try session.feedVT("after-clear\r\n")
+        XCTAssertEqual(counters.snapshot().0, 1, "callback must not fire after deferred clear completes")
+    }
+
+    func testMainThreadCloseWithInFlightCallbackCanWaitForCompletion() throws {
+        let entered = DispatchSemaphore(value: 0)
+        let mainSignal = DispatchSemaphore(value: 0)
+        let mainWork = expectation(description: "main work ran")
+        weak var weakToken: DeinitToken?
+        let session: GuiCoreSession
+        do {
+            let token = DeinitToken()
+            weakToken = token
+            session = try GuiCoreSession(
+                cols: 80,
+                rows: 24,
+                onWake: { _ in
+                    _ = token.alive
+                    entered.signal()
+                    DispatchQueue.main.async {
+                        mainSignal.signal()
+                        mainWork.fulfill()
+                    }
+                    _ = mainSignal.wait(timeout: .now() + 3)
+                }
+            )
+        }
+
+        let feedGroup = DispatchGroup()
+        feedGroup.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            defer { feedGroup.leave() }
+            try? session.feedVT("main-close\r\n")
+        }
+        XCTAssertEqual(entered.wait(timeout: .now() + 2), .success)
+
+        session.close()
+        XCTAssertTrue(session.isClosed)
+        XCTAssertTrue(session.isCallbackCleanupPending)
+        XCTAssertTrue(session.waitForCallbackCleanup(timeout: 3), "deferred close cleanup did not complete")
+        XCTAssertFalse(session.isCallbackCleanupPending)
+        XCTAssertNil(weakToken, "callback box must be released before cleanup reports completion")
+        wait(for: [mainWork], timeout: 1)
+        XCTAssertEqual(feedGroup.wait(timeout: .now() + 2), .success)
     }
 
     func testClipboardConfirmationWaitingMainThreadWhileClosingDoesNotDeadlock() throws {
