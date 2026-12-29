@@ -3,7 +3,7 @@ set -euo pipefail
 
 VERSION="${1:-1.0.2}"
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
-TARGET_DIR="${GHOSTTY_VT_VENDOR_DIR:-$ROOT_DIR/native/apple/Vendor}"
+TARGET_DIR="${GHOSTTY_VT_VENDOR_DIR:-$ROOT_DIR/src/Gui.macOS/Vendor}"
 BASE_URL="https://release.files.ghostty.org/libghostty-vt/$VERSION"
 ZIP_NAME="ghostty-vt-$VERSION.xcframework.zip"
 

@@ -160,7 +160,7 @@ fn modifier_bits_match_ghostty_oracle() {
         }
 
         let vendor_header = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
-            "../../../native/apple/Vendor/ghostty-vt.xcframework/macos-arm64_x86_64/Headers/ghostty/vt/key/event.h",
+            "../../../src/Gui.macOS/Vendor/ghostty-vt.xcframework/macos-arm64_x86_64/Headers/ghostty/vt/key/event.h",
         );
         let header_text = fs::read_to_string(&vendor_header)
             .unwrap_or_else(|e| panic!("cannot read {}: {e}", vendor_header.display()));

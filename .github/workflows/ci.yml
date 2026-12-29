@@ -82,9 +82,11 @@ jobs:
         run: ./native/tests/run-c-smoke.sh
 
       - name: Swift package tests
+        # One SwiftPM package under src/Gui.macOS: runs both GuiCoreTests (binding and
+        # direct libghostty-vt parity tests) and GuiTests (macOS application tests).
         run: |
-          ./native/apple/build-xcframework.sh
-          swift test --package-path native/apple -c debug
+          ./src/Gui.macOS/Tools/build-core-native.sh
+          swift test --package-path src/Gui.macOS -c debug
 
       - name: C# interop smoke on macOS
         run: |

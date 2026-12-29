@@ -1,5 +1,6 @@
 ﻿import AppKit
 import Foundation
+import GuiCore
 import GuiCoreFFI
 
 public struct TerminalCell: Sendable {

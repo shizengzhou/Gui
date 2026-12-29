@@ -1,4 +1,5 @@
 import Foundation
+import GuiCore
 
 public final class SavedSplitNode: Codable {
     public var vertical: Bool

@@ -1,6 +1,6 @@
 //! libghostty-vt 1.0.2 C ABI bindings.
 //!
-//! Raw `extern "C"` declarations matching `native/apple/.../Headers/ghostty/vt/*.h`
+//! Raw `extern "C"` declarations matching `src/Gui.macOS/Vendor/ghostty-vt.xcframework/.../Headers/ghostty/vt/*.h`
 //! (and the Windows 1.0.2 headers). Linkage is supplied by `build.rs`, so there are
 //! deliberately no `#[link(...)]` attributes here.
 //!

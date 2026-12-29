@@ -1,4 +1,5 @@
 import Foundation
+import GuiCore
 import GuiCoreFFI
 import XCTest
 @testable import Gui

@@ -6,7 +6,7 @@ BENCH_DIR="$ROOT_DIR/native/rust/target/bench"
 mkdir -p "$BENCH_DIR"
 
 # 1. Build macOS shared libghostty-vt for C# P/Invoke from the official xcframework static library.
-A="$ROOT_DIR/native/apple/Vendor/ghostty-vt.xcframework/macos-arm64_x86_64/libghostty-vt.a"
+A="$ROOT_DIR/src/Gui.macOS/Vendor/ghostty-vt.xcframework/macos-arm64_x86_64/libghostty-vt.a"
 if [[ ! -f "$A" ]]; then
   "$ROOT_DIR/scripts/native/fetch-ghostty-vt-macos.sh" 1.0.2
 fi

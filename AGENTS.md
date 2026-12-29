@@ -28,11 +28,11 @@ src/Gui/                          # WinUI 3 application project (Gui.csproj) —
   Properties/PublishProfiles/     # win-x64 / win-x86 / win-arm64 .pubxml
 src/Gui.Windows/                 # Windows 平台适配库，不包含 WinUI 控件
 src/Gui.Cli/                     # Windows 配套命令行项目
-src/Gui.macOS/                   # macOS SwiftPM 应用、测试与平台专用工具
+src/Gui.macOS/                   # macOS SwiftPM 包：GuiCore 绑定、Gui 应用、GuiCoreTests/GuiTests
 src/Gui (Package)/               # 旧 MSIX 项目，保留但不加入解决方案
 native/rust/                     # Rust 核心及 FFI 工作区
 native/include/                  # 公共 C ABI 头文件
-native/apple/                    # Swift 核心绑定包及 XCFramework 构建
+native/apple/                    # XCFramework 产物构建工具（SwiftPM 包已合并到 src/Gui.macOS）
 native/tests/                    # C ABI 测试
 scripts/build-installer.ps1      # Windows 安装包构建入口
 scripts/native/                 # libghostty-vt 依赖下载脚本
@@ -869,7 +869,8 @@ Layout:
 | `native/rust/gui-core/` | Core `rlib`: pure modules (`color`, `theme`, `pending_output`, `clipboard`, `kitty_image_fit`, `key_remap`, `config_syntax` (203 schema keys' raw syntax), `shell_plan` (Unix bash/zsh/fish), plus wave 2: `modifier_keys`, `font_feature_tag`, `link_path`, `palette_search` (UTF-16 ranges), `launch_arguments`, `color_report`, `restore_text`) plus `pty/` (`openpty` + fork/setsid/execve Unix PTY) and `vt/` (`bindings.rs` full 209-function bindings, `session.rs`, `frame.rs`, `bridge.rs`, `raw.rs` re-exports) |
 | `native/rust/gui-core-ffi/` | `guicore` crate (`cdylib` + `staticlib`): handle registries, panic containment, all exported `gui_*` C functions |
 | `native/include/gui_core.h` (+ `gui_core_*_wave3.h` fragments) | Canonical C11 ABI header (main header `#include`s the wave-3 fragments; `build-xcframework.sh` copies all `native/include/*.h` into staging). Struct sizes/offsets are checked by clang `_Static_assert`, `Marshal.SizeOf/OffsetOf` in C# smoke, and Rust `size_of`/`offset_of` tests |
-| `native/apple/` | SwiftPM package `GuiCore` (`GuiCoreSession`, `GuiCoreFrame`, `GuiCoreConfig`) + `build-xcframework.sh` + `scripts/native/fetch-ghostty-vt-macos.sh` (official xcframework into git-ignored `Vendor/`) |
+| `src/Gui.macOS/` | Single SwiftPM package: `GuiCore` (`GuiCoreSession`, `GuiCoreFrame`, `GuiCoreConfig`, `GuiCoreErrors`), `Gui` executable, `GuiCoreTests` (binding + direct libghostty-vt parity) and `GuiTests`; `Tools/build-core-native.sh` stages headers/module map/staticlib into git-ignored `Vendor/GuiCoreFFI-system` |
+| `native/apple/` | XCFramework artifact build tool (`build-xcframework.sh`); no Swift sources or separate package entry |
 | `src/Gui.Core/Native/` | C# `LibraryImport` + `[UnmanagedCallersOnly]` facades (`GuiCoreSession`, `GuiCoreFrame`, `GuiCoreConfig`, `GuiCorePure`, `GuiCoreTheme`) — still plain `net10.0`, UI-free, runs on both macOS and Windows |
 | `tests/Gui.CoreNativeSmoke/` | Standalone console smoke + random differential tests against legacy C# `Contrast`/`KittyImageFit`/`KeyRemapTable`/`ClipboardText` and real PTYs; runs JIT and Native AOT |
 
@@ -945,7 +946,7 @@ C ABI and threading invariants (break these and you get use-after-free or deadlo
 Commands:
 
 ```bash
-# macOS native library fetch (SHA256SUMS verified; installs into git-ignored native/apple/Vendor)
+# macOS native library fetch (SHA256SUMS verified; installs into git-ignored src/Gui.macOS/Vendor)
 ./scripts/native/fetch-ghostty-vt-macos.sh 1.0.2
 
 # Rust tests (with and without VT linkage); workspace fmt
@@ -960,9 +961,9 @@ cargo check --manifest-path native/rust/Cargo.toml -p gui-core-ffi --target aarc
 # Pure C ABI harness (clang -std=c11 -Wall -Wextra -Werror -pedantic)
 ./native/tests/run-c-smoke.sh
 
-# Swift package build + tests (builds universal staticlib + system library staging)
-./native/apple/build-xcframework.sh
-swift test --package-path native/apple -c debug
+# Swift package build + tests (one package: GuiCoreTests + GuiTests)
+./src/Gui.macOS/Tools/build-core-native.sh
+swift test --package-path src/Gui.macOS -c debug
 
 # C# facade smoke on macOS or Linux (JIT), pointing at release libguicore
 cargo build --manifest-path native/rust/Cargo.toml -p gui-core-ffi --release

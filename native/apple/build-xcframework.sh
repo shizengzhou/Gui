@@ -6,8 +6,9 @@ ROOT_DIR="$(cd "$APPLE_DIR/../.." && pwd)"
 MANIFEST="$ROOT_DIR/native/rust/Cargo.toml"
 VENDOR="$APPLE_DIR/Vendor"
 STAGE="$VENDOR/staging"
+GHOSTTY_VENDOR="$ROOT_DIR/src/Gui.macOS/Vendor"
 
-if [[ ! -d "$VENDOR/ghostty-vt.xcframework" ]]; then
+if [[ ! -d "$GHOSTTY_VENDOR/ghostty-vt.xcframework" ]]; then
   "$ROOT_DIR/scripts/native/fetch-ghostty-vt-macos.sh" 1.0.2
 fi
 
@@ -34,21 +35,4 @@ xcodebuild -create-xcframework \
   -headers "$STAGE/headers" \
   -output "$VENDOR/GuiCoreFFI.xcframework" >/dev/null
 
-# SwiftPM's default build system copies every binary xcframework's module.modulemap into a
-# single shared include/ directory, which collides when GhosttyVT and GuiCoreFFI are both
-# binary targets. Keep the xcframework for Xcode consumers and also stage a plain system
-# library layout for SwiftPM's systemLibrary target (same module name GuiCoreFFI).
-SYS_DIR="$VENDOR/GuiCoreFFI-system"
-rm -rf "$SYS_DIR"
-mkdir -p "$SYS_DIR"
-cp "$ROOT_DIR/native/include/"*.h "$SYS_DIR/"
-cp "$STAGE/macos-arm64_x86_64/libguicore.a" "$SYS_DIR/libguicore.a"
-cat > "$SYS_DIR/module.modulemap" <<'EOF'
-module GuiCoreFFI {
-    header "gui_core.h"
-
-    export *
-}
-EOF
-
-echo "built $VENDOR/GuiCoreFFI.xcframework and $SYS_DIR"
+echo "built $VENDOR/GuiCoreFFI.xcframework"

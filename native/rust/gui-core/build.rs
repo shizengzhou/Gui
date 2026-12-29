@@ -31,7 +31,7 @@ fn main() {
             let dir = env::var_os("GHOSTTY_VT_LIB_DIR")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| {
-                    repo.join("native/apple/Vendor/ghostty-vt.xcframework/macos-arm64_x86_64")
+                    repo.join("src/Gui.macOS/Vendor/ghostty-vt.xcframework/macos-arm64_x86_64")
                 });
             if !Path::new(&dir).join("libghostty-vt.a").exists() {
                 panic!(
