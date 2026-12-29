@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using Gui.Term.Native;
 
 namespace Gui.Term;
@@ -27,9 +28,18 @@ public struct CellMetrics
 public readonly record struct SearchSpan(int Row, int StartX, int EndX, bool Selected);
 
 /// <summary>
-/// Windows terminal session backed by the shared Rust GuiCoreSession and GuiCoreFrame.
-/// The platform ConPTY stays host-owned and its output is pumped through the Rust VT core.
+/// Host session control layer for one terminal pane. It owns the platform
+/// ConPTY, shell process, UI callback wiring and lifecycle; the Rust
+/// <see cref="GuiCoreSession"/> / <see cref="GuiCoreFrame"/> remain the single
+/// shared VT core and are not a second terminal implementation.
 /// </summary>
+public enum GuiCoreTerminalSessionState
+{
+    Active,
+    Closing,
+    Closed,
+}
+
 public sealed unsafe class GuiCoreTerminalSession : IDisposable
 {
     public Guid Id { get; } = Guid.CreateVersion7();
@@ -37,10 +47,28 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
     private readonly ITerminalPlatform _platform;
     private readonly GuiCoreSession _core;
     private IPtyProcess? _pty;
-    private bool _disposed;
-    private bool _exitNotified;
+    private int _state = (int)GuiCoreTerminalSessionState.Active;
+    private int _exitNotified;
+    private int _exitPending;
+    private int _exitDelivered;
+    private readonly object _lifecycleLock = new();
+    private int _activeOperations;
+    [ThreadStatic] private static GuiCoreTerminalSession? _currentOperation;
     private readonly PendingOutput _pending = new();
     private readonly object _pendingLock = new();
+    private readonly TaskCompletionSource<bool> _closedCompletion =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private readonly struct OperationScope : IDisposable
+    {
+        private readonly GuiCoreTerminalSession? _session;
+        public bool Entered => _session is not null;
+        public OperationScope(GuiCoreTerminalSession? session) { _session = session; }
+        public void Dispose() { _session?.ExitOperation(); }
+    }
+
+    private OperationScope BeginOperation() =>
+        TryEnterOperation() ? new OperationScope(this) : default;
     private readonly object _inputLock = new();
     private readonly ProgramStatusTracker _programStatus = new();
     private readonly RestoreText _restoreText = new();
@@ -83,18 +111,101 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
         SetKittyImageStorageLimit(320_000_000);
     }
 
+    public GuiCoreTerminalSessionState State => (GuiCoreTerminalSessionState)Volatile.Read(ref _state);
+    public bool IsActive => State == GuiCoreTerminalSessionState.Active;
+    public bool IsClosed => State == GuiCoreTerminalSessionState.Closed;
+
+    /// <summary>
+    /// Completes once final destruction has reached <see cref="GuiCoreTerminalSessionState.Closed"/>.
+    /// </summary>
+    public Task ClosedTask => _closedCompletion.Task;
+
+    /// <summary>
+    /// Observes the final-destruction completion contract. Use this instead of
+    /// assuming a <see cref="Dispose"/> call that returns while an operation
+    /// is in flight already reached Closed. Do not call this synchronously on
+    /// a UI thread while an in-flight operation still needs that UI thread;
+    /// await <see cref="ClosedTask"/> instead.
+    /// </summary>
+    public bool WaitForClosed(TimeSpan timeout)
+    {
+        bool infinite = timeout == Timeout.InfiniteTimeSpan;
+        long deadline = infinite ? 0 : Environment.TickCount64 + (long)Math.Max(0, timeout.TotalMilliseconds);
+        lock (_lifecycleLock)
+        {
+            while (_state != (int)GuiCoreTerminalSessionState.Closed)
+            {
+                if (infinite)
+                {
+                    Monitor.Wait(_lifecycleLock);
+                    continue;
+                }
+                long remaining = deadline - Environment.TickCount64;
+                if (remaining <= 0) return false;
+                if (!Monitor.Wait(_lifecycleLock, (int)Math.Min(remaining, int.MaxValue)))
+                    return false;
+            }
+            return true;
+        }
+    }
+
+    public bool WaitForClosed() => WaitForClosed(TimeSpan.FromSeconds(5));
+
+    /// <summary>Alias matching the Swift host session completion contract.</summary>
+    public bool WaitUntilClosed(TimeSpan timeout) => WaitForClosed(timeout);
+    public bool WaitUntilClosed() => WaitForClosed();
+
+    /// <summary>True while a UI pane owns this session's callback wiring.</summary>
+    public bool IsUIAttached { get; private set; }
+
+    /// <summary>
+    /// Marks the UI subscription active. Native retain/release counts never
+    /// imply UI ownership; only AttachUI/DetachUI track that.
+    /// </summary>
+    public void AttachUI() => IsUIAttached = true;
+
+    /// <summary>
+    /// Unbinds every UI callback without stopping the shell or releasing the
+    /// native session. Used by window handoff before the old pane is released.
+    /// </summary>
+    public void DetachUI()
+    {
+        IsUIAttached = false;
+        Post = null;
+        OnUpdate = null;
+        OnOutput = null;
+        OnTitle = null;
+        OnBell = null;
+        OnExit = null;
+        OnCommandFinished = null;
+        OnProgress = null;
+        OnProgramStatus = null;
+        OnProgramAttention = null;
+        OnDesktopNotification = null;
+        OnResizeWindow = null;
+    }
+
     public int ExitCode => _pty?.ExitCode ?? -1;
     public TimeSpan Runtime => _pty?.Runtime ?? TimeSpan.Zero;
     public ProgramStatusInfo? ProgramStatus => _programStatus.Current;
     public bool Running => _pty is not null;
     internal long Revision => unchecked((long)_core.Revision);
     internal bool Restored { get; private set; }
-    public bool AtPrompt => _core.AtPrompt;
+    public bool AtPrompt
+    {
+        get
+        {
+            using var op = BeginOperation();
+            return op.Entered && _core.AtPrompt;
+        }
+    }
+
     public bool CommandRunning
     {
         get
         {
-            if (_exitNotified) return false;
+            using var op = BeginOperation();
+            if (!op.Entered || Volatile.Read(ref _exitNotified) != 0) return false;
             return _shellIntegrationEngaged
                 ? _core.CommandRunning
                 : (_pty?.HasChildProcesses ?? false);
@@ -105,6 +216,8 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
 
     public void ApplyTheme(TerminalTheme theme)
     {
+        using var op = BeginOperation();
+        if (!op.Entered) return;
         Rgb background = theme.Background;
         Rgb foreground = theme.Foreground;
         Rgb cursor = theme.Cursor;
@@ -142,41 +255,65 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
 
     public void SetScrollbackLimit(ulong bytes)
     {
+        using var op = BeginOperation();
+        if (!op.Entered) return;
         _scrollbackBytes = bytes;
         _core.SetScrollbackLimits((nuint)_scrollbackBytes, (nuint)_scrollbackLines);
     }
 
     public void SetScrollbackLimitLines(ulong lines)
     {
+        using var op = BeginOperation();
+        if (!op.Entered) return;
         _scrollbackLines = lines;
         _core.SetScrollbackLimits((nuint)_scrollbackBytes, (nuint)_scrollbackLines);
     }
 
     public void SetKittyImageStorageLimit(ulong bytes)
     {
+        using var op = BeginOperation();
+        if (!op.Entered) return;
         _core.SetKittyImageOptions(bytes, false, null, false);
     }
 
-    public void SetTitleReport(bool enabled) => _core.SetTitleReport(enabled);
+    public void SetTitleReport(bool enabled)
+    {
+        using var op = BeginOperation();
+        if (op.Entered) _core.SetTitleReport(enabled);
+    }
 
-    public void SetEnquiryResponse(string response) => _core.SetEnquiryResponse(response);
+    public void SetEnquiryResponse(string response)
+    {
+        using var op = BeginOperation();
+        if (op.Entered) _core.SetEnquiryResponse(response);
+    }
 
-    public void SetOscColorReportFormat(string format) => _core.SetOscColorReportFormat(format);
+    public void SetOscColorReportFormat(string format)
+    {
+        using var op = BeginOperation();
+        if (op.Entered) _core.SetOscColorReportFormat(format);
+    }
 
     public void SetXtChecksumReport(bool enabled)
     {
+        using var op = BeginOperation();
+        if (!op.Entered) return;
         _xtChecksumReport = enabled;
         _core.SetXtChecksum(_xtChecksumReport, _xtChecksumExtension);
     }
 
     public void SetXtChecksumExtension(byte bits)
     {
+        using var op = BeginOperation();
+        if (!op.Entered) return;
         _xtChecksumExtension = bits;
         _core.SetXtChecksum(_xtChecksumReport, _xtChecksumExtension);
     }
 
     public void ApplyClipboardSettings(string read, string write, ulong writeLimitBytes)
     {
+        using var op = BeginOperation();
+        if (!op.Entered) return;
         _clipboardReadPolicy = read;
         _clipboardWritePolicy = write;
         bool readAllowed = read == "allow";
@@ -197,6 +334,8 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
         IReadOnlyList<(string Name, string Value)>? environment, string term, string input,
         string shellIntegration, ShellIntegrationFeatures shellFeatures)
     {
+        using var op = BeginOperation();
+        if (!op.Entered) return false;
         if (_pty is not null) return false;
 
         _cols = cols;
@@ -209,6 +348,7 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
         _shellExecutable = executable;
         command = ShellIntegration.Inject(command, shellIntegration, shellFeatures, executable);
 
+        IPtyProcess pty;
         try
         {
             Diag.Debug("pty.start", $"session={Id} cols={cols} rows={rows} exec={executable}");
@@ -220,7 +360,7 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
             var merged = new List<(string Name, string Value)>(environment ?? Array.Empty<(string Name, string Value)>());
             merged.AddRange(cellVariables);
             environment = merged;
-            _pty = _platform.PtyFactory.Start(command, (short)cols, (short)rows, workingDirectory,
+            pty = _platform.PtyFactory.Start(command, (short)cols, (short)rows, workingDirectory,
                 environment, term, inheritCursor: Restored);
         }
         catch (Exception error)
@@ -229,25 +369,60 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
             return false;
         }
 
-        _pty.OutputReceived += OnPtyOutput;
-        _pty.Exited += OnPtyExited;
-        _pty.ProcessExited += OnPtyProcessExited;
+        lock (_inputLock)
+        {
+            if (!IsActive)
+            {
+                pty.Dispose();
+                return false;
+            }
+            pty.OutputReceived += OnPtyOutput;
+            pty.Exited += OnPtyExited;
+            pty.ProcessExited += OnPtyProcessExited;
+            _pty = pty;
+        }
 
         Resize(cols, rows, metrics);
-        _pty.BeginRead();
-        if (input.Length > 0) _pty.Write(Encoding.UTF8.GetBytes(input));
+        if (!IsActive)
+        {
+            DetachPty();
+            return false;
+        }
+        lock (_inputLock)
+        {
+            if (!IsActive || !ReferenceEquals(_pty, pty))
+            {
+                return false;
+            }
+            pty.BeginRead();
+            if (input.Length > 0) pty.Write(Encoding.UTF8.GetBytes(input));
+        }
         return true;
     }
 
-    public void Stop()
+    /// <summary>
+    /// Stops only the host-owned child process and PTY I/O. The Rust core and
+    /// its scrollback remain readable until <see cref="Dispose"/> performs
+    /// final destruction. This deliberately does not use the Rust ownerless
+    /// stop path: SessionCore::stop only controls a PTY Rust itself owns.
+    /// </summary>
+    public void StopProcess()
     {
-        if (_disposed) return;
+        if (State == GuiCoreTerminalSessionState.Closed) return;
         DetachPty();
     }
 
+    /// <summary>Compatibility name for stopping the host process only.</summary>
+    public void Stop() => StopProcess();
+
     private void DetachPty()
     {
-        IPtyProcess? pty = Interlocked.Exchange(ref _pty, null);
+        IPtyProcess? pty;
+        lock (_inputLock)
+        {
+            pty = _pty;
+            _pty = null;
+        }
         if (pty is null) return;
         pty.OutputReceived -= OnPtyOutput;
         pty.Exited -= OnPtyExited;
@@ -255,8 +430,28 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
         pty.Dispose();
     }
 
+    private bool TryEnterOperation()
+    {
+        lock (_lifecycleLock)
+        {
+            if (_state != (int)GuiCoreTerminalSessionState.Active) return false;
+            _activeOperations++;
+        }
+        return true;
+    }
+
+    private void ExitOperation()
+    {
+        lock (_lifecycleLock)
+        {
+            _activeOperations = Math.Max(0, _activeOperations - 1);
+            if (_activeOperations == 0) Monitor.PulseAll(_lifecycleLock);
+        }
+    }
+
     private void OnPtyOutput(byte[] buffer, int count)
     {
+        if (!IsActive) return;
         Tap.Write("in", buffer.AsSpan(0, count));
 
         if (Post is null)
@@ -276,7 +471,7 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
 
         lock (_pendingLock)
         {
-            if (_disposed) return;
+            if (!IsActive || Volatile.Read(ref _exitDelivered) != 0) return;
             _pending.Append(new ReadOnlySpan<byte>(buffer, 0, count));
         }
         Post?.Invoke(Drain);
@@ -287,20 +482,76 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
 
     private void NotifyExit()
     {
-        if (_exitNotified) return;
-        _exitNotified = true;
-        Post?.Invoke(() =>
+        if (Interlocked.Exchange(ref _exitNotified, 1) != 0) return;
+        Interlocked.Exchange(ref _exitPending, 1);
+        // During a window handoff Post is temporarily null; FlushPending on
+        // the adopting pane delivers the queued exit notification.
+        Post?.Invoke(DeliverExit);
+    }
+
+    private void DeliverExit()
+    {
+        if (Interlocked.Exchange(ref _exitPending, 0) == 0) return;
+        if (!TryEnterOperation())
         {
-            Drain();
+            Interlocked.Exchange(ref _exitPending, 1);
+            return;
+        }
+        var previous = _currentOperation;
+        _currentOperation = this;
+        try
+        {
+            // Drain until the final output batch is consumed, then close the
+            // gate under the same lock that producers append through, so no
+            // output can slip in after the exit notification.
+            while (true)
+            {
+                DrainCore();
+                lock (_pendingLock)
+                {
+                    if (_pending.Count == 0)
+                    {
+                        Interlocked.Exchange(ref _exitDelivered, 1);
+                        break;
+                    }
+                }
+            }
             Diag.Log("session.exit", $"code={ExitCode} runtime={Runtime.TotalMilliseconds:0}ms ");
             if (_programStatus.ClearBusy()) OnProgramStatus?.Invoke();
             OnExit?.Invoke();
-        });
+        }
+        finally
+        {
+            _currentOperation = previous;
+            ExitOperation();
+        }
     }
 
-    internal void FlushPending() => Post?.Invoke(Drain);
+    internal void FlushPending()
+    {
+        Action<Action>? post = Post;
+        if (post is null) return;
+        post(Drain);
+        if (Volatile.Read(ref _exitPending) != 0) post(DeliverExit);
+    }
 
     private void Drain()
+    {
+        if (!TryEnterOperation()) return;
+        var previous = _currentOperation;
+        _currentOperation = this;
+        try
+        {
+            DrainCore();
+        }
+        finally
+        {
+            _currentOperation = previous;
+            ExitOperation();
+        }
+    }
+
+    private void DrainCore()
     {
         byte[]? bytes;
         lock (_pendingLock)
@@ -328,6 +579,8 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
     public void WriteInput(ReadOnlySpan<byte> utf8)
     {
         if (utf8.IsEmpty) return;
+        using var op = BeginOperation();
+        if (!op.Entered) return;
         Tap.Write("out", utf8);
         lock (_inputLock)
             _pty?.Write(utf8);
@@ -336,6 +589,8 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
     public void WriteNotice(string text)
     {
         if (text.Length == 0) return;
+        using var op = BeginOperation();
+        if (!op.Entered) return;
         try { _core.FeedVt(text); } catch (Exception error) { Diag.LogException("Session.notice", error); }
         PollEvents();
         OnUpdate?.Invoke();
@@ -344,11 +599,14 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
     public void Resize(ushort cols, ushort rows, CellMetrics metrics)
     {
         if (cols == 0 || rows == 0) return;
+        using var op = BeginOperation();
+        if (!op.Entered) return;
         _cols = cols;
         _rows = rows;
         _cellMetrics = metrics;
         Diag.Debug("session.resize", $"cols={cols} rows={rows} pty={_pty is not null}");
-        _pty?.Resize((short)cols, (short)rows);
+        lock (_inputLock)
+            _pty?.Resize((short)cols, (short)rows);
         _core.Resize(cols, rows, metrics.Width, metrics.Height);
         OnUpdate?.Invoke();
     }
@@ -448,6 +706,12 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
 
     public bool Scrollbar(out ulong total, out ulong offset, out ulong len)
     {
+        using var op = BeginOperation();
+        if (!op.Entered)
+        {
+            total = offset = len = 0;
+            return false;
+        }
         GuiScrollbar state = _core.Scrollbar();
         total = state.Total;
         offset = state.Offset;
@@ -457,6 +721,8 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
 
     public void ScrollTo(ulong row)
     {
+        using var op = BeginOperation();
+        if (!op.Entered) return;
         _core.ScrollTo(row);
         OnUpdate?.Invoke();
     }
@@ -464,12 +730,16 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
     public void Scroll(int rows)
     {
         if (rows == 0) return;
+        using var op = BeginOperation();
+        if (!op.Entered) return;
         _core.Scroll(rows);
         OnUpdate?.Invoke();
     }
 
     public void ScrollToBottom()
     {
+        using var op = BeginOperation();
+        if (!op.Entered) return;
         _core.ScrollToBottom();
         OnUpdate?.Invoke();
     }
@@ -484,6 +754,8 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
     public void JumpToPrompt(int delta)
     {
         if (delta == 0) return;
+        using var op = BeginOperation();
+        if (!op.Entered) return;
         _core.ScrollPrompt(delta);
         OnUpdate?.Invoke();
     }
@@ -491,6 +763,8 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
     public bool ScrollAlternateScreen(bool up, int repeat)
     {
         if (repeat <= 0) return false;
+        using var op = BeginOperation();
+        if (!op.Entered) return false;
         if (!ModeEnabled(1049) && !ModeEnabled(1047) && !ModeEnabled(47)) return false;
         if (!ModeEnabled(1007)) return false;
         byte[] escape = ModeEnabled(1)
@@ -504,19 +778,29 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
 
     // ---------------- modes ----------------
 
-    private bool ModeEnabled(int mode, bool ansi = false) => _core.IsModeEnabled(mode, ansi);
+    private bool ModeEnabled(int mode, bool ansi = false)
+    {
+        using var op = BeginOperation();
+        return op.Entered && _core.IsModeEnabled(mode, ansi);
+    }
 
     public bool CursorKeysApplication => ModeEnabled(1);
     public bool AlternateScreenActive => ModeEnabled(1049) || ModeEnabled(1047) || ModeEnabled(47);
     public bool ProgramManagesSelection => AlternateScreenActive || MouseTrackingActive();
     public bool BracketedPaste() => ModeEnabled(2004);
     public bool KeyboardActionMode() => ModeEnabled(2, ansi: true);
-    public bool MouseTrackingActive() => _core.MouseTrackingActive;
+    public bool MouseTrackingActive()
+    {
+        using var op = BeginOperation();
+        return op.Entered && _core.MouseTrackingActive;
+    }
 
     // ---------------- selection ----------------
 
     public bool SetSelection(ushort anchorX, ushort anchorY, ushort cursorX, ushort cursorY)
     {
+        using var op = BeginOperation();
+        if (!op.Entered) return false;
         try
         {
             _core.SetSelection(anchorX, anchorY, cursorX, cursorY);
@@ -530,6 +814,8 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
 
     public bool SetSelectionScreen(ushort anchorX, uint anchorY, ushort cursorX, uint cursorY)
     {
+        using var op = BeginOperation();
+        if (!op.Entered) return false;
         try
         {
             _core.SetSelectionScreen(anchorX, anchorY, cursorX, cursorY);
@@ -541,27 +827,72 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
         }
     }
 
-    public void ClearSelection() => _core.ClearSelection();
-    public bool HasSelection() => _core.HasSelection();
-    public byte[] CopySelection() => _core.CopySelection();
+    public void ClearSelection()
+    {
+        using var op = BeginOperation();
+        if (op.Entered) _core.ClearSelection();
+    }
 
-    public byte[] Format(bool selectionOnly, int emit) =>
-        _core.Format((uint)emit, selectionOnly);
+    public bool HasSelection()
+    {
+        using var op = BeginOperation();
+        return op.Entered && _core.HasSelection();
+    }
 
-    public bool CursorCell(out ushort x, out ushort y) => _core.CursorCell(out x, out y);
+    public byte[] CopySelection()
+    {
+        using var op = BeginOperation();
+        return op.Entered ? _core.CopySelection() : Array.Empty<byte>();
+    }
+
+    public byte[] Format(bool selectionOnly, int emit)
+    {
+        using var op = BeginOperation();
+        return op.Entered ? _core.Format((uint)emit, selectionOnly) : Array.Empty<byte>();
+    }
+
+    public bool CursorCell(out ushort x, out ushort y)
+    {
+        using var op = BeginOperation();
+        if (!op.Entered)
+        {
+            x = y = 0;
+            return false;
+        }
+        return _core.CursorCell(out x, out y);
+    }
 
     public void Reset()
     {
+        using var op = BeginOperation();
+        if (!op.Entered) return;
         try { _core.FeedVt("\x1bc"); } catch (Exception error) { Diag.LogException("Session.reset", error); }
         PollEvents();
         OnUpdate?.Invoke();
     }
 
-    public bool SelectionScreenCells(out ushort startX, out uint startY, out ushort endX, out uint endY) =>
-        _core.SelectionScreenCells(out startX, out startY, out endX, out endY);
+    public bool SelectionScreenCells(out ushort startX, out uint startY, out ushort endX, out uint endY)
+    {
+        using var op = BeginOperation();
+        if (!op.Entered)
+        {
+            startX = 0;
+            startY = 0;
+            endX = 0;
+            endY = 0;
+            return false;
+        }
+        return _core.SelectionScreenCells(out startX, out startY, out endX, out endY);
+    }
 
     public bool SelectedRow(out ulong row)
     {
+        using var op = BeginOperation();
+        if (!op.Entered)
+        {
+            row = 0;
+            return false;
+        }
         if (_core.SelectionScreenCells(out _, out uint startY, out _, out _))
         {
             row = startY;
@@ -573,6 +904,8 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
 
     public void ClearScreen()
     {
+        using var op = BeginOperation();
+        if (!op.Entered) return;
         WriteVt("\x1b[3J");
         if (AtPrompt)
         {
@@ -590,6 +923,8 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
     private void WriteVt(string text)
     {
         if (text.Length == 0) return;
+        using var op = BeginOperation();
+        if (!op.Entered) return;
         try { _core.FeedVt(text); } catch (Exception error) { Diag.LogException("Session.vt", error); }
     }
 
@@ -597,6 +932,8 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
 
     public bool SearchSetNeedle(string? needle)
     {
+        using var op = BeginOperation();
+        if (!op.Entered) return false;
         try { _core.SearchSetNeedle(string.IsNullOrEmpty(needle) ? null : needle); }
         catch (Exception error)
         {
@@ -608,6 +945,8 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
 
     public bool SearchStep()
     {
+        using var op = BeginOperation();
+        if (!op.Entered) return true;
         try { return _core.SearchTick(8); }
         catch (Exception error)
         {
@@ -618,6 +957,8 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
 
     public bool SearchSelect(bool next)
     {
+        using var op = BeginOperation();
+        if (!op.Entered) return false;
         try
         {
             _core.SearchAdvance(next);
@@ -632,6 +973,13 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
 
     public void SearchStats(out ulong total, out ulong? selected)
     {
+        using var op = BeginOperation();
+        if (!op.Entered)
+        {
+            total = 0;
+            selected = null;
+            return;
+        }
         try { _core.SearchStats(out total, out selected); }
         catch
         {
@@ -642,6 +990,8 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
 
     public List<SearchSpan> SearchSpans()
     {
+        using var op = BeginOperation();
+        if (!op.Entered) return new List<SearchSpan>();
         var spans = new List<SearchSpan>();
         using GuiCoreFrame frame = _core.AcquireFrame();
         GuiFrameView view = frame.View;
@@ -682,12 +1032,19 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
 
     // ---------------- frame helpers ----------------
 
-    public GuiCoreFrame AcquireFrame() => _core.AcquireFrame();
+    public GuiCoreFrame AcquireFrame()
+    {
+        using var op = BeginOperation();
+        if (!op.Entered) throw new ObjectDisposedException(nameof(GuiCoreTerminalSession));
+        return _core.AcquireFrame();
+    }
 
     public bool UpdateRenderState() => false;
 
     public string[]? RowCells(int viewportY)
     {
+        using var op = BeginOperation();
+        if (!op.Entered) return null;
         using GuiCoreFrame frame = _core.AcquireFrame();
         GuiFrameView view = frame.View;
         int slot = FindRowSlot(view, viewportY);
@@ -701,6 +1058,8 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
 
     public int[]? RowCellKinds(int viewportY)
     {
+        using var op = BeginOperation();
+        if (!op.Entered) return null;
         using GuiCoreFrame frame = _core.AcquireFrame();
         GuiFrameView view = frame.View;
         int slot = FindRowSlot(view, viewportY);
@@ -739,6 +1098,8 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
 
     public List<(int Y, string[] Cells)>? WrappedLineAt(int viewportY)
     {
+        using var op = BeginOperation();
+        if (!op.Entered) return null;
         using GuiCoreFrame frame = _core.AcquireFrame();
         GuiFrameView view = frame.View;
         int rows = checked((int)view.RowCount);
@@ -783,6 +1144,8 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
     {
         wrap = false;
         continuation = false;
+        using var op = BeginOperation();
+        if (!op.Entered) return false;
         using GuiCoreFrame frame = _core.AcquireFrame();
         GuiFrameView view = frame.View;
         if (view.RowsPtr == 0) return false;
@@ -815,21 +1178,33 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
         return Encoding.UTF8.GetString(ptr, checked((int)cell.GraphemeLen));
     }
 
-    public string? HyperlinkAt(ushort x, ushort y) => _core.HyperlinkAt(x, y);
+    public string? HyperlinkAt(ushort x, ushort y)
+    {
+        using var op = BeginOperation();
+        return op.Entered ? _core.HyperlinkAt(x, y) : null;
+    }
 
     // ---------------- input ----------------
 
     public void PasteText(byte[] utf8)
     {
         if (utf8.Length == 0) return;
+        using var op = BeginOperation();
+        if (!op.Entered) return;
         try { _core.PasteText(utf8); } catch (Exception error) { Diag.LogException("Session.paste", error); }
     }
 
-    public int KittyKeyboardFlags() => (int)_core.KittyKeyboardFlags;
+    public int KittyKeyboardFlags()
+    {
+        using var op = BeginOperation();
+        return op.Entered ? (int)_core.KittyKeyboardFlags : 0;
+    }
 
     public void SendKey(int key, int mods, byte[]? utf8, int action = (int)GuiCoreConstants.KeyActionPress,
         uint unshiftedCodepoint = 0)
     {
+        using var op = BeginOperation();
+        if (!op.Entered) return;
         try
         {
             ReadOnlySpan<byte> bytes = utf8 ?? ReadOnlySpan<byte>.Empty;
@@ -844,6 +1219,8 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
     public bool EncodeMouse(int action, int button, int mods, double cellX, double cellY, out byte[] bytes)
     {
         bytes = Array.Empty<byte>();
+        using var op = BeginOperation();
+        if (!op.Entered) return false;
         byte[]? encoded = _core.EncodeMouse(action, button, (uint)mods, (float)cellX, (float)cellY);
         if (encoded is null || encoded.Length == 0) return false;
         bytes = encoded;
@@ -852,8 +1229,11 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
 
     // ---------------- kitty graphics ----------------
 
-    internal ulong TickKittyAnimation() =>
-        _core.KittyAnimationTick((ulong)Environment.TickCount64);
+    internal ulong TickKittyAnimation()
+    {
+        using var op = BeginOperation();
+        return op.Entered ? _core.KittyAnimationTick((ulong)Environment.TickCount64) : 0;
+    }
 
     internal bool TryGetKittyImage(uint imageId, out uint width, out uint height, out int format,
         out ulong generation, out byte[] pixels)
@@ -862,6 +1242,8 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
         format = 0;
         generation = 0;
         pixels = Array.Empty<byte>();
+        using var op = BeginOperation();
+        if (!op.Entered) return false;
         if (_core.GetKittyImageInfo(imageId) is not { } info) return false;
         width = info.Width;
         height = info.Height;
@@ -875,6 +1257,12 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
 
     public bool CurrentDirectory(out string directory)
     {
+        using var op = BeginOperation();
+        if (!op.Entered)
+        {
+            directory = string.Empty;
+            return false;
+        }
         string? pwd = _core.WorkingDirectory;
         if (!string.IsNullOrEmpty(pwd))
         {
@@ -946,7 +1334,8 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
     internal bool WriteSnapshotTo(string path)
     {
         const int maxBytes = 128 * 1024 * 1024;
-        if (_disposed) return false;
+        using var op = BeginOperation();
+        if (!op.Entered) return false;
         byte[] snapshot;
         try { snapshot = _core.EncodeSnapshot(); }
         catch (Exception error)
@@ -970,6 +1359,8 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
     internal void PrepareRestored(ushort cols, ushort rows, CellMetrics metrics, string banner)
     {
         if (!Restored) return;
+        using var op = BeginOperation();
+        if (!op.Entered) return;
         WriteVt("\x1b[?1049l" +
                 "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l" +
                 "\x1b[?2004l" +
@@ -984,12 +1375,72 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
         Diag.Debug("restore", $"restored {restored} chars into {cols}x{rows}");
     }
 
+    /// <summary>
+    /// Final destruction with the explicit Active -> Closing -> Closed
+    /// transition. It is idempotent and runs only once.
+    /// </summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        Stop();
-        _disposed = true;
-        try { _core.Dispose(); } catch { }
+        if (Interlocked.CompareExchange(ref _state,
+                (int)GuiCoreTerminalSessionState.Closing,
+                (int)GuiCoreTerminalSessionState.Active) != (int)GuiCoreTerminalSessionState.Active)
+        {
+            return;
+        }
+
         GC.SuppressFinalize(this);
+        // 1. New input and new posted work are rejected (State != Active).
+        // 2. Unbind UI subscriptions before stopping the process/IO. This host
+        //    layer has no blocking clipboard confirmation; the native core's
+        //    clipboard policies are cleared when its callbacks are released.
+        DetachUI();
+        _clipboardReadPolicy = "deny";
+        _clipboardWritePolicy = "deny";
+        // 3. Stop timers/IO: dispose the ConPTY process and unread pending bytes.
+        StopProcess();
+        lock (_pendingLock)
+        {
+            _pending.Take();
+        }
+
+        // 4. Wait for in-flight parse work unless we are inside one (or on a
+        //    UI thread that an operation may need); in that case finish on a
+        //    worker so the caller never synchronously waits on main-thread work.
+        bool defer;
+        lock (_lifecycleLock)
+        {
+            defer = _activeOperations > 0 || _currentOperation == this;
+        }
+        if (defer)
+        {
+            ThreadPool.QueueUserWorkItem(_ => FinalizeDispose());
+            return;
+        }
+        FinalizeDispose();
+    }
+
+    private void FinalizeDispose()
+    {
+        lock (_lifecycleLock)
+        {
+            while (_activeOperations > 0)
+            {
+                Monitor.Wait(_lifecycleLock);
+            }
+        }
+        // Stop again in case an in-flight Start installed a PTY after the
+        // early StopProcess call.
+        StopProcess();
+        // 5. Clear native callbacks and release the session/callback context.
+        try { _core.ClearCallbacks(); } catch { }
+        _core.WriteOutputHandler = null;
+        try { _core.Dispose(); } catch { }
+        // 6. Release is complete: no posted task can pass the Active check now.
+        Interlocked.Exchange(ref _state, (int)GuiCoreTerminalSessionState.Closed);
+        lock (_lifecycleLock)
+        {
+            Monitor.PulseAll(_lifecycleLock);
+        }
+        _closedCompletion.TrySetResult(true);
     }
 }

@@ -240,6 +240,7 @@ public final class GuiCoreSession {
     private var handle: UInt64
     private var activeCalls = 0
     private var pendingCleanupCount = 0
+    private var cleanupCompletions: [() -> Void] = []
     private var callbackBox: CallbackBox?
     private let callbackCleanupQueue = DispatchQueue(
         label: "com.gui.core.callback-cleanup",
@@ -332,12 +333,18 @@ public final class GuiCoreSession {
     }
 
     private func finishPendingCleanup() {
+        var completions: [() -> Void] = []
         lock.lock()
         pendingCleanupCount = max(0, pendingCleanupCount - 1)
         if pendingCleanupCount == 0 {
+            completions = cleanupCompletions
+            cleanupCompletions.removeAll()
             lock.broadcast()
         }
         lock.unlock()
+        for completion in completions {
+            completion()
+        }
     }
 
     public var isClosed: Bool {
@@ -1570,10 +1577,17 @@ public final class GuiCoreSession {
     /// for main-thread work, cleanup is deferred to a background queue so it
     /// never waits on itself or on the main thread; use
     /// `waitForCallbackCleanup(timeout:)` to observe completion.
-    public func close() {
+    public func close(completion: (() -> Void)? = nil) {
         lock.lock()
         guard handle != 0 else {
+            let pending = pendingCleanupCount > 0
+            if pending, let completion {
+                cleanupCompletions.append(completion)
+            }
             lock.unlock()
+            if let completion, !pending {
+                completion()
+            }
             return
         }
         let h = handle
@@ -1587,6 +1601,9 @@ public final class GuiCoreSession {
         if deferred {
             callbackBox = nil
             pendingCleanupCount += 1
+            if let completion {
+                cleanupCompletions.append(completion)
+            }
             let retainer = CallbackBoxRetainer(box)
             lock.unlock()
             callbackCleanupQueue.async { [weak self] in
@@ -1614,11 +1631,18 @@ public final class GuiCoreSession {
         lock.unlock()
         gui_session_release(h)
 
+        var runNow: (() -> Void)?
         lock.lock()
         if callbackBox === box {
             callbackBox = nil
         }
+        if pendingCleanupCount > 0, let completion {
+            cleanupCompletions.append(completion)
+        } else {
+            runNow = completion
+        }
         lock.unlock()
         withExtendedLifetime(box) {}
+        runNow?()
     }
 }

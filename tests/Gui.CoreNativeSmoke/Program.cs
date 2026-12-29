@@ -39,6 +39,7 @@ internal static class Program
             {
                 RunStep("Headless session FeedVt/frame/selection/link/snapshot", HeadlessSessionChecks);
                 RunStep("Callback clear and callback-internal dispose lifecycle", CallbackLifecycleChecks);
+                RunStep("C# host session repeat dispose/frame lifetime/external PTY", HostSessionChecks.Run);
                 RunStep("Wave-2 M1 session extensions (enquiry/color report/OSC52/7501/owner)", Wave2Tests.RunSessionExtensions);
 #if WINDOWS
                 RunStep("Windows ConPTY via AttachPtyProcess", WindowsPtyChecks);

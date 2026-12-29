@@ -1720,18 +1720,27 @@ public sealed partial class TerminalPane
     {
         GuiCoreTerminalSession session = _session;
         _sessionReleased = true;
-        session.Post = null;
-        session.OnUpdate = null;
-        session.OnOutput = null;
-        session.OnBell = null;
-        session.OnCommandFinished = null;
-        session.OnProgress = null;
-        session.OnProgramStatus = null;
-        session.OnProgramAttention = null;
-        session.OnDesktopNotification = null;
-        session.OnResizeWindow = null;
-        session.OnExit = null;
-        session.OnTitle = null;
+        // Detach the old view's UI subscriptions and drop this pane's strong
+        // session reference. The handoff object now owns the running session
+        // until the destination pane adopts it.
+        session.DetachUI();
+        _session = null!;
+        // Stop this view's timers now; the pane stays alive only until the
+        // destination pane adopts the session, then Close() tears its view down.
+        _cwdTimer?.Stop();
+        _cwdTimer = null;
+        _searchTimer?.Stop();
+        _searchTimer = null;
+        _imageTimer?.Stop();
+        _imageTimer = null;
+        _shaderTimer?.Stop();
+        _shaderTimer = null;
+        _blinkTimer?.Stop();
+        _blinkTimer = null;
+        _resizeTimer?.Stop();
+        _resizeTimer = null;
+        StopSelectionScroll();
+        _selectScrollTimer = null;
         return session;
     }
 
@@ -1848,6 +1857,7 @@ public sealed partial class TerminalPane
 
             OnExit?.Invoke(this);
         };
+        _session.AttachUI();
     }
 
     /// <summary>
@@ -1880,7 +1890,7 @@ public sealed partial class TerminalPane
 
     public void Close()
     {
-        if (!_ready && _session is null) return;
+        if (!_ready && _sessionReleased) return;
         // Closing a tab and closing the split inside it can both reach the same pane; the
         // shell behind it must go exactly once.
         if (_closed) return;
@@ -1931,21 +1941,15 @@ public sealed partial class TerminalPane
         StopSelectionScroll();
         _selectScrollTimer = null;
 
-        _session.OnUpdate = null;
-        _session.OnBell = null;
-        _session.OnCommandFinished = null;
-        _session.OnProgress = null;
-        _session.OnProgramStatus = null;
-        _session.OnProgramAttention = null;
-        _session.OnDesktopNotification = null;
-        _session.OnResizeWindow = null;
-        _session.OnExit = null;
-        _session.OnTitle = null;
-
         if (!_sessionReleased)
         {
-            _session.Stop();
+            _session.DetachUI();
+            // Dispose performs StopProcess + final destruction once. If an
+            // in-flight operation defers final release, State stays Closing;
+            // observe session.ClosedTask/WaitForClosed instead of assuming
+            // this UI-thread Close() already reached Closed.
             _session.Dispose();
+            _session = null!;
         }
 
         // A coalesced resize still in flight would land on a session that is going away.

@@ -156,6 +156,9 @@ public final class TerminalNSView: NSView, @preconcurrency NSTextInputClient {
         pane.observeFrames(owner: self) { [weak self] in
             self?.frameObserved()
         }
+        pane.observeClose(owner: self) { [weak self] in
+            self?.detachFromPane()
+        }
     }
 
     required init?(coder: NSCoder) {
@@ -167,6 +170,22 @@ public final class TerminalNSView: NSView, @preconcurrency NSTextInputClient {
         selectionScrollTimer?.invalidate()
         selectionNotifyWorkItem?.cancel()
         worker.stop()
+    }
+
+    /// Stops this view's timers and render thread before the pane destroys its
+    /// host session. The view no longer holds a session reference afterwards.
+    private func detachFromPane() {
+        blinkTimer?.invalidate()
+        blinkTimer = nil
+        selectionScrollTimer?.invalidate()
+        selectionScrollTimer = nil
+        selectionNotifyWorkItem?.cancel()
+        selectionNotifyWorkItem = nil
+        worker.stopAndWait()
+        worker.clearInput()
+        pane.removeFrameObserver(owner: self)
+        pane.removeCloseObserver(owner: self)
+        pane.requestCanvasFocus = nil
     }
 
     public override func makeBackingLayer() -> CALayer {
@@ -211,6 +230,11 @@ public final class TerminalNSView: NSView, @preconcurrency NSTextInputClient {
         self.isFocusedPane = isFocused
         if paneChanged, previousPane !== pane {
             previousPane.setFocused(false)
+            previousPane.removeFrameObserver(owner: self)
+            previousPane.removeCloseObserver(owner: self)
+            pane.observeClose(owner: self) { [weak self] in
+                self?.detachFromPane()
+            }
         }
         refreshEffectiveFocus(resetTimestamp: focusChanged || paneChanged)
 

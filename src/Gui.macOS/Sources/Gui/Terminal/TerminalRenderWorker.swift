@@ -37,6 +37,8 @@ final class TerminalRenderWorker: @unchecked Sendable {
     }
 
     private let stateLock = NSLock()
+    private let stopCondition = NSCondition()
+    private var renderThreadFinished = false
     private var input: Input?
     private var renderer: TerminalRenderer?
     private var frameReader: TerminalRenderFrameReader?
@@ -130,6 +132,29 @@ final class TerminalRenderWorker: @unchecked Sendable {
         }
     }
 
+    /// Stops the render thread and waits for any in-flight frame read/draw to
+    /// return before the owning pane destroys its session. On the main thread
+    /// this pumps the run loop instead of blocking a task that may need main.
+    func stopAndWait(timeout: TimeInterval = 2) {
+        stop()
+        let deadline = Date().addingTimeInterval(max(0, timeout))
+        stopCondition.lock()
+        while !renderThreadFinished {
+            stateLock.lock()
+            let thread = renderThread
+            stateLock.unlock()
+            if thread == nil || Date() >= deadline { break }
+            if Thread.isMainThread {
+                stopCondition.unlock()
+                RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.002))
+                stopCondition.lock()
+            } else {
+                _ = stopCondition.wait(until: Date().addingTimeInterval(0.01))
+            }
+        }
+        stopCondition.unlock()
+    }
+
     func requestFrame() {
         stateLock.lock()
         if stopped {
@@ -138,6 +163,9 @@ final class TerminalRenderWorker: @unchecked Sendable {
         }
         frameRequested = true
         if renderThread == nil {
+            stopCondition.lock()
+            renderThreadFinished = false
+            stopCondition.unlock()
             let thread = Thread { [self] in renderThreadMain() }
             thread.name = "com.gui.mac.renderer"
             thread.qualityOfService = .userInteractive
@@ -188,6 +216,14 @@ final class TerminalRenderWorker: @unchecked Sendable {
     }
 
     private func renderThreadMain() {
+        defer {
+            activeSession = nil
+            frameReader = nil
+            stopCondition.lock()
+            renderThreadFinished = true
+            stopCondition.broadcast()
+            stopCondition.unlock()
+        }
         let runLoop = RunLoop.current
         runLoop.add(NSMachPort(), forMode: .default)
         let cfRunLoop = CFRunLoopGetCurrent()
@@ -237,6 +273,17 @@ final class TerminalRenderWorker: @unchecked Sendable {
         testRenderHook?()
 
         guard let currentInput else {
+            metalLink?.isPaused = true
+            return
+        }
+        guard currentInput.session.state == .active else {
+            // The host session has begun closing/destroying; drop the strong
+            // session reference and wait for stop() instead of reading it.
+            stateLock.lock()
+            input = nil
+            stateLock.unlock()
+            activeSession = nil
+            frameReader = nil
             metalLink?.isPaused = true
             return
         }
@@ -307,6 +354,10 @@ final class TerminalRenderWorker: @unchecked Sendable {
             link.isPaused = true
             return
         }
+        if session?.state != .active {
+            link.isPaused = true
+            return
+        }
         if session?.isRenderHeld == true {
             heldFrameDeferred = true
             link.isPaused = true
@@ -360,6 +411,17 @@ final class TerminalRenderWorker: @unchecked Sendable {
         let session = currentInput.session
         stateLock.unlock()
         guard let activeRenderer else { return }
+        guard session.state == .active else {
+            stateLock.lock()
+            if input?.session === session {
+                input = nil
+            }
+            stateLock.unlock()
+            activeSession = nil
+            frameReader = nil
+            metalLink?.isPaused = true
+            return
+        }
 
         if activeSession !== session || frameReader == nil {
             activeSession = session

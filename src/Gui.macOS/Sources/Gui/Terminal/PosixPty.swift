@@ -9,9 +9,18 @@ public final class PosixPty: @unchecked Sendable {
     private var closed = false
     private var _integrationInjected = false
     private let lock = NSLock()
+    private let ioQueueKey = DispatchSpecificKey<Void>()
 
-    public var onOutput: ((Data) -> Void)?
-    public var onExit: ((Int32) -> Void)?
+    private var _onOutput: ((Data) -> Void)?
+    private var _onExit: ((Int32) -> Void)?
+    public var onOutput: ((Data) -> Void)? {
+        get { lock.lock(); defer { lock.unlock() }; return _onOutput }
+        set { lock.lock(); _onOutput = newValue; lock.unlock() }
+    }
+    public var onExit: ((Int32) -> Void)? {
+        get { lock.lock(); defer { lock.unlock() }; return _onExit }
+        set { lock.lock(); _onExit = newValue; lock.unlock() }
+    }
     public private(set) var executablePath: String = "/bin/zsh"
 
     /// Whether the last successful launch planned by `PosixPty` injected
@@ -24,10 +33,35 @@ public final class PosixPty: @unchecked Sendable {
         return _integrationInjected
     }
 
-    public init() {}
+    public init() {
+        ioQueue.setSpecific(key: ioQueueKey, value: ())
+    }
 
     deinit {
         close()
+    }
+
+    /// Drops the host callbacks before the PTY is torn down so a late read
+    /// handler cannot enter a closing session.
+    public func detachCallbacks() {
+        lock.lock()
+        _onOutput = nil
+        _onExit = nil
+        lock.unlock()
+    }
+
+    private func deliverOutput(_ data: Data) {
+        lock.lock()
+        let callback = _onOutput
+        lock.unlock()
+        callback?(data)
+    }
+
+    private func deliverExit(_ code: Int32) {
+        lock.lock()
+        let callback = _onExit
+        lock.unlock()
+        callback?(code)
     }
 
     @discardableResult
@@ -242,7 +276,7 @@ public final class PosixPty: @unchecked Sendable {
                 let n = Darwin.read(fd, &buffer, buffer.count)
                 if n > 0 {
                     let data = Data(bytes: buffer, count: n)
-                    self.onOutput?(data)
+                    self.deliverOutput(data)
                 } else if n == 0 {
                     self.handleEOF(pid: pid)
                     break
@@ -286,17 +320,23 @@ public final class PosixPty: @unchecked Sendable {
             status = 0
         }
         let exitCode: Int32 = (status & 0x7F) == 0 ? ((status >> 8) & 0xFF) : -(status & 0x7F)
-        onExit?(exitCode)
+        deliverExit(exitCode)
     }
 
     public func write(_ data: Data) {
         guard !data.isEmpty else { return }
         lock.lock()
         let fd = masterFd
+        let isClosed = closed
         lock.unlock()
-        guard fd >= 0 else { return }
+        guard fd >= 0, !isClosed else { return }
 
-        ioQueue.async {
+        ioQueue.async { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            let stillOpen = !self.closed && self.masterFd == fd
+            self.lock.unlock()
+            guard stillOpen else { return }
             data.withUnsafeBytes { rawBuf in
                 guard let base = rawBuf.baseAddress else { return }
                 var offset = 0
@@ -374,6 +414,8 @@ public final class PosixPty: @unchecked Sendable {
             return
         }
         closed = true
+        _onOutput = nil
+        _onExit = nil
         let src = readSource
         readSource = nil
         let pid = childPid
@@ -387,6 +429,12 @@ public final class PosixPty: @unchecked Sendable {
             kill(pid, SIGHUP)
             var status: Int32 = 0
             _ = waitpid(pid, &status, WNOHANG)
+        }
+        // A DispatchSource.cancel() is asynchronous. Wait for the IO queue
+        // (and its cancel handler that closes the descriptor) to drain before
+        // callers release the terminal core or the PTY object.
+        if DispatchQueue.getSpecific(key: ioQueueKey) == nil {
+            ioQueue.sync {}
         }
     }
 

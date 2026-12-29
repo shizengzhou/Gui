@@ -78,10 +78,29 @@ public final class GuiCoreFrame {
         gui_frame_release(handle)
     }
 
-    public var rawView: GuiCoreFFI.GuiFrameView { view }
+    /// Raw frame pointers are only valid while this frame is retained. They are
+    /// intentionally kept private to the frame owner; callers outside GuiCore
+    /// read copies through the accessors below so a pointer can never outlive
+    /// the frame it came from.
+    var rawView: GuiCoreFFI.GuiFrameView { view }
 
     public var rowCount: Int { Int(view.row_count) }
     public var cellCount: Int { Int(view.cell_count) }
+
+    /// Copies one row header out of the frame. The returned value owns no
+    /// native pointer, so it stays valid after this frame is released.
+    public func rowInfo(at index: Int) -> GuiCoreFFI.GuiFrameRow? {
+        guard index >= 0, index < Int(view.row_count), let rows = view.row_items else { return nil }
+        return rows[index]
+    }
+
+    /// Copies one cell out of the frame without exposing its native backing
+    /// buffer. Callers must still read text through `text(at:length:)` while
+    /// this frame is alive.
+    public func cellInfo(at index: Int) -> GuiCoreFFI.GuiFrameCell? {
+        guard index >= 0, index < Int(view.cell_count), let cells = view.cell_items else { return nil }
+        return cells[index]
+    }
 
     public var rowItems: [GuiCoreFFI.GuiFrameRow] {
         guard view.row_count > 0, let rowsPtr = view.row_items else { return [] }

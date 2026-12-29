@@ -139,16 +139,14 @@ public final class TerminalRenderRowReader {
     }
 
     public func readCells() -> [TerminalCell] {
-        let view = frame.rawView
-        guard let cells = view.cell_items else { return [] }
-        let total = Int(view.cell_count)
+        let total = frame.cellCount
         let base = rowIndex * cols
         var out: [TerminalCell] = []
         out.reserveCapacity(cols)
         for x in 0..<cols {
             let index = base + x
             if index >= total { break }
-            let c = cells[index]
+            guard let c = frame.cellInfo(at: index) else { break }
             if c.cell_width == 0 || c.cell_width == 3 { continue }
             let flags = c.style_flags
             let fg = Rgb(
@@ -213,54 +211,54 @@ public final class TerminalRenderFrameReader {
     public func readFrame(
         _ rowHandler: (TerminalRenderMeta, TerminalRenderRowReader) -> Void
     ) -> TerminalRenderMeta? {
-        guard let session, let frame = session.acquireCoreFrame() else { return nil }
-        let view = frame.rawView
-        let cols = Int(view.cols)
-        let rows = Int(view.rows)
+        guard let session, session.beginRenderAccess() else { return nil }
+        defer { session.endRenderAccess() }
+        guard let frame = session.acquireCoreFrame() else { return nil }
+        let cols = frame.cols
+        let rows = frame.rows
         let defaultBg = Rgb(
-            UInt8((view.default_bg >> 16) & 0xFF),
-            UInt8((view.default_bg >> 8) & 0xFF),
-            UInt8(view.default_bg & 0xFF)
+            UInt8((frame.defaultBg >> 16) & 0xFF),
+            UInt8((frame.defaultBg >> 8) & 0xFF),
+            UInt8(frame.defaultBg & 0xFF)
         )
         let defaultFg = Rgb(
-            UInt8((view.default_fg >> 16) & 0xFF),
-            UInt8((view.default_fg >> 8) & 0xFF),
-            UInt8(view.default_fg & 0xFF)
+            UInt8((frame.defaultFg >> 16) & 0xFF),
+            UInt8((frame.defaultFg >> 8) & 0xFF),
+            UInt8(frame.defaultFg & 0xFF)
         )
-        let cursorFlags = view.cursor_flags
+        let cursorFlags = frame.cursorFlags
         let cursor = TerminalCursorState(
             visible: (cursorFlags & UInt32(GUI_CURSOR_VISIBLE)) != 0,
             inViewport: (cursorFlags & UInt32(GUI_CURSOR_IN_VIEWPORT)) != 0,
-            col: Int(view.cursor_x),
-            row: Int(view.cursor_y),
+            col: frame.cursorX,
+            row: frame.cursorY,
             wideTail: (cursorFlags & UInt32(GUI_CURSOR_WIDE_TAIL)) != 0,
             blinking: (cursorFlags & UInt32(GUI_CURSOR_BLINKING)) != 0,
-            style: Int(view.cursor_style),
+            style: Int(frame.cursorStyle),
             color: (cursorFlags & UInt32(GUI_CURSOR_HAS_COLOR)) != 0
                 ? Rgb(
-                    UInt8((view.cursor_color >> 16) & 0xFF),
-                    UInt8((view.cursor_color >> 8) & 0xFF),
-                    UInt8(view.cursor_color & 0xFF)
+                    UInt8((frame.cursorColor >> 16) & 0xFF),
+                    UInt8((frame.cursorColor >> 8) & 0xFF),
+                    UInt8(frame.cursorColor & 0xFF)
                 )
                 : session.frameDefaultCursorColor,
             passwordInput: (cursorFlags & UInt32(GUI_CURSOR_PASSWORD_INPUT)) != 0
                 || session.framePasswordInputActive()
         )
+        let scrollbarValue = frame.scrollbar
         let scrollbar = TerminalScrollbarState(
-            total: Int(view.scrollbar_total),
-            offset: Int(view.scrollbar_offset),
-            len: Int(view.scrollbar_len)
+            total: Int(scrollbarValue.total),
+            offset: Int(scrollbarValue.offset),
+            len: Int(scrollbarValue.len)
         )
         var selectionRows = Set<Int>()
         var searchMatchCells = Set<Int>()
         var activeSearchCells = Set<Int>()
         var promptRows = Set<Int>()
-        let rowCount = Int(view.row_count)
-        let rowPtr = view.row_items
-        let cellPtr = view.cell_items
-        if let rowPtr, rowCount > 0 {
+        let rowCount = frame.rowCount
+        if rowCount > 0 {
             for slot in 0..<rowCount {
-                let row = rowPtr[slot]
+                guard let row = frame.rowInfo(at: slot) else { continue }
                 let y = Int(row.viewport_y)
                 if (row.flags & UInt32(GUI_ROW_PROMPT)) != 0 {
                     promptRows.insert(y)
@@ -268,10 +266,9 @@ public final class TerminalRenderFrameReader {
                 if (row.flags & UInt32(GUI_ROW_SELECTED)) != 0 {
                     selectionRows.insert(y)
                 }
-                guard let cellPtr else { continue }
                 let base = slot * cols
                 for x in 0..<cols {
-                    let cell = cellPtr[base + x]
+                    guard let cell = frame.cellInfo(at: base + x) else { continue }
                     let flags = cell.style_flags
                     if (flags & UInt32(GUI_CELL_SEARCH_MATCH)) != 0 {
                         searchMatchCells.insert(y * 65536 + x)
@@ -314,14 +311,14 @@ public final class TerminalRenderFrameReader {
             fullDirty: frame.isFullDirty,
             searchMatchCells: searchMatchCells,
             activeSearchCells: activeSearchCells,
-            selectionHash: Int(truncatingIfNeeded: view.selection_hash),
+            selectionHash: Int(truncatingIfNeeded: frame.selectionHash),
             selectionRows: selectionRows,
             imagePlacements: images,
             promptRows: promptRows
         )
-        if let rowPtr, rowCount > 0 {
+        if rowCount > 0 {
             for slot in 0..<rowCount {
-                let row = rowPtr[slot]
+                guard let row = frame.rowInfo(at: slot) else { continue }
                 let reader = TerminalRenderRowReader(
                     frame: frame,
                     rowIndex: slot,
@@ -337,7 +334,9 @@ public final class TerminalRenderFrameReader {
     }
 
     public func readKittyImage(id: UInt32) -> TerminalKittyImage? {
-        session?.kittyImage(id: id)
+        guard let session, session.beginRenderAccess() else { return nil }
+        defer { session.endRenderAccess() }
+        return session.kittyImage(id: id)
     }
 }
 
@@ -564,6 +563,10 @@ public struct SelectionGestureOutcome: Equatable, Sendable {
     }
 }
 
+/// Host-owned scratch storage for the Rust clipboard callback replies.
+/// Distinct from `GuiCoreSession.CallbackBox`: this box is owned by
+/// `GhosttySession` and only holds reply buffers plus a weak back-reference;
+/// the native callback closure box is owned and released by `GuiCoreSession`.
 private final class ClipboardHostBox {
     weak var session: GhosttySession?
     var readScratch: [UnsafeMutableRawPointer] = []
@@ -585,6 +588,16 @@ private final class ClipboardHostBox {
     }
 }
 
+/// Host-side session lifecycle. `GhosttySession` is the macOS host control
+/// layer around the single shared Rust `GuiCoreSession` VT core: it owns the
+/// POSIX PTY, shell process, timers, UI callbacks and lifecycle. The Rust core
+/// remains the only parser/terminal implementation.
+public enum GhosttySessionState: Equatable, Sendable {
+    case active
+    case closing
+    case closed
+}
+
 public final class GhosttySession: @unchecked Sendable {
     private let lock = SessionLock()
     private let uiLock = NSLock()
@@ -592,6 +605,17 @@ public final class GhosttySession: @unchecked Sendable {
     private let core: GuiCoreSession
     private let clipboardHostBox: ClipboardHostBox
     private var frameReader: TerminalRenderFrameReader?
+
+    // Host lifecycle state is independent from the Rust session's native
+    // retain/release count. Native references only keep the core alive; they
+    // never decide whether a window/pane owns the UI.
+    private let lifecycleCondition = NSCondition()
+    private var lifecycleState: GhosttySessionState = .active
+    private var activeAccesses = 0
+    private var processStopped = false
+    private var exitNotified = false
+    private var clipboardCancelGeneration: UInt64 = 0
+    private var closedMemoryUsage: GhosttyMemoryUsage?
 
     private let pty = PosixPty()
     private let parserQueue = DispatchQueue(label: "com.gui.mac.vt.parser", qos: .userInteractive)
@@ -684,6 +708,151 @@ public final class GhosttySession: @unchecked Sendable {
     var compressionIdleDelay: TimeInterval = 0.75
     var compressionStepDelay: TimeInterval = 0.001
 
+    // MARK: - Host lifecycle
+
+    public var state: GhosttySessionState {
+        lifecycleCondition.lock()
+        defer { lifecycleCondition.unlock() }
+        return lifecycleState
+    }
+
+    public var isActive: Bool { state == .active }
+    public var isClosed: Bool { state == .closed }
+
+    /// Marks that a UI (pane/view) is currently subscribed to this session.
+    /// The host callbacks are the UI attachment; a handoff or retain/release
+    /// of the native session never implies that a window still owns it.
+    public var isUIAttached: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return _onFrameDirty != nil || _onTitleChanged != nil || _onPwdChanged != nil
+            || _onBell != nil || _onDesktopNotification != nil || _onProgressReport != nil
+            || _onCommandFinished != nil || _onProgramStatusChanged != nil
+            || _onExited != nil || _onReset != nil
+    }
+
+    @discardableResult
+    private func beginAccess() -> Bool {
+        lifecycleCondition.lock()
+        defer { lifecycleCondition.unlock() }
+        guard lifecycleState == .active else { return false }
+        activeAccesses += 1
+        return true
+    }
+
+    private func endAccess() {
+        lifecycleCondition.lock()
+        activeAccesses = max(0, activeAccesses - 1)
+        if activeAccesses == 0 {
+            lifecycleCondition.broadcast()
+        }
+        lifecycleCondition.unlock()
+    }
+
+    @discardableResult
+    private func beginQueuedAccess() -> Bool {
+        lifecycleCondition.lock()
+        defer { lifecycleCondition.unlock() }
+        guard lifecycleState == .active else { return false }
+        activeAccesses += 1
+        return true
+    }
+
+    private func endQueuedAccess() {
+        lifecycleCondition.lock()
+        activeAccesses = max(0, activeAccesses - 1)
+        if activeAccesses == 0 {
+            lifecycleCondition.broadcast()
+        }
+        lifecycleCondition.unlock()
+    }
+
+    /// Marks a render-thread read as in flight. Close waits for these to end
+    /// before it releases the native session, and rejects new reads once the
+    /// session is closing.
+    fileprivate func beginRenderAccess() -> Bool { beginAccess() }
+    fileprivate func endRenderAccess() { endAccess() }
+
+    private func enqueueParserWork(_ body: @escaping () -> Void) {
+        guard beginQueuedAccess() else { return }
+        parserQueue.async { [self] in
+            defer { endQueuedAccess() }
+            guard state == .active else { return }
+            body()
+        }
+    }
+
+    private func waitForActiveAccesses() {
+        lifecycleCondition.lock()
+        while activeAccesses > 0 {
+            if Thread.isMainThread {
+                lifecycleCondition.unlock()
+                RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.002))
+                lifecycleCondition.lock()
+            } else {
+                _ = lifecycleCondition.wait(until: Date().addingTimeInterval(0.01))
+            }
+        }
+        lifecycleCondition.unlock()
+    }
+
+    private func currentClipboardCancelGeneration() -> UInt64 {
+        lifecycleCondition.lock()
+        defer { lifecycleCondition.unlock() }
+        return clipboardCancelGeneration
+    }
+
+    private func clipboardConfirmationCancelled(generation: UInt64) -> Bool {
+        lifecycleCondition.lock()
+        defer { lifecycleCondition.unlock() }
+        return lifecycleState != .active || clipboardCancelGeneration != generation
+    }
+
+    private func cancelPendingClipboardConfirmations() {
+        lifecycleCondition.lock()
+        clipboardCancelGeneration &+= 1
+        lifecycleCondition.broadcast()
+        lifecycleCondition.unlock()
+        lock.lock()
+        clipboardConfirmation = nil
+        _clipboardWriteConfirmation = nil
+        lock.unlock()
+    }
+
+    /// Detaches the UI callback subscriptions without destroying the native
+    /// session. A window handoff uses this to release the old view while the
+    /// session keeps running for its new owner.
+    public func detachUI() {
+        lock.lock()
+        _onFrameDirty = nil
+        _onTitleChanged = nil
+        _onPwdChanged = nil
+        _onBell = nil
+        _onDesktopNotification = nil
+        _onProgressReport = nil
+        _onCommandFinished = nil
+        _onProgramStatusChanged = nil
+        _onExited = nil
+        _onReset = nil
+        lock.unlock()
+    }
+
+    /// Stops only the child process and its PTY I/O. The terminal core and
+    /// its scrollback remain readable until `close()` performs final
+    /// destruction. Deliberately does not call the Rust `stop()`: that only
+    /// controls a PTY Rust itself owns, while this PTY is host-owned.
+    public func stopProcess() {
+        lifecycleCondition.lock()
+        let alreadyClosed = lifecycleState == .closed
+        lifecycleCondition.unlock()
+        if alreadyClosed { return }
+        stopTermiosPolling()
+        pty.detachCallbacks()
+        pty.close()
+        lifecycleCondition.lock()
+        processStopped = true
+        lifecycleCondition.unlock()
+    }
+
     public var cols: UInt16 {
         lock.lock(); defer { lock.unlock() }
         return _cols
@@ -704,6 +873,8 @@ public final class GhosttySession: @unchecked Sendable {
     /// Consistent snapshot of the terminal geometry the size-report callback
     /// and the render worker both need.
     public func terminalGeometry() -> (cols: UInt16, rows: UInt16, cellWidthPx: UInt32, cellHeightPx: UInt32) {
+        guard beginAccess() else { return (0, 0, 0, 0) }
+        defer { endAccess() }
         lock.lock(); defer { lock.unlock() }
         return (_cols, _rows, _cellWidthPx, _cellHeightPx)
     }
@@ -809,7 +980,7 @@ public final class GhosttySession: @unchecked Sendable {
     }
 
     private func sendPty(_ data: Data) {
-        guard !data.isEmpty else { return }
+        guard !data.isEmpty, isActive else { return }
         lock.lock()
         let handler = ptyWriteHandler
         lock.unlock()
@@ -929,9 +1100,14 @@ public final class GhosttySession: @unchecked Sendable {
         let box = NSLock()
         var decision = GuiClipboardReadDecision(allow: false)
         let semaphore = DispatchSemaphore(value: 0)
+        let generation = currentClipboardCancelGeneration()
         lock.beginMainWait()
         defer { lock.endMainWait() }
-        lock.performOnMain {
+        lock.performOnMain { [weak self] in
+            guard let self, !self.clipboardConfirmationCancelled(generation: generation) else {
+                semaphore.signal()
+                return
+            }
             GuiClipboardSupport.presentConfirmationSheetOnMain(
                 request: request,
                 snapshot: snapshot
@@ -942,11 +1118,15 @@ public final class GhosttySession: @unchecked Sendable {
                 semaphore.signal()
             }
         }
-        if semaphore.wait(timeout: .now() + 60.0) == .success {
-            box.lock()
-            let result = decision
-            box.unlock()
-            return result
+        let deadline = Date().addingTimeInterval(60.0)
+        while !clipboardConfirmationCancelled(generation: generation) {
+            if semaphore.wait(timeout: .now() + 0.02) == .success {
+                box.lock()
+                let result = decision
+                box.unlock()
+                return result
+            }
+            if Date() >= deadline { break }
         }
         return GuiClipboardReadDecision(allow: false)
     }
@@ -994,6 +1174,15 @@ public final class GhosttySession: @unchecked Sendable {
         box: ClipboardHostBox
     ) -> Int32 {
         lock.lock(); defer { lock.unlock() }
+        guard isActive else {
+            reply.pointee.result = Int32(truncatingIfNeeded: GHOSTTY_CLIPBOARD_READ_RESULT_DENIED.rawValue)
+            reply.pointee.contents = nil
+            reply.pointee.contents_len = 0
+            reply.pointee.available = nil
+            reply.pointee.available_len = 0
+            reply.pointee.remember = 0
+            return 1
+        }
         // A custom confirmation/writer may wait on the main thread while the
         // parser thread holds the session lock. Mark the wait window so a main
         // thread blocking on SessionLock (including close()) pumps its run loop
@@ -1086,6 +1275,11 @@ public final class GhosttySession: @unchecked Sendable {
         box: ClipboardHostBox
     ) -> Int32 {
         lock.lock(); defer { lock.unlock() }
+        guard isActive else {
+            reply.pointee.result = Int32(truncatingIfNeeded: GHOSTTY_CLIPBOARD_WRITE_RESULT_DENIED.rawValue)
+            reply.pointee.remember = 0
+            return 1
+        }
         lock.beginMainWait(); defer { lock.endMainWait() }
         box.clearWriteScratch()
         let location: GuiClipboardLocation
@@ -1167,9 +1361,14 @@ public final class GhosttySession: @unchecked Sendable {
         let box = NSLock()
         var decision = GuiClipboardWriteDecision(allow: false)
         let semaphore = DispatchSemaphore(value: 0)
+        let generation = currentClipboardCancelGeneration()
         lock.beginMainWait()
         defer { lock.endMainWait() }
-        lock.performOnMain {
+        lock.performOnMain { [weak self] in
+            guard let self, !self.clipboardConfirmationCancelled(generation: generation) else {
+                semaphore.signal()
+                return
+            }
             GuiClipboardSupport.presentWriteConfirmationSheetOnMain(request: request) { result in
                 box.lock()
                 decision = result
@@ -1177,11 +1376,15 @@ public final class GhosttySession: @unchecked Sendable {
                 semaphore.signal()
             }
         }
-        if semaphore.wait(timeout: .now() + 60.0) == .success {
-            box.lock()
-            let result = decision
-            box.unlock()
-            return result
+        let deadline = Date().addingTimeInterval(60.0)
+        while !clipboardConfirmationCancelled(generation: generation) {
+            if semaphore.wait(timeout: .now() + 0.02) == .success {
+                box.lock()
+                let result = decision
+                box.unlock()
+                return result
+            }
+            if Date() >= deadline { break }
         }
         return GuiClipboardWriteDecision(allow: false)
     }
@@ -1208,6 +1411,7 @@ public final class GhosttySession: @unchecked Sendable {
     }
 
     public func memoryUsage() -> GhosttyMemoryUsage? {
+        if state == .closed { return closedMemoryUsage }
         lock.lock(); defer { lock.unlock() }
         return memoryUsageFromCore()
     }
@@ -1364,6 +1568,8 @@ public final class GhosttySession: @unchecked Sendable {
     }
 
     private func runCompressionTick(generation: UInt64) {
+        guard beginAccess() else { return }
+        defer { endAccess() }
         compressionLock.lock()
         guard generation == compressionGeneration else {
             compressionLock.unlock()
@@ -1502,11 +1708,11 @@ public final class GhosttySession: @unchecked Sendable {
     }
 
     deinit {
-        pty.close()
-        frameReader = nil
-        // Keep the clipboard host/reply box alive while core.close waits for
-        // any in-flight callback to leave, then release both together.
-        core.close()
+        // `close()` is idempotent. A deinit is only the safety net for a
+        // session its owner forgot to destroy; normal callers transition
+        // through `close()` so the callback box and core are released in the
+        // documented order.
+        close()
     }
 
     private func resetSelectionGestureLocked() {
@@ -1516,10 +1722,14 @@ public final class GhosttySession: @unchecked Sendable {
     // MARK: - Notifications
 
     private func runOnMain(_ block: @escaping () -> Void) {
-        if Thread.isMainThread {
+        let invoke = { [weak self] in
+            guard let self, self.isActive else { return }
             block()
+        }
+        if Thread.isMainThread {
+            invoke()
         } else {
-            DispatchQueue.main.async(execute: block)
+            DispatchQueue.main.async(execute: invoke)
         }
     }
 
@@ -1543,11 +1753,19 @@ public final class GhosttySession: @unchecked Sendable {
             self.mainDirtyPending = false
             let cb = self._onFrameDirty
             self.lock.unlock()
+            guard self.isActive else { return }
             cb?()
         }
     }
 
     private func handleExit(_ code: Int32) {
+        lifecycleCondition.lock()
+        if exitNotified || lifecycleState != .active {
+            lifecycleCondition.unlock()
+            return
+        }
+        exitNotified = true
+        lifecycleCondition.unlock()
         stopTermiosPolling()
         lock.lock()
         passwordInputState = false
@@ -1789,6 +2007,8 @@ public final class GhosttySession: @unchecked Sendable {
         environment overrideEnvironment: [String: String]? = nil,
         initialInput overrideInput: Data? = nil
     ) {
+        guard beginAccess() else { return }
+        defer { endAccess() }
         lock.lock()
         updateUI { $0.pwd = workingDirectory }
         ownShellIntegration = false
@@ -1815,14 +2035,22 @@ public final class GhosttySession: @unchecked Sendable {
         }
 
         pty.onOutput = { [weak self] data in
-            guard let self else { return }
-            self.parserQueue.async { [weak self] in
+            self?.enqueueParserWork { [weak self] in
                 self?.processOutput(data)
             }
         }
         pty.onExit = { [weak self] code in
-            self?.handleExit(code)
+            // Queue exit behind every output chunk already read from the PTY:
+            // the last batch must reach the frame before the exit notification,
+            // and both must be delivered exactly once.
+            self?.enqueueParserWork { [weak self] in
+                self?.handleExit(code)
+            }
         }
+        lifecycleCondition.lock()
+        processStopped = false
+        exitNotified = false
+        lifecycleCondition.unlock()
         let started = pty.start(
             command: command,
             workingDirectory: workingDirectory,
@@ -1846,7 +2074,8 @@ public final class GhosttySession: @unchecked Sendable {
         let timer = DispatchSource.makeTimerSource(queue: parserQueue)
         timer.schedule(deadline: .now() + .milliseconds(200), repeating: .milliseconds(200))
         timer.setEventHandler { [weak self] in
-            guard let self else { return }
+            guard let self, self.beginAccess() else { return }
+            defer { self.endAccess() }
             let active = self.pty.passwordInputActive
             self.lock.lock()
             let changed = active != self.passwordInputState
@@ -1875,16 +2104,118 @@ public final class GhosttySession: @unchecked Sendable {
         pty.currentWorkingDirectory()
     }
 
+    /// Final destruction. Moves Active -> Closing once, rejects new input and
+    /// new work, cancels pending clipboard confirmations, detaches UI
+    /// subscriptions, stops timers and PTY I/O, waits for in-flight parse and
+    /// render accesses, clears native callbacks and finally releases the Rust
+    /// session and its callback context. Calling it again is a no-op.
     public func close() {
+        lifecycleCondition.lock()
+        guard lifecycleState == .active else {
+            lifecycleCondition.unlock()
+            return
+        }
+        lifecycleState = .closing
+        lifecycleCondition.unlock()
+
+        // 1. Reject new input/new tasks: every entry point checks `state`;
+        //    parser and render work already scheduled is counted in
+        //    `activeAccesses` and is drained below.
+        // 2. Cancel pending clipboard confirmations before waiting on the
+        //    parser thread, which may be parked in a confirmation prompt.
+        cancelPendingClipboardConfirmations()
+
+        // 3. Unbind UI subscriptions and stop timers/IO.
+        detachUI()
         stopTermiosPolling()
         compressionLock.lock()
         compressionClosed = true
         invalidateCompressionScheduleLocked()
         compressionLock.unlock()
+        stopProcess()
+        // Do not call back into the Rust core here: close() may be running
+        // from inside a native clipboard callback while the VT lock is held.
+        // The core is only released in finishClosing once accesses drain.
         lock.lock()
-        resetSelectionGestureLocked()
+        frameReader = nil
         lock.unlock()
-        pty.close()
+
+        lifecycleCondition.lock()
+        let active = activeAccesses
+        lifecycleCondition.unlock()
+        if active > 0 {
+            // Parser/render work is still in flight (possibly a confirmation
+            // that needs the main thread). Never make the caller — especially
+            // main — synchronously wait for it: finish on a worker once the
+            // accesses drain.
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                self?.finishClosing()
+            }
+            return
+        }
+        finishClosing()
+    }
+
+    private func finishClosing() {
+        // 4. Wait for parser/render accesses already in flight. On the main
+        //    thread this pumps the run loop so a main-thread confirmation can
+        //    finish instead of deadlocking against the parser.
+        waitForActiveAccesses()
+
+        // No callback can still be reading the host reply scratch now.
+        clipboardHostBox.clearReadScratch()
+        clipboardHostBox.clearWriteScratch()
+        clipboardHostBox.session = nil
+
+        // 5. Clear native callbacks and release the Rust session/callback box.
+        lock.lock()
+        if closedMemoryUsage == nil {
+            closedMemoryUsage = memoryUsageFromCore()
+        }
+        do {
+            try core.clearCallbacks()
+        } catch {
+            // The handle may already be gone; close() is still idempotent.
+        }
+        let coreRef = core
+        coreRef.close(completion: { [weak self] in
+            self?.finishClose()
+        })
+        lock.unlock()
+    }
+
+    private func finishClose() {
+        lifecycleCondition.lock()
+        if lifecycleState == .closing {
+            lifecycleState = .closed
+        }
+        lifecycleCondition.broadcast()
+        lifecycleCondition.unlock()
+    }
+
+    /// Waits until final destruction has completed. On the main thread the
+    /// run loop is pumped while waiting, matching GuiCoreSession's observable
+    /// callback cleanup contract.
+    public func waitUntilClosed(timeout: TimeInterval = 5) -> Bool {
+        let deadline = Date().addingTimeInterval(max(0, timeout))
+        while true {
+            lifecycleCondition.lock()
+            if lifecycleState == .closed {
+                lifecycleCondition.unlock()
+                return true
+            }
+            if Date() >= deadline {
+                lifecycleCondition.unlock()
+                return false
+            }
+            if Thread.isMainThread {
+                lifecycleCondition.unlock()
+                RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.002))
+            } else {
+                _ = lifecycleCondition.wait(until: Date().addingTimeInterval(0.01))
+                lifecycleCondition.unlock()
+            }
+        }
     }
 
     private func processOutput(_ data: Data) {
@@ -1917,6 +2248,8 @@ public final class GhosttySession: @unchecked Sendable {
 
     /// Feed raw VT bytes directly (useful for testing and headless verification).
     public func feedVT(_ text: String) {
+        guard beginAccess() else { return }
+        defer { endAccess() }
         let bytes = Array(text.utf8)
         lock.lock()
         writeVTLocked(bytes: bytes)
@@ -2137,6 +2470,8 @@ public final class GhosttySession: @unchecked Sendable {
     }
 
     public func resize(cols: UInt16, rows: UInt16, cellWidthPx: UInt32, cellHeightPx: UInt32) {
+        guard beginAccess() else { return }
+        defer { endAccess() }
         let clampedCols = max(2, cols)
         let clampedRows = max(2, rows)
         let cw = max(1, cellWidthPx)
@@ -2267,6 +2602,8 @@ public final class GhosttySession: @unchecked Sendable {
     }
 
     public func clearScreen() {
+        guard beginAccess() else { return }
+        defer { endAccess() }
         lock.lock()
         let atPrompt = readUI { $0.atPrompt }
         writeVTLocked(bytes: Array("\u{1b}[3J".utf8))
@@ -2287,6 +2624,8 @@ public final class GhosttySession: @unchecked Sendable {
     }
 
     public func resetTerminal() {
+        guard beginAccess() else { return }
+        defer { endAccess() }
         lock.lock()
         try? core.feedVT("\u{1b}c")
         flushCoreOutputLocked()
@@ -2312,7 +2651,8 @@ public final class GhosttySession: @unchecked Sendable {
     }
 
     public func writeVt(_ text: String) {
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty, beginAccess() else { return }
+        defer { endAccess() }
         let bytes = Array(text.utf8)
         lock.lock()
         postWriteVT(bytes: bytes)
@@ -2415,7 +2755,9 @@ public final class GhosttySession: @unchecked Sendable {
     }
 
     public var isMouseTrackingActive: Bool {
-        (try? core.mouseTrackingActive()) ?? false
+        guard beginAccess() else { return false }
+        defer { endAccess() }
+        return (try? core.mouseTrackingActive()) ?? false
     }
 
     /// Pointer shape requested by the application through OSC 22. Resets to
@@ -2427,7 +2769,9 @@ public final class GhosttySession: @unchecked Sendable {
     }
 
     public var isBracketedPasteActive: Bool {
-        (try? core.modeEnabled(2004)) ?? false
+        guard beginAccess() else { return false }
+        defer { endAccess() }
+        return (try? core.modeEnabled(2004)) ?? false
     }
 
     // MARK: - Paste
@@ -2438,7 +2782,8 @@ public final class GhosttySession: @unchecked Sendable {
     }
 
     public func pasteText(_ text: String) {
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty, beginAccess() else { return }
+        defer { endAccess() }
         lock.lock(); defer { lock.unlock() }
         try? core.paste(text)
         flushCoreOutputLocked()
@@ -2459,6 +2804,8 @@ public final class GhosttySession: @unchecked Sendable {
         utf8: String?,
         unshiftedCodepoint: UInt32
     ) -> Bool {
+        guard beginAccess() else { return false }
+        defer { endAccess() }
         lock.lock(); defer { lock.unlock() }
         let bytes = utf8.map { Data($0.utf8) } ?? Data()
         try? core.sendKeyEx(
@@ -2490,6 +2837,8 @@ public final class GhosttySession: @unchecked Sendable {
         paddingBottomPx: UInt32,
         anyButtonPressed: Bool
     ) {
+        guard beginAccess() else { return }
+        defer { endAccess() }
         lock.lock(); defer { lock.unlock() }
         guard let output = try? core.encodeMouseEx(
             action: Int32(truncatingIfNeeded: action.rawValue),
@@ -2968,6 +3317,8 @@ public final class GhosttySession: @unchecked Sendable {
     }
 
     public func hyperlinkURI(col: Int, row: Int) -> String? {
+        guard beginAccess() else { return nil }
+        defer { endAccess() }
         let c = UInt16(clamping: max(0, col))
         let r = UInt16(clamping: max(0, row))
         guard let uri = try? core.hyperlink(col: c, row: r) else { return nil }
@@ -3062,6 +3413,8 @@ public final class GhosttySession: @unchecked Sendable {
     }
 
     public func kittyImage(id: UInt32) -> TerminalKittyImage? {
+        guard beginAccess() else { return nil }
+        defer { endAccess() }
         guard let info = try? core.kittyImageInfo(UInt64(id)) else { return nil }
         let pixels = (try? core.kittyImagePixels(UInt64(id))) ?? Data()
         return TerminalKittyImage(
@@ -3074,12 +3427,27 @@ public final class GhosttySession: @unchecked Sendable {
     }
 
     public func kittyAnimationTick(nowMs: UInt64) -> UInt64? {
-        try? core.kittyAnimationTick(nowMs: nowMs)
+        guard beginAccess() else { return nil }
+        defer { endAccess() }
+        return try? core.kittyAnimationTick(nowMs: nowMs)
     }
 
     // MARK: - Frame Extraction
 
     public func extractFrame() -> TerminalFrame {
+        guard beginAccess() else {
+            let bg = theme.background
+            let fg = theme.foreground
+            let c = Int(_cols)
+            let r = Int(_rows)
+            return TerminalFrame(
+                cols: c, rows: r,
+                defaultBg: bg, defaultFg: fg,
+                cursor: TerminalCursorState(), scrollbar: TerminalScrollbarState(),
+                cellsByRow: [], searchMatchCells: [], activeSearchCells: []
+            )
+        }
+        defer { endAccess() }
         lock.lock()
         if frameReader == nil {
             frameReader = TerminalRenderFrameReader(session: self)
@@ -3171,7 +3539,8 @@ public final class GhosttySession: @unchecked Sendable {
     }
 
     fileprivate func acquireCoreFrame() -> GuiCoreFrame? {
-        try? core.acquireFrame()
+        guard isActive else { return nil }
+        return try? core.acquireFrame()
     }
 
     fileprivate var frameDefaultCursorColor: Rgb? {

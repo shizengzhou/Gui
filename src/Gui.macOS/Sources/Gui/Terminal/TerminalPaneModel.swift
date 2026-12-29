@@ -70,15 +70,48 @@ public final class TerminalPaneModel: Identifiable {
     }
 
     private var frameObservers: [FrameObserver] = []
+    private var closeObservers: [FrameObserver] = []
+
+    public private(set) var isClosed: Bool = false
 
     public func observeFrames(owner: AnyObject, _ handler: @escaping () -> Void) {
+        guard !isClosed else { return }
         frameObservers.removeAll { $0.owner == nil || $0.owner === owner }
         frameObservers.append(FrameObserver(owner: owner, handler: handler))
     }
 
+    public func removeFrameObserver(owner: AnyObject) {
+        frameObservers.removeAll { $0.owner == nil || $0.owner === owner }
+    }
+
+    /// Registers a view/render owner that must stop before the session is
+    /// destroyed. The observer is weak so a view that is already gone cannot
+    /// keep the pane alive.
+    public func observeClose(owner: AnyObject, _ handler: @escaping () -> Void) {
+        guard !isClosed else {
+            handler()
+            return
+        }
+        closeObservers.removeAll { $0.owner == nil || $0.owner === owner }
+        closeObservers.append(FrameObserver(owner: owner, handler: handler))
+    }
+
+    public func removeCloseObserver(owner: AnyObject) {
+        closeObservers.removeAll { $0.owner == nil || $0.owner === owner }
+    }
+
     private func notifyFrameObservers() {
+        guard !isClosed else { return }
         frameObservers.removeAll { $0.owner == nil }
         for observer in frameObservers {
+            observer.handler()
+        }
+    }
+
+    private func notifyCloseObservers() {
+        let observers = closeObservers
+        closeObservers.removeAll()
+        for observer in observers where observer.owner != nil {
             observer.handler()
         }
     }
@@ -343,19 +376,34 @@ public final class TerminalPaneModel: Identifiable {
     }
 
     public func close() {
+        guard !isClosed else { return }
+        isClosed = true
         cwdTimer?.invalidate()
         cwdTimer = nil
         progressTimer?.cancel()
         progressTimer = nil
         clearBell()
         removeDeliveredNotifications()
+        // Unbind every view/render subscription and stop its timers/IO before
+        // the host session starts its Closing transition.
+        notifyCloseObservers()
+        frameObservers.removeAll()
+        requestCanvasFocus = nil
+        requestCloseHeld = nil
+        onBellStateChanged = nil
+        onCellSizeChanged = nil
+        session.detachUI()
         session.close()
+        // Pump the run loop on main so a deferred final release (an in-flight
+        // confirmation or parser task that needs main) can complete here
+        // instead of leaving the pane half-closed.
+        _ = session.waitUntilClosed(timeout: 5)
     }
 
     private func startCwdPolling() {
         cwdTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self, !self.exited else { return }
+                guard let self, !self.exited, !self.isClosed else { return }
                 if let cwd = self.session.pollWorkingDirectory(), cwd != self.workingDirectory {
                     self.workingDirectory = cwd
                 }

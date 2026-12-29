@@ -109,6 +109,19 @@ public sealed partial class Workspace
         public string Title = string.Empty;
         public string? TitleOverride;
         public MovedSplit? Root;
+        /// <summary>
+        /// Source panes kept alive only until the destination pane adopts their
+        /// sessions. The handoff object owns the sessions in the meantime.
+        /// </summary>
+        public List<TerminalPane>? SourcePanes;
+
+        public void ReleaseSourceViews()
+        {
+            List<TerminalPane>? panes = SourcePanes;
+            SourcePanes = null;
+            if (panes is null) return;
+            foreach (TerminalPane pane in panes) pane.Close();
+        }
     }
 
     internal sealed class MovedSplit
@@ -2746,14 +2759,18 @@ public sealed partial class Workspace
         };
         if (moved.Root is null) return;
 
+        var sourcePanes = new List<TerminalPane>();
         ForEachPane(tab, pane =>
         {
             RetireExit(pane);
             _closingPanes.Remove(pane);
             ForgetPane(pane);
-            // The session already belongs to the new window; only this pane's timers die.
-            pane.Close();
+            // ReleaseSession already detached the old view and cleared this
+            // pane's session reference; keep the pane alive until the target
+            // pane has adopted its session, then Close() tears down its view.
+            sourcePanes.Add(pane);
         });
+        moved.SourcePanes = sourcePanes;
 
         StopChipSpring(tab);
         _chipHost.Children.RemoveAt(index);
@@ -2781,7 +2798,11 @@ public sealed partial class Workspace
     /// panes, a handover that failed leaves its sessions reachable only from this object;
     /// disposing them here is what keeps their ConPTY hosts from running forever.
     /// </summary>
-    internal static void DiscardMovedTab(MovedTab moved) => DiscardMovedSplit(moved.Root);
+    internal static void DiscardMovedTab(MovedTab moved)
+    {
+        moved.ReleaseSourceViews();
+        DiscardMovedSplit(moved.Root);
+    }
 
     private static void DiscardMovedSplit(MovedSplit? node)
     {
@@ -3030,9 +3051,16 @@ public sealed partial class Workspace
         {
             SplitNode? root = moved.Root is null ? null : BuildMovedSplit(moved.Root, built);
             focused = root is null ? null : root.Pane ?? FirstPane(root);
-            if (root is null || focused is null) return NewTab();
+            if (root is null || focused is null)
+            {
+                moved.ReleaseSourceViews();
+                return NewTab();
+            }
 
-            return AddTab(moved.Title, moved.TitleOverride, focused, root);
+            Tab adopted = AddTab(moved.Title, moved.TitleOverride, focused, root);
+            // The destination panes now own every session; release old views.
+            moved.ReleaseSourceViews();
+            return adopted;
         }
         catch
         {

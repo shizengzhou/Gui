@@ -6,7 +6,8 @@ namespace Gui.Term.Native;
 
 /// <summary>
 /// An immutable terminal frame snapshot independent of the session's lifetime. Disposing the
-/// session does not invalidate already acquired frames.
+/// session does not invalidate already acquired frames, but the frame itself must stay alive
+/// for as long as any span or row/cell view read from it is used.
 /// </summary>
 public sealed unsafe class GuiCoreFrame : IDisposable
 {
@@ -21,7 +22,12 @@ public sealed unsafe class GuiCoreFrame : IDisposable
 
     public ulong NativeHandle => Volatile.Read(ref _handle);
 
-    public GuiFrameView View
+    /// <summary>
+    /// Raw view pointers are scoped to this frame's lifetime and are only
+    /// exposed to in-repository consumers that keep the frame alive while
+    /// drawing. External callers read copied values through Rows/Cells/Strings.
+    /// </summary>
+    internal GuiFrameView View
     {
         get
         {
@@ -42,6 +48,9 @@ public sealed unsafe class GuiCoreFrame : IDisposable
     public ulong SearchSelected { get { EnsureView(); return _view.SearchSelected; } }
     public bool Dirty { get { EnsureView(); return _view.Dirty != 0; } }
 
+    /// <summary>
+    /// Read-only view over native row headers. Valid only while this frame is alive; copy with CopyRows() before storing or returning it.
+    /// </summary>
     public ReadOnlySpan<GuiFrameRow> Rows
     {
         get
@@ -53,6 +62,9 @@ public sealed unsafe class GuiCoreFrame : IDisposable
         }
     }
 
+    /// <summary>
+    /// Read-only view over native cell records. Valid only while this frame is alive; copy with CopyCells() before storing or returning it.
+    /// </summary>
     public ReadOnlySpan<GuiFrameCell> Cells
     {
         get
@@ -64,6 +76,9 @@ public sealed unsafe class GuiCoreFrame : IDisposable
         }
     }
 
+    /// <summary>
+    /// Read-only view over native image placements. Valid only while this frame is alive; copy with CopyImages() before storing or returning it.
+    /// </summary>
     public ReadOnlySpan<GuiImagePlacement> Images
     {
         get
@@ -75,6 +90,9 @@ public sealed unsafe class GuiCoreFrame : IDisposable
         }
     }
 
+    /// <summary>
+    /// Read-only view over the frame's native UTF-8 string arena. Valid only while this frame is alive; use GetCellText()/GetText() for owned copies.
+    /// </summary>
     public ReadOnlySpan<byte> Strings
     {
         get
@@ -116,8 +134,10 @@ public sealed unsafe class GuiCoreFrame : IDisposable
         throw new ArgumentOutOfRangeException(nameof(y), $"No viewport row matches y={y}.");
     }
 
+    /// <summary>Copies one row header out of the frame; the result owns no native pointer.</summary>
     public GuiFrameRow GetRow(int y) => Rows[FindRowIndex(y)];
 
+    /// <summary>Copies one cell record out of the frame; the result owns no native pointer.</summary>
     public GuiFrameCell GetCell(int x, int y)
     {
         if (x < 0) throw new ArgumentOutOfRangeException(nameof(x));
@@ -130,6 +150,7 @@ public sealed unsafe class GuiCoreFrame : IDisposable
         return cells[index];
     }
 
+    /// <summary>Copies one cell's UTF-8 grapheme cluster into a managed string.</summary>
     public string GetCellText(GuiFrameCell cell)
     {
         ReadOnlySpan<byte> strings = Strings;
