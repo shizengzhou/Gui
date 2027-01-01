@@ -18,7 +18,7 @@ windows/Gui.Core/                 # platform-neutral C# layer (Gui.Core.csproj, 
 windows/Gui/                      # WinUI 3 application project (Gui.csproj) — references Gui.Core
   App.xaml(.cs)                   # Application entry point; resolves config/theme, creates MainWindow
   MainWindow.xaml(.cs)            # thin shell: sizes/centers the window, attaches the Workspace
-  Term/                           # the WinUI/Windows half of the terminal app (see the table below)
+  Features/                      # the WinUI/Windows half of the terminal app (Terminal/Workspace/Settings/Platform, see the table below)
   Assets/app.ico                  # app icon, embedded in Gui.exe and the setup
   app.manifest                    # OS compatibility + PerMonitorV2 DPI
   Properties/PublishProfiles/     # win-x64 / win-x86 / win-arm64 .pubxml
@@ -47,7 +47,7 @@ the project and running the exe is the whole story.
 
 `Gui.Core` holds everything that has no UI or Windows dependency so another front end can reuse
 it; the WinUI app supplies the platform half (`WindowsKeyMap`, `WindowsFontCatalog`,
-`WindowsSystemTheme`, and `Term/Theme.cs`, the `Windows.UI.Color` facade over `ThemeTokens`).
+`WindowsSystemTheme`, and `Gui.Windows/Theme.cs`, the `Windows.UI.Color` facade over `ThemeTokens`).
 `tests/Gui.LogicTests/CoreBoundaryTests.cs` fails if a WinUI/WinRT/Windows SDK reference leaks
 into `Gui.Core`'s assembly references. The app, the CLI and the test projects reference
 `Gui.Core` as a project instead of linking its sources.
@@ -332,23 +332,23 @@ resulting cell grid is drawn with Win2D.
 | Path | Role |
 | --- | --- |
 | `Gui.Core/Config/Config.cs` | Ghostty-shaped text config in `%APPDATA%\gui\config` |
-| `Gui.Core/Theme/ThemeTokens.cs` (+ `Term/Theme.cs`) | Design tokens; two app palettes plus a separately resolved window palette (WinUI colour facade in the app) |
+| `Gui.Core/Theme/ThemeTokens.cs` (+ `Gui.Windows/Theme.cs`) | Design tokens; two app palettes plus a separately resolved window palette (WinUI colour facade in the app) |
 | `Gui.Core/Theme/TerminalTheme.cs` | Loads bundled and user Ghostty themes into a 256-color palette |
 | `Gui.Core/Native/GuiCoreTerminalSession.cs` | Rust core session facade + host-owned ConPTY + shell process + reader thread |
-| `Term/ConPty.cs` | `CreatePseudoConsole` + `CreateProcess`, pipe reader/writer |
+| `Gui.Windows/ConPty.cs` | `CreatePseudoConsole` + `CreateProcess`, pipe reader/writer |
 | `Gui.Core/Terminal/GhosttyNative.cs` | P/Invoke surface for `ghostty-vt.dll` |
 | `Gui.Core/Terminal/ShellIntegration.cs` | PowerShell and bash prompt hooks (OSC 133 + OSC 7) and the OSC 133 mark parser |
-| `Term/ShellProfiles.cs` | Git for Windows' own `bash.exe`, found through the registry the way Windows Terminal finds it |
+| `Gui.Windows/Shell/ShellProfiles.cs` | Git for Windows' own `bash.exe`, found through the registry the way Windows Terminal finds it |
 | `Assets/shell/bash.bash` | The bash rc file: login profile, prompt marks, OSC 7 from `PROMPT_COMMAND`, `PS0` command mark |
 | `Gui.Core/Keys/KeyMap.cs` (+ `Keys/TerminalKey.cs`) | Platform-neutral key identity → libghostty-vt physical key codes |
-| `Term/WindowsKeyMap.cs` | `VirtualKey` → `TerminalKey` and the active layout's text/unshifted codepoint |
+| `Gui.Windows/Input/WindowsKeyMap.cs` | `VirtualKey` → `TerminalKey` and the active layout's text/unshifted codepoint |
 | `Gui.Core/Keys/ActionCatalog.cs` | One entry per action a `keybind` line can name: id, label, shortcut hint, palette membership, shortcut group, `all:` scope and `performable:` precondition |
-| `Term/ShellIcon.cs` | Extracts the shell's own icon for the pane header / tab chip; used as Windows supplies it — never recolored per theme, and no plate or outline is put behind it |
-| `Term/TerminalRenderer.cs` | Win2D renderer for a render state |
-| `Term/TerminalPane.cs` (+ `.Search`, `.Input`, `.Mouse` partials) | One terminal surface: frame, header, session, selection, focus |
-| `Term/Win32.cs` | The user32/comctl32/dwmapi entry points more than one file needs |
-| `Term/Workspace.cs` (+ `.Split`, `.Palette`, `.Settings*`, `.Keybinds`, `.Actions`, `.Drag`, `.Window` partials) | Window chrome, tabs, split tree, command palette, settings page, IME host |
-| `Term/SettingsWindow.cs` | The settings window: a plain window hosting a settings-only workspace |
+| `Features/Platform/ShellIcon.cs` | Extracts the shell's own icon for the pane header / tab chip; used as Windows supplies it — never recolored per theme, and no plate or outline is put behind it |
+| `Rendering/TerminalRenderer.cs` | Win2D renderer for a render state |
+| `Features/Terminal/TerminalPane.cs` (+ `.Search`, `.Input`, `.Mouse` partials) | One terminal surface: frame, header, session, selection, focus |
+| `Gui.Windows/Win32.cs` | The user32/comctl32/dwmapi entry points more than one file needs |
+| `Features/Workspace/Workspace.cs` (+ `.Split`, `.Palette`, `.Settings*`, `.Keybinds`, `.Actions`, `.Drag`, `.Window` partials) | Window chrome, tabs, split tree, command palette, settings page, IME host |
+| `Features/Settings/SettingsWindow.cs` | The settings window: a plain window hosting a settings-only workspace |
 
 Key invariants (they are easy to break and produce crashes or blank screens):
 
@@ -390,7 +390,7 @@ collapsed rail drops its expand button entirely — it would have no band to sit
 `Ctrl+Shift+B` and the palette row as the way back.
 
 The caption is Win32's, and (except for the three window buttons) it is not a region or a XAML
-handler either. `Term/DragBar.cs` registers a window class and creates a layered child window per
+handler either. `Gui.Windows/Window/DragBar.cs` registers a window class and creates a layered child window per
 drag strip — the same trick Windows Terminal's `NonClientIslandWindow` uses: the window covers the
 empty part of the band, answers WM_NCHITTEST with HTCAPTION itself and forwards the non-client
 button messages to the top-level window, so the system's own move loop runs the drag (snapping,
@@ -451,7 +451,7 @@ starts the same flow as the header). The handle's hit area is the dots themselve
 surface keeps its own input. It is only painted while the pointer is in the pane's top hover
 band (Ghostty's reveal rule: the top 20% of the pane, never less than 12 DIP) or while a press
 holds it, and it stays up for the whole drag because hiding it would drop the pointer capture.
-Grabbing the header and dragging hands over the whole tile to `Term/Workspace.Drag.cs`, which
+Grabbing the header and dragging hands over the whole tile to `Features/Workspace/Workspace.Drag.cs`, which
 translates the pointer into the surface host and paints a floating card plus a soft accent
 overlay over the half of the target split the pane will take — the side is whichever offset from
 the target's centre dominates. Dropping lifts the leaf out of the split tree and re-inserts it
@@ -461,7 +461,7 @@ drag runs, and a zoomed tab (which paints only one pane) refuses the drag.
 
 ## Settings window
 
-Settings is a window of its own, not a layer over a terminal. `Term/SettingsWindow.cs` owns it:
+Settings is a window of its own, not a layer over a terminal. `Features/Settings/SettingsWindow.cs` owns it:
 a plain `Window` (not a `MainWindow`, so it stays out of "window-save-state" and out of the
 window `gui +new-tab` targets) holding a `Workspace` built with `settingsOnly: true`. That mode
 skips the tab the workspace would otherwise open, builds the settings layer as the whole window
@@ -499,12 +499,12 @@ choices still reach the terminal windows through the usual broadcast.
 The quick terminal (the palette's Quick terminal row, or a `global:` keybind the user adds)
 is a second, frameless window anchored to a screen edge that is hidden rather than closed, so
 its shell and scrollback survive between toggles.
-`Term/QuickTerminal.cs` owns it, `Gui.Core/Terminal/QuickTerminalGeometry.cs` (no WinRT types, covered by
+`Features/Terminal/QuickTerminal.cs` owns it, `Gui.Core/Terminal/QuickTerminalGeometry.cs` (no WinRT types, covered by
 `tests/Gui.LogicTests`) decides where it lands.
 
 - The chord is a global keybind: `Keybinds.Global()` reports the `global:` lines still in
-  effect and `Term/GlobalKeys.cs` registers them with `RegisterHotKey` (through
-  `Term/GlobalHotkey.cs`) on a hidden message window owned by the UI thread. There is no
+  effect and `Gui.Core/Keys/GlobalKeys.cs` registers them with `RegisterHotKey` (through
+  `Gui.Windows/Input/GlobalHotkey.cs`) on a hidden message window owned by the UI thread. There is no
   default chord: until the user binds one, the command palette row is the only way in. A
   chord another application already owns logs a warning.
 - `GlobalKeys` is the process-wide owner of every `global:` chord (not just this one):
@@ -557,7 +557,7 @@ file in every other window; the `_applyingConfig` guard keeps a peer reload from
 
 All keyboard input goes through one shared, invisible `ContentControl` (the keyboard anchor):
 `PreviewKeyDown` runs the shortcut table and the key encoder. Text and IME do not go through a
-TextBox. `Term/ImeHost.cs` subclasses the window's input-site HWNDs and turns `WM_CHAR` into
+TextBox. `Features/Workspace/Workspace.cs` subclasses the window's input-site HWNDs and turns `WM_CHAR` into
 shell text, and the IME composes into an **invisible 1x1 `TextBox`** parked on the cursor cell:
 WinUI only feeds the text services for a real text control, so a custom-drawn surface has no
 other way to receive composition (IMM32 is dead here — XAML calls `ImmDisableLegacyIME`, and
@@ -618,7 +618,7 @@ dragged, 120..480), `window-backdrop`, `debug-tap` and `crash-dumps`.
   copies to the system clipboard.
 - OSC 52 / the kitty clipboard protocol: libghostty-vt's `clipboard_write` / `clipboard_read`
   callbacks are wired in `TerminalSession`, which answers synchronously through the Win32
-  clipboard (`Term/ClipboardAccess.cs`) because the VT stream waits for the reply. Only text
+  clipboard (`Gui.Windows/ClipboardAccess.cs`) because the VT stream waits for the reply. Only text
   MIME types are served; images are `unsupported`. `clipboard-write` (default `allow`) and
   `clipboard-read` (default `ask`) honor allow/deny; `ask` has no blocking prompt in this
   build, so it behaves like `deny`. `clipboard-write-limit-bytes` goes to
@@ -672,7 +672,7 @@ dragged, 120..480), `window-backdrop`, `debug-tap` and `crash-dumps`.
   no pane-targeted copy; `IsSurfaceAction` in `Workspace.Keybinds.cs` is the classification
   and `close_surface` is pane-targeted (`ClosePane(tab, pane)`) because the old close path
   read `tab.Focused`. `global:` implies `all:` (Ghostty's rule) and is registered system-wide
-  by `Term/GlobalKeys.cs`, which dispatches the action through the same table. `physical:` forces a key-code spelling: a character
+  by `Gui.Core/Keys/GlobalKeys.cs`, which dispatches the action through the same table. `physical:` forces a key-code spelling: a character
   outside the key-name table is rejected instead of becoming a codepoint trigger, and the
   prefix round-trips through `+list-keybinds`. `unconsumed:` sends the keys after the action
   runs — the prefix a sequence was holding through `SendBufferedKey`, then the completing key
@@ -713,7 +713,7 @@ dragged, 120..480), `window-backdrop`, `debug-tap` and `crash-dumps`.
   PowerShell's `Set-Location` does not touch the process working directory. `ExecutableToken`
   keeps the full unquoted path (the auto-detected `pwsh.exe` lives under `C:\Program Files`),
   which the hook's "bare shell only" test needs.
-- `Term/ShellProfiles.cs` finds Git for Windows' own `bash.exe` from
+- `Gui.Windows/Shell/ShellProfiles.cs` finds Git for Windows' own `bash.exe` from
   `HKLM\SOFTWARE\GitForWindows` `InstallPath` (falling back to `%ProgramFiles%\Git`).
   Shell resolution points a bare `bash` command at it, because Windows otherwise resolves
   the name to the WSL launcher in System32. WSL distributions are not discovered or offered

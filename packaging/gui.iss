@@ -112,7 +112,7 @@ SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayIcon={app}\{#AppExe}
 ; Same mark as the exe, taken from the source tree so a stale payload cannot pick an old one.
-SetupIconFile=..\windows\Gui\Assets\app.ico
+SetupIconFile=..\windows\Gui\Resources\app.ico
 ; force, not yes: the ConPTY host (OpenConsole.exe) is a headless process with no window,
 ; and Restart Manager's graceful shutdown only asks windows to close (WM_QUERYENDSESSION).
 ; With "yes" the "automatically close applications" option silently fails for it and the
