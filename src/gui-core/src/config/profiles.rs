@@ -8,7 +8,6 @@
 
 use super::resolved::TerminalProfile;
 use super::config_syntax::RawConfig;
-use std::path::Path;
 
 pub const KEY: &str = "profile";
 
@@ -323,7 +322,7 @@ mod tests {
 
     static COUNTER: AtomicU32 = AtomicU32::new(0);
 
-    fn temp_dir(name: &str) -> std::path::PathBuf {
+    fn temp_dir(_name: &str) -> std::path::PathBuf {
         let id = COUNTER.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("gui-core-profiles-{}-{}", std::process::id(), id));
         std::fs::create_dir_all(&dir).unwrap();
