@@ -28,7 +28,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrEmpty($Exe)) {
-    $Exe = Join-Path $root 'src/Gui/bin/x64/Release/net10.0-windows10.0.19041.0/win-x64/Gui.exe'
+    $Exe = Join-Path $root 'windows/Gui/bin/x64/Release/net10.0-windows10.0.19041.0/win-x64/Gui.exe'
 }
 if (-not (Test-Path $Exe)) { throw "Gui.exe not found at $Exe; build Release x64 first." }
 if (Get-Process -Name Gui -ErrorAction SilentlyContinue) {

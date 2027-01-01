@@ -6,7 +6,7 @@ This file provides guidance to CodeBuddy Code when working with code in this rep
 
 ```
 Gui.slnx                          # solution (new XML .slnx format), platforms: ARM64 / x64 / x86
-src/Gui.Core/                     # platform-neutral layer (Gui.Core.csproj, net10.0, AnyCPU)
+windows/Gui.Core/                 # platform-neutral C# layer (Gui.Core.csproj, net10.0, AnyCPU)
   Config/                         #   config parser/schema, terminal profiles
   Interaction/                    #   selection, palette and pointer rules
   Keys/                           #   TerminalKey, KeyMap, keybinds, action catalog
@@ -15,33 +15,31 @@ src/Gui.Core/                     # platform-neutral layer (Gui.Core.csproj, net
   Text/                           #   cell widths, box drawing, block elements, font catalog
   Theme/                          #   ThemeTokens design tokens, TerminalTheme, Contrast, Rgba
   Diag.cs, Strings.cs             #   startup/crash logging and localized strings
-src/Gui/                          # WinUI 3 application project (Gui.csproj) — references Gui.Core
+windows/Gui/                      # WinUI 3 application project (Gui.csproj) — references Gui.Core
   App.xaml(.cs)                   # Application entry point; resolves config/theme, creates MainWindow
   MainWindow.xaml(.cs)            # thin shell: sizes/centers the window, attaches the Workspace
   Term/                           # the WinUI/Windows half of the terminal app (see the table below)
   Assets/app.ico                  # app icon, embedded in Gui.exe and the setup
-  Assets/Fonts/                   # bundled Symbols Nerd Font icon face
-  Assets/Themes/light|dark/       # ~890 bundled Ghostty themes, split by background brightness
-  native/<platform>/ghostty-vt.dll# the official prebuilt libghostty-vt (see scripts/native/get-ghostty-vt.ps1)
-  native/<platform>/conpty/       # Windows Terminal's ConPTY, for x64 and ARM64 both
   app.manifest                    # OS compatibility + PerMonitorV2 DPI
   Properties/PublishProfiles/     # win-x64 / win-x86 / win-arm64 .pubxml
-src/Gui.Windows/                 # Windows 平台适配库，不包含 WinUI 控件
-src/Gui.Cli/                     # Windows 配套命令行项目
-src/Gui.macOS/                   # macOS SwiftPM 包：GuiCore 绑定、Gui 应用、GuiCoreTests/GuiTests
-src/Gui (Package)/               # 旧 MSIX 项目，保留但不加入解决方案
-native/rust/                     # Rust 核心及 FFI 工作区
-native/include/                  # 公共 C ABI 头文件
-native/apple/                    # XCFramework 产物构建工具（SwiftPM 包已合并到 src/Gui.macOS）
-native/tests/                    # C ABI 测试
-scripts/build-installer.ps1      # Windows 安装包构建入口
-scripts/native/                 # libghostty-vt 依赖下载脚本
-installer/                       # 安装器定义、图标生成与许可
-tests/                           # C# 测试项目及 Windows UI 回归脚本
-site/                            # 文档网站
-docs/                            # 功能说明
+windows/Gui.Windows/              # Windows 平台适配库，不包含 WinUI 控件
+windows/Gui.Cli/                  # Windows 配套命令行项目
+windows/Gui (Package)/            # 旧 MSIX 项目，保留但不加入解决方案
+macos/                            # macOS SwiftPM 包：GuiCore 绑定、Gui 应用、GuiCoreTests/GuiTests
+src/gui-core/                     # Rust 核心 crate
+src/gui-core-ffi/                 # Rust C ABI crate
+Cargo.toml / Cargo.lock           # Rust 工作区入口
+include/                          # 公共 C ABI 头文件
+resources/                        # 共享主题、字体、terminfo 与 shell 集成
+vendor/ghostty-vt/                # 官方预编译 libghostty-vt 与 ConPTY（Windows）
+build/GuiCore.Native.targets      # MSBuild Rust 原生构建集成
+build/macos/                      # macOS 应用与原生库构建工具
+build/native/                     # libghostty-vt 依赖下载脚本
+packaging/                        # Inno Setup 定义、安装资源与打包脚本
+tests/                            # C# 测试项目、C ABI 测试及 Windows UI 回归脚本
+site/                             # 文档网站
+docs/                             # 功能说明
 ```
-
 The app is **unpackaged** (`WindowsPackageType=None`) and **self-contained** for the Windows App
 SDK (`WindowsAppSDKSelfContained=true`), the same deployment shape as the native project this UI
 was ported from. There is no MSIX, no deploy step and no `shell:AppsFolder` activation: building
@@ -65,10 +63,10 @@ and the solution maps each platform onto it). The RuntimeIdentifier follows `Pla
 
 ```bash
 # Build
-dotnet build src/Gui/Gui.csproj -p:Platform=x64
+dotnet build windows/Gui/Gui.csproj -p:Platform=x64
 
 # Run (no packaging, no deploy)
-src/Gui/bin/x64/Debug/net10.0-windows10.0.19041.0/win-x64/Gui.exe
+windows/Gui/bin/x64/Debug/net10.0-windows10.0.19041.0/win-x64/Gui.exe
 
 # Theme picker (tsp's layout): All/Light/Dark chips, the highlighted theme's colors and a
 # sample on the right, Enter writes the matching half of "theme" into the config. When the
@@ -188,18 +186,18 @@ dotnet run --project tests/Gui.PerfTests -c Release
 # (dist/Gui-<version>-<arch>-setup.exe); -Platform x64,ARM64 builds both (two setups,
 # which is what a release publishes). The framework-dependent `-lite` payload is still
 # buildable with -Variant lite (or both), but it is no longer a release artifact.
-./scripts/build-installer.ps1 1.2.3
+./packaging/build-installer.ps1 1.2.3
 
 # The native core: the official prebuilt libghostty-vt Windows zips, checksummed and copied
-# into src/Gui/native/{x64,ARM64}, where they are checked in. Re-run after changing the
+# into vendor/ghostty-vt/{x64,ARM64}, where they are checked in. Re-run after changing the
 # version, then re-run the ABI contract test before committing.
-./scripts/native/get-ghostty-vt.ps1
+./build/native/get-ghostty-vt.ps1
 ```
 
 `tests/Gui.AbiTests` compiles the real `Gui.Core/Terminal/GhosttyNative.cs` (through the
 `Gui.Core` project reference) and verifies every struct
 layout and option constant against `ghostty_type_json()` from
-`src/Gui/native/x64/ghostty-vt.dll`. It then runs a behavioural smoke check on the same DLL:
+`vendor/ghostty-vt/x64/ghostty-vt.dll`. It then runs a behavioural smoke check on the same DLL:
 a terminal is fed 5,000 lines (CRLF, plus a bare-LF run that must wrap into more rows) and the
 scrollback caps are asserted through `ghostty_terminal_set` / `ghostty_terminal_get`. Set `GUI_GHOSTTY_DLL` to test a different
 build of the DLL. Exit code 0 = pass, 1 = ABI mismatch.
@@ -276,7 +274,7 @@ CI repeats the check with `--verify-no-changes` as the backstop for commits made
 hook. `.github/workflows/ci.yml` builds the solution and runs both test suites on Windows.
 
 `src/` 下的旧打包项目目录仍含空格和括号，shell 命令中的路径必须加引号
-（例如 `cd "src/Gui (Package)"）。
+（例如 `cd "windows/Gui (Package)"）。
 
 ## Bug fixes and regression tests
 
@@ -855,7 +853,7 @@ Use a token instead of a literal when adding chrome text; the settings page keep
 
 ## Rust core (staged replacement for `Gui.Core`)
 
-A shared Rust core is being built under `native/rust/` so both Windows C# (P/Invoke, Native AOT)
+A shared Rust core is being built under `src/gui-core/` and `src/gui-core-ffi/` so both Windows C# (P/Invoke, Native AOT)
 and macOS Swift (C module map) run the same terminal session and pure-logic implementations over
 official `libghostty-vt` 1.0.2. `libghostty-vt` itself is never rewritten; Rust owns the PTY,
 session lifecycle, libghostty calls, input encoding, selection/search, snapshots and immutable
@@ -865,20 +863,20 @@ Layout:
 
 | Path | Role |
 | --- | --- |
-| `native/rust/Cargo.toml` | Cargo workspace (`gui-core`, `gui-core-ffi`), `Cargo.lock` committed |
-| `native/rust/gui-core/` | Core `rlib`: pure modules (`color`, `theme`, `pending_output`, `clipboard`, `kitty_image_fit`, `key_remap`, `config_syntax` (203 schema keys' raw syntax), `shell_plan` (Unix bash/zsh/fish), plus wave 2: `modifier_keys`, `font_feature_tag`, `link_path`, `palette_search` (UTF-16 ranges), `launch_arguments`, `color_report`, `restore_text`) plus `pty/` (`openpty` + fork/setsid/execve Unix PTY) and `vt/` (`bindings.rs` full 209-function bindings, `session.rs`, `frame.rs`, `bridge.rs`, `raw.rs` re-exports) |
-| `native/rust/gui-core-ffi/` | `guicore` crate (`cdylib` + `staticlib`): handle registries, panic containment, all exported `gui_*` C functions |
-| `native/include/gui_core.h` (+ `gui_core_*_wave3.h` fragments) | Canonical C11 ABI header (main header `#include`s the wave-3 fragments; `build-xcframework.sh` copies all `native/include/*.h` into staging). Struct sizes/offsets are checked by clang `_Static_assert`, `Marshal.SizeOf/OffsetOf` in C# smoke, and Rust `size_of`/`offset_of` tests |
-| `src/Gui.macOS/` | Single SwiftPM package: `GuiCore` (`GuiCoreSession`, `GuiCoreFrame`, `GuiCoreConfig`, `GuiCoreErrors`), `Gui` executable, `GuiCoreTests` (binding + direct libghostty-vt parity) and `GuiTests`; `Tools/build-core-native.sh` stages headers/module map/staticlib into git-ignored `Vendor/GuiCoreFFI-system` |
-| `native/apple/` | XCFramework artifact build tool (`build-xcframework.sh`); no Swift sources or separate package entry |
-| `src/Gui.Core/Native/` | C# `LibraryImport` + `[UnmanagedCallersOnly]` facades (`GuiCoreSession`, `GuiCoreFrame`, `GuiCoreConfig`, `GuiCorePure`, `GuiCoreTheme`) — still plain `net10.0`, UI-free, runs on both macOS and Windows |
+| `Cargo.toml` | Cargo workspace (`gui-core`, `gui-core-ffi`), `Cargo.lock` committed |
+| `src/gui-core/` | Core `rlib`: pure modules (`color`, `theme`, `pending_output`, `clipboard`, `kitty_image_fit`, `key_remap`, `config_syntax` (203 schema keys' raw syntax), `shell_plan` (Unix bash/zsh/fish), plus wave 2: `modifier_keys`, `font_feature_tag`, `link_path`, `palette_search` (UTF-16 ranges), `launch_arguments`, `color_report`, `restore_text`) plus `pty/` (`openpty` + fork/setsid/execve Unix PTY) and `vt/` (`bindings.rs` full 209-function bindings, `session.rs`, `frame.rs`, `bridge.rs`, `raw.rs` re-exports) |
+| `src/gui-core-ffi/` | `guicore` crate (`cdylib` + `staticlib`): handle registries, panic containment, all exported `gui_*` C functions |
+| `include/gui_core.h` (+ `gui_core_*_wave3.h` fragments) | Canonical C11 ABI header (main header `#include`s the wave-3 fragments; `build-xcframework.sh` copies all `include/*.h` into staging). Struct sizes/offsets are checked by clang `_Static_assert`, `Marshal.SizeOf/OffsetOf` in C# smoke, and Rust `size_of`/`offset_of` tests |
+| `macos/` | Single SwiftPM package: `GuiCore` (`GuiCoreSession`, `GuiCoreFrame`, `GuiCoreConfig`, `GuiCoreErrors`), `Gui` executable, `GuiCoreTests` (binding + direct libghostty-vt parity) and `GuiTests`; `build/macos/build-core-native.sh` stages headers/module map/staticlib into git-ignored `macos/Vendor/GuiCoreFFI-system` |
+| `build/macos/` | macOS build tools (`build-core-native.sh`, `build-app.sh`, `build-xcframework.sh`); no Swift sources or separate package entry |
+| `windows/Gui.Core/Native/` | C# `LibraryImport` + `[UnmanagedCallersOnly]` facades (`GuiCoreSession`, `GuiCoreFrame`, `GuiCoreConfig`, `GuiCorePure`, `GuiCoreTheme`) — still plain `net10.0`, UI-free, runs on both macOS and Windows |
 | `tests/Gui.CoreNativeSmoke/` | Standalone console smoke + random differential tests against legacy C# `Contrast`/`KittyImageFit`/`KeyRemapTable`/`ClipboardText` and real PTYs; runs JIT and Native AOT |
 
 Current milestone status (**M0 — runnable slice, WinUI not cut over yet**):
 
 - M0 (this branch): Rust session/PTY/frames/snapshot/selection/search, the pure modules above,
   C ABI + C harness, Swift package, and C# facades all run end-to-end and pass tests. Windows MSBuild
-  (`native/rust/GuiCore.Native.targets`, imported by `Gui.csproj` and the smoke project) builds and
+  (`build/GuiCore.Native.targets`, imported by `Gui.csproj` and the smoke project) builds and
   copies `guicore.dll` alongside `ghostty-vt.dll` on x64/ARM64; non-Windows and x86 skip automatically
   unless forced. CI runs the C# smoke on real Windows ConPTY (`AttachPtyProcess`) and Native AOT.
 - M1 session extensions already implemented in Rust (tested on macOS, C# and Swift ABI): OSC 7501
@@ -906,7 +904,7 @@ Current milestone status (**M0 — runnable slice, WinUI not cut over yet**):
   `BuiltinGlyphs`), most of `Interaction`, `Strings`, `ThemeTokens`, window-state policy, IPC codec,
   and `Gui.Cli` switching to the Rust config/key/theme engines.
 - M4: move surviving thin C# interop/property shims into `Gui.Native` (`net10.0`), delete
-  `src/Gui.Core` from `Gui.slnx` and disk, retarget `CoreBoundaryTests` to `Gui.Native`, and replace
+  `windows/Gui.Core` from `Gui.slnx` and disk, retarget `CoreBoundaryTests` to `Gui.Native`, and replace
   `Gui.AbiTests` reflection checks with the Rust manifest + C ABI layout tests.
 
 C ABI and threading invariants (break these and you get use-after-free or deadlocks):
@@ -946,31 +944,31 @@ C ABI and threading invariants (break these and you get use-after-free or deadlo
 Commands:
 
 ```bash
-# macOS native library fetch (SHA256SUMS verified; installs into git-ignored src/Gui.macOS/Vendor)
-./scripts/native/fetch-ghostty-vt-macos.sh 1.0.2
+# macOS native library fetch (SHA256SUMS verified; installs into git-ignored macos/Vendor)
+./build/native/fetch-ghostty-vt-macos.sh 1.0.2
 
 # Rust tests (with and without VT linkage); workspace fmt
-cargo test --manifest-path native/rust/Cargo.toml --workspace
-cargo test --manifest-path native/rust/Cargo.toml -p gui-core --no-default-features
-cargo fmt --all --manifest-path native/rust/Cargo.toml
+cargo test --manifest-path Cargo.toml --workspace
+cargo test --manifest-path Cargo.toml -p gui-core --no-default-features
+cargo fmt --all --manifest-path Cargo.toml
 
 # Windows Rust MSVC cross type-check (add aarch64 target with rustup target add first)
-cargo check --manifest-path native/rust/Cargo.toml -p gui-core-ffi --target x86_64-pc-windows-msvc
-cargo check --manifest-path native/rust/Cargo.toml -p gui-core-ffi --target aarch64-pc-windows-msvc
+cargo check --manifest-path Cargo.toml -p gui-core-ffi --target x86_64-pc-windows-msvc
+cargo check --manifest-path Cargo.toml -p gui-core-ffi --target aarch64-pc-windows-msvc
 
 # Pure C ABI harness (clang -std=c11 -Wall -Wextra -Werror -pedantic)
-./native/tests/run-c-smoke.sh
+./tests/abi/run-c-smoke.sh
 
 # Swift package build + tests (one package: GuiCoreTests + GuiTests)
-./src/Gui.macOS/Tools/build-core-native.sh
-swift test --package-path src/Gui.macOS -c debug
+./build/macos/build-core-native.sh
+swift test --package-path macos -c debug
 
 # C# facade smoke on macOS or Linux (JIT), pointing at release libguicore
-cargo build --manifest-path native/rust/Cargo.toml -p gui-core-ffi --release
-GUI_CORE_NATIVE="$PWD/native/rust/target/release/libguicore.dylib"   dotnet run --project tests/Gui.CoreNativeSmoke/Gui.CoreNativeSmoke.csproj -c Release -p:SkipGuiCoreNative=true
+cargo build --manifest-path Cargo.toml -p gui-core-ffi --release
+GUI_CORE_NATIVE="$PWD/target/release/libguicore.dylib"   dotnet run --project tests/Gui.CoreNativeSmoke/Gui.CoreNativeSmoke.csproj -c Release -p:SkipGuiCoreNative=true
 
 # C# Native AOT publish on Windows (CI then executes Gui.CoreNativeSmoke.exe from the publish dir)
-dotnet publish tests/Gui.CoreNativeSmoke/Gui.CoreNativeSmoke.csproj -c Release -p:Platform=x64   -r win-x64 --self-contained -p:PublishAot=true -p:PublishTrimmed=true   -p:GuiCoreRequireNative=true -o native/rust/target/aot-smoke-win-x64
+dotnet publish tests/Gui.CoreNativeSmoke/Gui.CoreNativeSmoke.csproj -c Release -p:Platform=x64   -r win-x64 --self-contained -p:PublishAot=true -p:PublishTrimmed=true   -p:GuiCoreRequireNative=true -o target/aot-smoke-win-x64
 
 # Force or skip Rust DLL build in normal MSBuild: -p:GuiCoreRequireNative=true / -p:SkipGuiCoreNative=true
 ```
@@ -984,16 +982,16 @@ keep UTF-8 **with BOM** and CRLF (`EncodingTests` skips `target`, `Vendor`, `.bu
 
 ## Native dependency: libghostty-vt
 
-`src/Gui/native/<platform>/ghostty-vt.dll` is the official prebuilt Windows binary of
+`vendor/ghostty-vt/<platform>/ghostty-vt.dll` is the official prebuilt Windows binary of
 libghostty-vt — a library released separately from Ghostty, with its own `vt-<version>` tags —
 and `Gui.csproj` copies it next to `Gui.exe`. Both checked-in architectures come from one release:
 
 ```bash
 # x64 and ARM64, at the version pinned as the script's own default
-./scripts/native/get-ghostty-vt.ps1
+./build/native/get-ghostty-vt.ps1
 
 # a different release; re-run the ABI contract test afterwards
-./scripts/native/get-ghostty-vt.ps1 1.0.2
+./build/native/get-ghostty-vt.ps1 1.0.2
 ```
 
 The script downloads `ghostty-vt-<version>-{x86_64,aarch64}-windows-gnu.zip` from
@@ -1001,11 +999,11 @@ The script downloads `ghostty-vt-<version>-{x86_64,aarch64}-windows-gnu.zip` fro
 `SHA256SUMS`, and installs `bin/ghostty-vt.dll` plus `lib/ghostty-vt.lib` (the COFF import
 library linked by the Rust `guicore.dll` into `guicore.dll` importing `ghostty-vt.dll`). The
 DLL needs no redistributable (it imports only `ntdll`, `kernel32` and the Universal C Runtime),
-and the payload rule in `installer/gui.iss` excludes `*.pdb`, so the pdb stays with the static
+and the payload rule in `packaging/gui.iss` excludes `*.pdb`, so the pdb stays with the static
 libraries and the headers.
 
 - There is no 32-bit zip, so x86 has no native core: it still builds, but
-  `scripts/build-installer.ps1` offers only x64 and ARM64.
+  `packaging/build-installer.ps1` offers only x64 and ARM64.
 - Upstream tests the x86_64 zip at release and has never run the aarch64 one, and an x64 test
   process cannot load that either, so the ARM64 core is only checked for its PE machine type.
   `tests/Gui.AbiTests` is what proves `Gui.Core/Terminal/GhosttyNative.cs`, against the x64 DLL.
@@ -1054,11 +1052,11 @@ libraries and the headers.
   itself does not. The folder check afterwards is the contract, not the exit code. A silent run
   does the same without asking, and a declined dialog aborts before Setup writes anything.
   Packaging therefore needs Inno Setup 6.2 or newer, which `gui.iss` asserts with `#if VER`.
-- `src/Gui (Package)/Package.appxmanifest` is not consumed by the build (the app is unpackaged);
+- `windows/Gui (Package)/Package.appxmanifest` is not consumed by the build (the app is unpackaged);
   it is kept only for the `systemai:Capability Name="systemAIModels"` declaration.
-  `src/Gui/app.manifest` is the classic Win32 manifest.
+  `windows/Gui/app.manifest` is the classic Win32 manifest.
 - A window that never appears with no log lines means the failure happened before `App`'s constructor —
   check that the Windows App SDK runtime (self-contained copy) sits next to the exe.
 - `.gitignore` excludes `bin/`, `obj/`, `.vs/`, MSIX/NuGet artifacts and the local `_ref/` scratch tree
   (upstream source drop, Zig toolchain, ConPTY probes); the prebuilt
-  `src/Gui/native/*/ghostty-vt.dll` is re-included and must stay tracked.
+  `vendor/ghostty-vt/*/ghostty-vt.dll` is re-included and must stay tracked.

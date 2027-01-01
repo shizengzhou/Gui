@@ -16,8 +16,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../../src/Gui.Core/Gui.Core.csproj" />
-    <ProjectReference Condition="$([MSBuild]::IsOSPlatform('Windows'))" Include="../../src/Gui.Windows/Gui.Windows.csproj" />
+    <ProjectReference Include="../../windows/Gui.Core/Gui.Core.csproj" />
+    <ProjectReference Condition="$([MSBuild]::IsOSPlatform('Windows'))" Include="../../windows/Gui.Windows/Gui.Windows.csproj" />
   </ItemGroup>
 
   <ItemGroup Condition="!$([MSBuild]::IsOSPlatform('Windows')) and Exists('/opt/homebrew/opt/openssl@3/lib/libssl.dylib')">
@@ -25,5 +25,5 @@
     <LinkerArg Include="-L/opt/homebrew/lib" />
   </ItemGroup>
 
-  <Import Project="../../native/rust/GuiCore.Native.targets" />
+  <Import Project="../../build/GuiCore.Native.targets" />
 </Project>

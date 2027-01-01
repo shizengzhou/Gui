@@ -34,7 +34,7 @@
     ./tests/aot-smoke.ps1
 
 .EXAMPLE
-    ./tests/aot-smoke.ps1 -Exe 'src/Gui/bin/Release/net10.0-windows10.0.19041.0/win-x64/publish/Gui.exe'
+    ./tests/aot-smoke.ps1 -Exe 'windows/Gui/bin/Release/net10.0-windows10.0.19041.0/win-x64/publish/Gui.exe'
 
 .EXAMPLE
     ./tests/aot-smoke.ps1 -SkipUi      # payload and CLI only, no window
@@ -52,7 +52,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrEmpty($Exe)) {
-    $Exe = Join-Path $repo 'src/Gui/bin/Release/net10.0-windows10.0.19041.0/win-x64/publish/Gui.exe'
+    $Exe = Join-Path $repo 'windows/Gui/bin/Release/net10.0-windows10.0.19041.0/win-x64/publish/Gui.exe'
 }
 if (-not (Test-Path $Exe)) {
     throw "Gui.exe not found at $Exe; run the AOT publish first or pass -Exe"

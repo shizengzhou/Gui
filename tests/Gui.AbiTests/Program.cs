@@ -14,7 +14,7 @@ using Gui.Term.Native;
 namespace Gui.AbiTests;
 
 /// <summary>
-/// ABI contract test for src/Gui/Term/GhosttyNative.cs.
+/// ABI contract test for windows/Gui/Term/GhosttyNative.cs.
 ///
 /// libghostty-vt exports ghostty_type_json(): a machine-readable manifest of every C type's
 /// size, alignment and field offsets for the exact DLL that was built. This program compiles
@@ -23,7 +23,7 @@ namespace Gui.AbiTests;
 /// instead of u32 at offset 12) fails instead of silently corrupting terminal selection.
 ///
 /// Run:     dotnet run --project tests/Gui.AbiTests -c Release
-/// DLL:     GUI_GHOSTTY_DLL=&lt;path&gt; (defaults to src/Gui/native/x64/ghostty-vt.dll)
+/// DLL:     GUI_GHOSTTY_DLL=&lt;path&gt; (defaults to vendor/ghostty-vt/x64/ghostty-vt.dll)
 /// Exit:    0 = all checks passed, 1 = ABI mismatch, 2 = could not run the test.
 /// </summary>
 internal static class Program
@@ -135,7 +135,7 @@ internal static class Program
 
         for (DirectoryInfo? dir = new(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            string sourceTree = Path.Combine(dir.FullName, "src", "Gui", "native", "x64", DllName);
+            string sourceTree = Path.Combine(dir.FullName, "vendor", "ghostty-vt", "x64", DllName);
             if (File.Exists(sourceTree)) return sourceTree;
 
             string besideExe = Path.Combine(dir.FullName, DllName);

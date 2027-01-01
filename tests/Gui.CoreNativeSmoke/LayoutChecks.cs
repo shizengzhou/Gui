@@ -6,7 +6,7 @@ namespace Gui.CoreNativeSmoke;
 
 /// <summary>
 /// Expected sizes and field offsets derived independently with
-/// `clang -Xclang -fdump-record-layouts-complete` on native/include/gui_core.h
+/// `clang -Xclang -fdump-record-layouts-complete` on include/gui_core.h
 /// (64-bit LP64/LLP64 ABI: size_t and pointers are 8 bytes, align 8).
 /// </summary>
 internal static class LayoutChecks

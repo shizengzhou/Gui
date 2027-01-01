@@ -1,7 +1,7 @@
 ﻿# Windows 版 Gui 功能清单
 
 > 范围：本仓库中的 Windows 版 Gui（WinUI 3 应用）截至 2026-12 已实现的功能。
-> 依据：`AGENTS.md`、`site/docs/`、`src/Gui.Core` 与 `src/Gui/Term` 源码、`Gui.Cli` 命令行入口。
+> 依据：`AGENTS.md`、`site/docs/`、`windows/Gui.Core` 与 `windows/Gui/Term` 源码、`Gui.Cli` 命令行入口。
 > 说明：配置键覆盖 Ghostty 1.4 全集，其中少数键仅能解析、暂无对应行为，文中已单独标注。
 
 ## 定位与架构

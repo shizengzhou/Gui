@@ -219,7 +219,7 @@ public static class WinPerf3 {
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrEmpty($GuiExe)) {
-    $GuiExe = Join-Path $repoRoot 'src/Gui/bin/x64/Release/net10.0-windows10.0.19041.0/win-x64/Gui.exe'
+    $GuiExe = Join-Path $repoRoot 'windows/Gui/bin/x64/Release/net10.0-windows10.0.19041.0/win-x64/Gui.exe'
 }
 if ([string]::IsNullOrEmpty($WtExe)) {
     $WtExe = (Get-Command wt.exe -ErrorAction SilentlyContinue).Source

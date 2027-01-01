@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..');
-const source = resolve(root, '../src/Gui.Core/Config/ConfigSchema.cs');
+const source = resolve(root, '../windows/Gui.Core/Config/ConfigSchema.cs');
 const target = resolve(root, 'lib/config-options.json');
 
 const text = readFileSync(source, 'utf8');
@@ -31,5 +31,5 @@ if (options.length < 100) {
 }
 
 writeFileSync(target,
-  JSON.stringify({ source: 'src/Gui.Core/Config/ConfigSchema.cs', options }, null, 2).replace(/\n/g, '\r\n') + '\r\n');
+  JSON.stringify({ source: 'windows/Gui.Core/Config/ConfigSchema.cs', options }, null, 2).replace(/\n/g, '\r\n') + '\r\n');
 console.log(`${options.length} options -> ${target}`);

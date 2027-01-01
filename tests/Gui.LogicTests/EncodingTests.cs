@@ -74,16 +74,17 @@ public class EncodingTests
         foreach (XElement project in projects)
         {
             string path = (string)project.Attribute("Path")!;
-            Assert.True(path.StartsWith("src/", StringComparison.Ordinal) ||
+            Assert.True(path.StartsWith("windows/", StringComparison.Ordinal) ||
                 path.StartsWith("tests/", StringComparison.Ordinal), $"项目不在源码或测试目录中：{path}");
             Assert.True(File.Exists(Path.Combine(root, path)), $"解决方案引用的项目不存在：{path}");
         }
 
         foreach (string path in new[]
         {
-            "src/Gui.macOS/Package.swift", "scripts/build-installer.ps1",
-            "scripts/native/get-ghostty-vt.ps1", "scripts/native/get-ghostty-vt-macos.sh",
-            "scripts/native/fetch-ghostty-vt-macos.sh",
+            "macos/Package.swift", "packaging/build-installer.ps1",
+            "build/native/get-ghostty-vt.ps1", "build/native/get-ghostty-vt-macos.sh",
+            "build/native/fetch-ghostty-vt-macos.sh", "build/macos/build-core-native.sh",
+            "build/macos/build-app.sh", "build/macos/build-xcframework.sh",
         })
         {
             Assert.True(File.Exists(Path.Combine(root, path)), $"构建入口不存在：{path}");

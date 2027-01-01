@@ -87,7 +87,7 @@ if ([string]::IsNullOrEmpty($targetPlatform)) { $targetPlatform = Get-SystemPlat
 $rid = if ($targetPlatform -eq 'ARM64') { 'win-arm64' } else { 'win-x64' }
 
 if ([string]::IsNullOrEmpty($Exe)) {
-    $Exe = Join-Path $root "src/Gui/bin/$targetPlatform/Release/net10.0-windows10.0.19041.0/$rid/Gui.exe"
+    $Exe = Join-Path $root "windows/Gui/bin/$targetPlatform/Release/net10.0-windows10.0.19041.0/$rid/Gui.exe"
 }
 # A machine that can run both (ARM64 with x64 emulation) must not compare one architecture
 # against a baseline recorded by the other. Keep the original name for x64 so existing
@@ -131,7 +131,7 @@ if ($existing) {
 
 if (-not $NoBuild) {
     Write-Host "building Release $targetPlatform..."
-    & dotnet build (Join-Path $root 'src/Gui/Gui.csproj') -c Release -p:Platform=$targetPlatform -v q --nologo
+    & dotnet build (Join-Path $root 'windows/Gui/Gui.csproj') -c Release -p:Platform=$targetPlatform -v q --nologo
     if ($LASTEXITCODE -ne 0) { throw "build failed ($LASTEXITCODE)" }
 }
 

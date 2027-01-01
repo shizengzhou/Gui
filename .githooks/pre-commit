@@ -10,7 +10,7 @@ cd "$(git rev-parse --show-toplevel)"
 staged=$(git diff --cached --name-only --diff-filter=ACM -- '*.cs')
 [ -n "$staged" ] || exit 0
 
-# Folder names in this repository contain spaces ("src/Gui (Package)"), so the list is split
+# Folder names in this repository contain spaces ("windows/Gui (Package)"), so the list is split
 # on newlines only.
 IFS='
 '

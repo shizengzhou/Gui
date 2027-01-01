@@ -1,5 +1,5 @@
 ﻿{
-  "source": "src/Gui.Core/Config/ConfigSchema.cs",
+  "source": "windows/Gui.Core/Config/ConfigSchema.cs",
   "options": [
     {
       "name": "language",

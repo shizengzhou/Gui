@@ -43,8 +43,8 @@ jobs:
 
       - name: Rust core smoke (Native AOT)
         run: |
-          dotnet publish tests/Gui.CoreNativeSmoke/Gui.CoreNativeSmoke.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained -p:PublishAot=true -p:PublishTrimmed=true -p:GuiCoreRequireNative=true -o native/rust/target/aot-smoke-win-x64
-          ./native/rust/target/aot-smoke-win-x64/Gui.CoreNativeSmoke.exe
+          dotnet publish tests/Gui.CoreNativeSmoke/Gui.CoreNativeSmoke.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained -p:PublishAot=true -p:PublishTrimmed=true -p:GuiCoreRequireNative=true -o target/aot-smoke-win-x64
+          ./target/aot-smoke-win-x64/Gui.CoreNativeSmoke.exe
 
       - name: ABI contract test
         # Verifies Term/GhosttyNative.cs against the ABI manifest the native DLL exports.
@@ -66,29 +66,29 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Fetch libghostty-vt xcframework
-        run: ./scripts/native/fetch-ghostty-vt-macos.sh 1.0.2
+        run: ./build/native/fetch-ghostty-vt-macos.sh 1.0.2
 
       - name: Rust tests
         run: |
-          cargo test --manifest-path native/rust/Cargo.toml -p gui-core --no-default-features
-          cargo test --manifest-path native/rust/Cargo.toml
+          cargo test --manifest-path Cargo.toml -p gui-core --no-default-features
+          cargo test --manifest-path Cargo.toml
 
       - name: Windows target type-check
         run: |
           rustup target add x86_64-pc-windows-msvc
-          cargo check --manifest-path native/rust/Cargo.toml -p gui-core-ffi --target x86_64-pc-windows-msvc
+          cargo check --manifest-path Cargo.toml -p gui-core-ffi --target x86_64-pc-windows-msvc
 
       - name: C ABI smoke
-        run: ./native/tests/run-c-smoke.sh
+        run: ./tests/abi/run-c-smoke.sh
 
       - name: Swift package tests
-        # One SwiftPM package under src/Gui.macOS: runs both GuiCoreTests (binding and
+        # One SwiftPM package under macos: runs both GuiCoreTests (binding and
         # direct libghostty-vt parity tests) and GuiTests (macOS application tests).
         run: |
-          ./src/Gui.macOS/Tools/build-core-native.sh
-          swift test --package-path src/Gui.macOS -c debug
+          ./build/macos/build-core-native.sh
+          swift test --package-path macos -c debug
 
       - name: C# interop smoke on macOS
         run: |
-          cargo build --manifest-path native/rust/Cargo.toml -p gui-core-ffi --release
-          GUI_CORE_NATIVE="$PWD/native/rust/target/release/libguicore.dylib" dotnet run --project tests/Gui.CoreNativeSmoke/Gui.CoreNativeSmoke.csproj -c Release -p:SkipGuiCoreNative=true
+          cargo build --manifest-path Cargo.toml -p gui-core-ffi --release
+          GUI_CORE_NATIVE="$PWD/target/release/libguicore.dylib" dotnet run --project tests/Gui.CoreNativeSmoke/Gui.CoreNativeSmoke.csproj -c Release -p:SkipGuiCoreNative=true

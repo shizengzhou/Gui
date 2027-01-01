@@ -18,11 +18,15 @@ The config is Ghostty's own format, at `%APPDATA%\gui\config`.
 ## Repository layout
 
 ```text
-src/          C# 共享层、Windows 应用与平台库、CLI、macOS 应用
-native/       Rust 核心、C ABI 头文件、Swift 核心绑定与 C 测试
-scripts/      安装包构建入口和原生依赖下载脚本
-tests/        C# 测试项目和 Windows UI 回归脚本
-installer/    Inno Setup 定义与安装资源
+windows/      Windows 应用、共享 C# 层、平台库与 CLI
+macos/        macOS SwiftPM 包与 Gui 应用
+src/          Rust 核心与 C ABI 实现
+include/      公共 C ABI 头文件
+resources/    共享主题、字体、terminfo 与 shell 集成
+vendor/       第三方预编译原生依赖
+build/        原生依赖下载与 macOS 构建工具
+packaging/    Inno Setup 定义、安装资源与打包脚本
+tests/        C# 测试、C ABI 测试与 Windows UI 回归脚本
 docs/         功能说明
 site/         文档网站
 ```
@@ -31,17 +35,17 @@ site/         文档网站
 
 ```bash
 # App (add -c Release for a release build)
-dotnet build src/Gui/Gui.csproj -p:Platform=x64
-src/Gui/bin/x64/Debug/net10.0-windows10.0.19041.0/win-x64/Gui.exe
+dotnet build windows/Gui/Gui.csproj -p:Platform=x64
+windows/Gui/bin/x64/Debug/net10.0-windows10.0.19041.0/win-x64/Gui.exe
 
 # Native core: the official prebuilt libghostty-vt DLLs, checked in under
-# src/Gui/native/{x64,ARM64}; re-install them after changing the version
-./scripts/native/get-ghostty-vt.ps1
+# vendor/ghostty-vt/{x64,ARM64}; re-install them after changing the version
+./build/native/get-ghostty-vt.ps1
 
 # Installers: tests, publish, Inno Setup -> dist/Gui-<version>-<arch>-setup.exe
 # (self-contained AOT); -Platform x64,ARM64 packages both. -Variant lite still
 # builds the old framework-dependent payload on request
-./scripts/build-installer.ps1 0.1.0
+./packaging/build-installer.ps1 0.1.0
 ```
 
 ## Tests
@@ -75,11 +79,11 @@ Gui is not affiliated with or endorsed by the Ghostty project.
 
 | Component | Licence |
 | --- | --- |
-| libghostty-vt (`src/Gui/native/*/ghostty-vt.dll`) | MIT, official prebuilt Windows build |
-| ConPTY (`src/Gui/native/*/conpty/`) | MIT, see `ConPTY-LICENSE.txt` |
+| libghostty-vt (`vendor/ghostty-vt/*/ghostty-vt.dll`) | MIT, official prebuilt Windows build |
+| ConPTY (`vendor/ghostty-vt/*/conpty/`) | MIT, see `ConPTY-LICENSE.txt` |
 | Symbols Nerd Font | MIT, see `Assets/Fonts/SymbolsNerdFont-LICENSE.txt` |
 | Bundled themes | Ghostty's theme collection, MIT, see `Assets/Themes/CREDITS.md` |
-| Installer Chinese messages (`installer/languages/`) | MIT, see the licence file there |
+| Installer Chinese messages (`packaging/languages/`) | MIT, see the licence file there |
 | Windows App SDK, Win2D, Silk.NET, Vortice | their own licences, see `Gui.csproj` |
 
 Gui is released under the MIT licence; see [LICENSE](LICENSE).
