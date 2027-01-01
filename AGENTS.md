@@ -11,7 +11,7 @@ windows/Gui.Core/                 # platform-neutral C# layer (Gui.Core.csproj, 
   Interaction/                    #   selection, palette and pointer rules
   Keys/                           #   TerminalKey, KeyMap, keybinds, action catalog
   Settings/                       #   settings view models (no UI types)
-  Terminal/                       #   GhosttyNative, themes, snapshots, IPC, window state
+  Terminal/                       #   GhosttyNative, themes, snapshots, VT pure helpers (Tap, WindowSizeQueries)
   Text/                           #   cell widths, box drawing, block elements, font catalog
   Theme/                          #   ThemeTokens design tokens, TerminalTheme, Contrast, Rgba
   Diag.cs, Strings.cs             #   startup/crash logging and localized strings
@@ -22,7 +22,9 @@ windows/Gui/                      # WinUI 3 application project (Gui.csproj) —
   Assets/app.ico                  # app icon, embedded in Gui.exe and the setup
   app.manifest                    # OS compatibility + PerMonitorV2 DPI
   Properties/PublishProfiles/     # win-x64 / win-x86 / win-arm64 .pubxml
-windows/Gui.Windows/              # Windows 平台适配库，不包含 WinUI 控件
+windows/Gui.Windows/              # Windows 平台适配库，不包含 WinUI 控件；AppServices/ 收纳原 Gui.Core 的
+                                  #   OS 级服务 (WindowState/IpcServer/IpcProtocol/Updater/NewTabLaunch/
+                                  #   RestoredCommand/SnapshotCache)
 windows/Gui.Cli/                  # Windows 配套命令行项目
 windows/Gui (Package)/            # 旧 MSIX 项目，保留但不加入解决方案
 macos/                            # macOS SwiftPM 包：GuiCore 绑定、Gui 应用、GuiCoreTests/GuiTests
@@ -51,6 +53,15 @@ it; the WinUI app supplies the platform half (`WindowsKeyMap`, `WindowsFontCatal
 `tests/Gui.LogicTests/CoreBoundaryTests.cs` fails if a WinUI/WinRT/Windows SDK reference leaks
 into `Gui.Core`'s assembly references. The app, the CLI and the test projects reference
 `Gui.Core` as a project instead of linking its sources.
+
+**Convergence freeze (decided 2027-01-01, see `docs/guicore-convergence-plan.zh-CN.md`):**
+`Gui.Core` no longer takes new platform-neutral logic — new logic goes into the Rust
+`gui-core` crate and its C ABI, following the M0–M4 milestones below. OS-level services
+live in `Gui.Windows/AppServices/`; the `Native/` bindings are the future `Gui.Native`.
+PTY: ConPTY gets a built-in Rust backend (`gui-core/src/termio/pty/windows.rs`), not a
+host-callback bridge. Settings view models stay in `Gui.Core` until the M4 split resolves
+them; the Windows cutover (M1 remainder) waits until the port waves (M2/M3 remainders)
+are finished.
 
 ## Commands
 
