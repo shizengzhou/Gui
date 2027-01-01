@@ -1,6 +1,10 @@
 //! Text shaping support: font feature tags, text rules and theme text
 //! rules.
 
+pub mod block_elements;
+pub mod box_drawing;
+pub mod builtin_glyphs;
+pub mod builtin_glyphs_table;
 pub mod font_feature_tag;
 pub mod text_rules;
 pub mod theme_rules;
