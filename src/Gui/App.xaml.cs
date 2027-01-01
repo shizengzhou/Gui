@@ -577,6 +577,41 @@ public partial class App : Application
     /// The theme lives in process-wide statics, so the window that commits a change has to
     /// repaint the others: they copy the theme fields and refresh their own brushes.
     /// </summary>
+    /// <summary>Activates the previous or next terminal window ("goto_window:previous/next").</summary>
+    internal static void CycleWindows(int delta)
+    {
+        if (Current is not App app || delta == 0) return;
+        var windows = app._windows.OfType<MainWindow>().ToList();
+        if (windows.Count == 0) return;
+
+        int index = app._active is { } active ? windows.IndexOf(active) : -1;
+        int next = index < 0 ? 0 : (((index + delta) % windows.Count) + windows.Count) % windows.Count;
+        MainWindow target = windows[next];
+        target.AppWindow.Show();
+        target.BringToFront();
+    }
+
+    /// <summary>Hides all terminal windows, or shows and focuses them again when hidden ("toggle_visibility").</summary>
+    internal static void ToggleWindowsVisibility()
+    {
+        if (Current is not App app) return;
+        var windows = app._windows.OfType<MainWindow>().ToList();
+        if (windows.Count == 0) return;
+
+        bool anyVisible = windows.Any(w => w.AppWindow.IsVisible);
+        foreach (MainWindow window in windows)
+        {
+            if (anyVisible) window.AppWindow.Hide();
+            else window.AppWindow.Show();
+        }
+
+        if (!anyVisible)
+        {
+            MainWindow target = windows.FirstOrDefault(w => ReferenceEquals(w, app._active)) ?? windows[0];
+            target.BringToFront();
+        }
+    }
+
     internal static void ApplyThemeToOtherWindows(Term.Workspace source, Term.Config config)
     {
         if (Current is not App app) return;

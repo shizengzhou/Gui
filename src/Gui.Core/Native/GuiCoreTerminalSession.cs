@@ -751,6 +751,13 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
         Scroll(up ? -rows : rows);
     }
 
+    public void ScrollPageFractional(double fraction) =>
+        Scroll((int)ActionParameterParser.FractionalScrollRows(fraction, _rows));
+
+    public void ScrollLines(int lines) => Scroll(lines);
+
+    public void ScrollToRow(ulong row) => ScrollTo(row);
+
     public void JumpToPrompt(int delta)
     {
         if (delta == 0) return;
@@ -849,6 +856,24 @@ public sealed unsafe class GuiCoreTerminalSession : IDisposable
     {
         using var op = BeginOperation();
         return op.Entered ? _core.Format((uint)emit, selectionOnly) : Array.Empty<byte>();
+    }
+
+    /// <summary>Formats scrollback history only ("write_scrollback_file"); empty on alt screen or no history.</summary>
+    public byte[] FormatHistory(int emit)
+    {
+        using var op = BeginOperation();
+        return op.Entered ? _core.FormatFull((uint)emit, selectionOnly: false, historyOnly: true,
+            trim: false, unwrap: true) : Array.Empty<byte>();
+    }
+
+    /// <summary>Adjusts selection by a GHOSTTY_SELECTION_ADJUST_* direction (0..9).</summary>
+    public bool AdjustSelection(int adjustment)
+    {
+        using var op = BeginOperation();
+        if (!op.Entered) return false;
+        bool changed = _core.AdjustSelection(adjustment);
+        if (changed) OnUpdate?.Invoke();
+        return changed;
     }
 
     public bool CursorCell(out ushort x, out ushort y)

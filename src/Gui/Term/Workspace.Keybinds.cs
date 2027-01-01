@@ -211,12 +211,75 @@ public sealed partial class Workspace
             return;
         }
 
+        // Parameterized Ghostty actions: catalog exemplars like set_font_size:14 are fixed ids,
+        // but user keybinds may pass any valid parameter value.
+        if (action.StartsWith("adjust_selection:", StringComparison.Ordinal))
+        {
+            RunSelectionDirection(action["adjust_selection:".Length..]);
+            return;
+        }
+        if (action.StartsWith("set_font_size:", StringComparison.Ordinal) &&
+            ActionParameterParser.TryParseFiniteDouble(action["set_font_size:".Length..], out double points))
+        {
+            ActivePane()?.SetFontSize(points);
+            return;
+        }
+        if (action.StartsWith("scroll_page_fractional:", StringComparison.Ordinal) &&
+            ActionParameterParser.TryParseFiniteDouble(action["scroll_page_fractional:".Length..], out double fraction))
+        {
+            ActivePane()?.ScrollPageFractional(fraction);
+            return;
+        }
+        if (action.StartsWith("scroll_page_lines:", StringComparison.Ordinal) &&
+            ActionParameterParser.TryParseInt(action["scroll_page_lines:".Length..], out int lines))
+        {
+            ActivePane()?.ScrollLines(lines);
+            return;
+        }
+        if (action.StartsWith("scroll_to_row:", StringComparison.Ordinal) &&
+            ActionParameterParser.TryParseRow(action["scroll_to_row:".Length..], out ulong row))
+        {
+            ActivePane()?.ScrollToRow(row);
+            return;
+        }
+        const string WriteScreen = "write_screen_file:";
+        const string WriteScrollback = "write_scrollback_file:";
+        const string WriteSelection = "write_selection_file:";
+        if (action.StartsWith(WriteScreen, StringComparison.Ordinal))
+        {
+            RunWriteFileAction(action[WriteScreen.Length..], "screen");
+            return;
+        }
+        if (action.StartsWith(WriteScrollback, StringComparison.Ordinal))
+        {
+            RunWriteFileAction(action[WriteScrollback.Length..], "scrollback");
+            return;
+        }
+        if (action.StartsWith(WriteSelection, StringComparison.Ordinal))
+        {
+            RunWriteFileAction(action[WriteSelection.Length..], "selection");
+            return;
+        }
+
         if (_keybindActions.TryGetValue(action, out Action? run))
         {
             run();
             return;
         }
         Diag.Log("keybind", $"no handler for action '{action}'");
+    }
+
+    private void RunWriteFileAction(string param, string kind)
+    {
+        if (ActionParameterParser.TryParseWriteAction(param, out string mode, out string format))
+        {
+            string emit = format == "plain" ? string.Empty : format;
+            WriteTerminalFile(kind, emit, mode);
+        }
+        else
+        {
+            Diag.Warn("keybind", $"invalid write_{kind}_file parameter: '{param}'");
+        }
     }
 
     /// <summary>

@@ -429,6 +429,15 @@ public sealed partial class TerminalPane
     /// <summary>Scrolls the viewport by one window ("scroll_page_up/down").</summary>
     public void ScrollPage(bool up) => _session.ScrollPage(up);
 
+    /// <summary>Scrolls by a fraction of the grid ("scroll_page_fractional").</summary>
+    public void ScrollPageFractional(double fraction) => _session.ScrollPageFractional(fraction);
+
+    /// <summary>Scrolls by exact rows ("scroll_page_lines").</summary>
+    public void ScrollLines(int lines) => _session.ScrollLines(lines);
+
+    /// <summary>Scrolls to an absolute scrollback row ("scroll_to_row").</summary>
+    public void ScrollToRow(ulong row) => _session.ScrollToRow(row);
+
     /// <summary>DECCKM: the running program wants application cursor keys.</summary>
     public bool CursorKeysApplication => _ready && _session is not null && _session.CursorKeysApplication;
 
@@ -463,6 +472,22 @@ public sealed partial class TerminalPane
     /// the endpoint and later plain arrow keys continue from the same place.
     /// The anchor is kept in screen coordinates so scrolling does not move it.
     /// </summary>
+    /// <summary>
+    /// Applies libghostty's native adjust_selection direction (GHOSTTY_SELECTION_ADJUST_*, 0..9).
+    /// Resets the local cell-by-cell keyboard selection state so later arrow keys re-anchor cleanly.
+    /// </summary>
+    public bool AdjustSelectionDirection(int adjustment)
+    {
+        if (!_ready) return false;
+        _keyboardSelecting = false;
+        _keyboardSelectingFromCursor = false;
+        bool changed = _session.AdjustSelection(adjustment);
+        _session.UpdateRenderState();
+        UpdateScrollbar();
+        Redraw();
+        return changed;
+    }
+
     public bool AdjustSelection(int dx, int dy)
     {
         if (!_ready) return false;
@@ -637,6 +662,9 @@ public sealed partial class TerminalPane
 
     /// <summary>Formats the selection (or the whole terminal) for the file export commands.</summary>
     public byte[] FormatTerminal(bool selectionOnly, int emit) => _session.Format(selectionOnly, emit);
+
+    /// <summary>Formats scrollback history only ("write_scrollback_file").</summary>
+    public byte[] FormatHistoryTerminal(int emit) => _session.FormatHistory(emit);
 
     public bool HasSelection() => _session.HasSelection();
 

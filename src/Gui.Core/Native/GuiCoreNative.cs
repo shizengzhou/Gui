@@ -358,6 +358,12 @@ internal static unsafe partial class GuiCoreNative
     [LibraryImport(LibName, EntryPoint = "gui_session_format")]
     public static partial int gui_session_format(ulong handle, uint emit_kind, int selection_only, byte* dst, nuint cap, nuint* out_len);
 
+    [LibraryImport(LibName, EntryPoint = "gui_session_format_full")]
+    public static partial int gui_session_format_full(ulong handle, uint emit_kind, int selection_only, int history_only, int trim, int unwrap, byte* dst, nuint cap, nuint* out_len);
+
+    [LibraryImport(LibName, EntryPoint = "gui_session_adjust_selection")]
+    public static partial int gui_session_adjust_selection(ulong handle, int adjustment, int* out_ok);
+
     [LibraryImport(LibName, EntryPoint = "gui_session_hyperlink_at")]
     public static partial int gui_session_hyperlink_at(ulong handle, ushort col, ushort row, byte* dst, nuint cap, nuint* out_len);
 

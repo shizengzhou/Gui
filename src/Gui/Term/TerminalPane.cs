@@ -2510,6 +2510,16 @@ public sealed partial class TerminalPane
         Redraw();
     }
 
+    /// <summary>Sets the font size directly ("set_font_size"), clamped like zoom.</summary>
+    public void SetFontSize(double points)
+    {
+        float next = (float)Math.Clamp(points, 6.0, 40.0);
+        if (next == _fontSizeDip) return;
+        _fontSizeDip = next;
+        Layout();
+        Redraw();
+    }
+
     /// <summary>Re-applies the configured font family and size after a config reload.</summary>
     public void ApplyFont()
     {

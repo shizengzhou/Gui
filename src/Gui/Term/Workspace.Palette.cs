@@ -417,8 +417,8 @@ public sealed partial class Workspace
     private PaletteItem MakeActionRow(ActionInfo info, List<PaletteItem> owner)
     {
         (string label, string english) = PaletteLabel(() => info.Label(LabelContext));
-        return MakeRow(label, english, _keybinds.Label(info.Id, info.Hint), owner,
-            _keybindActions[info.Id]);
+        _keybindActions.TryGetValue(info.Id, out Action? handler);
+        return MakeRow(label, english, _keybinds.Label(info.Id, info.Hint), owner, handler);
     }
 
     private PaletteItem MakeRow(string text, string english, string shortcut, List<PaletteItem> owner,
@@ -2990,12 +2990,20 @@ public sealed partial class Workspace
     /// "write_screen_file" / "write_selection_file": formats the screen or the selection
     /// into a temporary file, then copies its path, pastes it, or opens it.
     /// </summary>
-    private void WriteTerminalFile(bool selectionOnly, string emit, string action)
+    private void WriteTerminalFile(bool selectionOnly, string emit, string action) =>
+        WriteTerminalFile(selectionOnly ? "selection" : "screen", emit, action);
+
+    private void WriteTerminalFile(string kind, string emit, string action)
     {
         if (ActivePane() is not { } pane) return;
 
         int format = emit == "vt" ? GuiCoreConstants.FORMAT_VT : GuiCoreConstants.FORMAT_PLAIN;
-        byte[] bytes = pane.FormatTerminal(selectionOnly, format);
+        byte[] bytes = kind switch
+        {
+            "selection" => pane.FormatTerminal(true, format),
+            "scrollback" => pane.FormatHistoryTerminal(format),
+            _ => pane.FormatTerminal(false, format),
+        };
         if (bytes.Length == 0) return;
 
         string text = System.Text.Encoding.UTF8.GetString(bytes);
@@ -3003,7 +3011,7 @@ public sealed partial class Workspace
 
         string extension = emit switch { "html" => ".html", "vt" => ".vt", _ => ".txt" };
         string path = Path.Combine(Path.GetTempPath(),
-            "gui-" + (selectionOnly ? "selection" : "screen") + "-" +
+            "gui-" + kind + "-" +
             DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture) + extension);
 
         try

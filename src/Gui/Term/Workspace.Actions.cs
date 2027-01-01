@@ -106,6 +106,12 @@ public sealed partial class Workspace
         _keybindActions["write_screen_file:copy"] = () => WriteTerminalFile(false, string.Empty, "copy");
         _keybindActions["write_screen_file:paste"] = () => WriteTerminalFile(false, string.Empty, "paste");
         _keybindActions["write_screen_file:open"] = () => WriteTerminalFile(false, string.Empty, "open");
+        _keybindActions["write_scrollback_file:copy"] = () => WriteTerminalFile("scrollback", string.Empty, "copy");
+        _keybindActions["write_scrollback_file:paste"] = () => WriteTerminalFile("scrollback", string.Empty, "paste");
+        _keybindActions["write_scrollback_file:open"] = () => WriteTerminalFile("scrollback", string.Empty, "open");
+        _keybindActions["write_selection_file:copy"] = () => WriteTerminalFile(true, string.Empty, "copy");
+        _keybindActions["write_selection_file:paste"] = () => WriteTerminalFile(true, string.Empty, "paste");
+        _keybindActions["write_selection_file:open"] = () => WriteTerminalFile(true, string.Empty, "open");
 
         _keybindActions["start_search"] = () => ActivePane()?.ShowSearch();
         _keybindActions["search_selection"] = () => ActivePane()?.SearchSelection();
@@ -146,6 +152,29 @@ public sealed partial class Workspace
 
         _keybindActions["toggle_quick_terminal"] = QuickTerminal.Toggle;
 
+        _keybindActions["change_theme"] = ShowThemePalette;
+        _keybindActions["toggle_compact"] = () => SetDensity(!_config.Compact);
+        _keybindActions["toggle_pane_header"] = () =>
+            ApplyPaneHeaderChoice(_config.PaneHeader == "hidden" ? "show" : "hidden");
+        _keybindActions["goto_window:previous"] = () => App.CycleWindows(-1);
+        _keybindActions["goto_window:next"] = () => App.CycleWindows(1);
+        _keybindActions["toggle_visibility"] = App.ToggleWindowsVisibility;
+
+        // Remaining catalog exemplars for parameterized actions (inPalette: false). The same
+        // helpers also serve arbitrary parameter values in RunKeybindActionCore.
+        foreach (string dir in new[]
+            { "left", "right", "up", "down", "home", "end", "page_up", "page_down", "beginning_of_line", "end_of_line" })
+        {
+            string captured = dir;
+            _keybindActions[$"adjust_selection:{captured}"] = () => RunSelectionDirection(captured);
+        }
+        _keybindActions["scroll_page_fractional:0.5"] = () => ActivePane()?.ScrollPageFractional(0.5);
+        _keybindActions["scroll_page_fractional:-0.5"] = () => ActivePane()?.ScrollPageFractional(-0.5);
+        _keybindActions["scroll_page_lines:1"] = () => ActivePane()?.ScrollLines(1);
+        _keybindActions["scroll_page_lines:-1"] = () => ActivePane()?.ScrollLines(-1);
+        _keybindActions["scroll_to_row:0"] = () => ActivePane()?.ScrollToRow(0);
+        _keybindActions["set_font_size:14"] = () => ActivePane()?.SetFontSize(14.0);
+
         // Ghostty's mixed copy spelling means the same as the plain action here.
         _keybindActions["copy_to_clipboard:mixed"] = _keybindActions["copy_to_clipboard"];
 
@@ -156,6 +185,21 @@ public sealed partial class Workspace
             if (info.InPalette && !_keybindActions.ContainsKey(info.Id))
                 Diag.Warn("action", $"no handler for palette action '{info.Id}'");
         }
+    }
+
+    private void RunSelectionDirection(string direction)
+    {
+        // Keep the existing cell-by-cell anchor rules for the four basic arrows; the other six
+        // Ghostty directions delegate to libghostty's native selection adjust.
+        switch (direction)
+        {
+            case "left": ActivePane()?.AdjustSelection(-1, 0); return;
+            case "right": ActivePane()?.AdjustSelection(1, 0); return;
+            case "up": ActivePane()?.AdjustSelection(0, -1); return;
+            case "down": ActivePane()?.AdjustSelection(0, 1); return;
+        }
+        if (ActionParameterParser.TryParseSelectionAdjust(direction, out int adjustment))
+            ActivePane()?.AdjustSelectionDirection(adjustment);
     }
 
     private void RegisterActionPreconditions()

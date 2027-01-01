@@ -490,6 +490,24 @@ public sealed unsafe class GuiCoreSession : IDisposable
             GuiCoreNative.gui_session_format(h, emitKind, selectionOnly ? 1 : 0, dst, cap, outLen));
     }
 
+    public byte[] FormatFull(uint emitKind, bool selectionOnly = false, bool historyOnly = false,
+        bool trim = false, bool unwrap = true)
+    {
+        ulong h = RequireHandle();
+        return GuiCoreNative.ReadBytes((byte* dst, nuint cap, nuint* outLen) =>
+            GuiCoreNative.gui_session_format_full(h, emitKind, selectionOnly ? 1 : 0,
+                historyOnly ? 1 : 0, trim ? 1 : 0, unwrap ? 1 : 0, dst, cap, outLen));
+    }
+
+    /// <summary>Applies one GHOSTTY_SELECTION_ADJUST_* value (0..9); true when applied.</summary>
+    public bool AdjustSelection(int adjustment)
+    {
+        ulong h = RequireHandle();
+        int applied = 0;
+        GuiCoreNative.ThrowIfError(GuiCoreNative.gui_session_adjust_selection(h, adjustment, &applied));
+        return applied != 0;
+    }
+
     public string? HyperlinkAt(ushort col, ushort row)
     {
         ulong h = RequireHandle();

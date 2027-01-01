@@ -34,6 +34,7 @@ internal static class Program
                 KeysWave3Tests.Run();
             });
             RunStep("Config parse/set/add/get/encode/overrides/retain/invalid-handle", ConfigChecks);
+            RunStep("Extended selection adjust and scrollback history format", ExtendedActionSessionChecks.Run);
 
             if (!pureOnly)
             {
