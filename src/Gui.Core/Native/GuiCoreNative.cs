@@ -29,11 +29,20 @@ internal static unsafe partial class GuiCoreNative
 
     private static bool RegisterResolver()
     {
-        NativeLibrary.SetDllImportResolver(typeof(GuiCoreNative).Assembly, ResolveLibrary);
+        try
+        {
+            NativeLibrary.SetDllImportResolver(typeof(GuiCoreNative).Assembly, ResolveLibrary);
+        }
+        catch (InvalidOperationException)
+        {
+            // The host already installed a resolver on this assembly (e.g. Gui.AbiTests).
+            // Defer to it; it either handles guicore itself or returns IntPtr.Zero so the
+            // OS default loader resolves guicore.dll next to the executable.
+        }
         return true;
     }
 
-    private static IntPtr ResolveLibrary(string libraryName, System.Reflection.Assembly assembly, DllImportSearchPath? searchPath)
+    internal static IntPtr ResolveLibrary(string libraryName, System.Reflection.Assembly assembly, DllImportSearchPath? searchPath)
     {
         if (string.Equals(libraryName, "ghostty-vt", StringComparison.Ordinal) ||
             string.Equals(libraryName, "ghostty-vt.dll", StringComparison.Ordinal))

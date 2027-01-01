@@ -9,6 +9,41 @@ fn kb(lines: &[&str]) -> Keybinds {
     Keybinds::from_lines(&lines.iter().map(|s| s.to_string()).collect::<Vec<_>>())
 }
 
+// Oracle: Unicode 15.1 UnicodeData.txt field 14 (simple lowercase mapping). The 75
+// codepoints below gained lowercase mappings only in Unicode 16.0 and stay identity in 15.1.
+#[test]
+fn codepoint_fold_pins_unicode_151_simple_lowercase() {
+    use gui_core::keys::keybinds::{fold_codepoint, to_lower_invariant};
+
+    let post_unicode15: [u32; 75] = [
+        0x1C89, 0xA7CB, 0xA7CC, 0xA7CE, 0xA7D2, 0xA7D4, 0xA7DA, 0xA7DC, 0xA7DD, 0xA7E2, 0xAB6C,
+        0xAB6D, 0x10D50, 0x10D51, 0x10D52, 0x10D53, 0x10D54, 0x10D55, 0x10D56, 0x10D57, 0x10D58,
+        0x10D59, 0x10D5A, 0x10D5B, 0x10D5C, 0x10D5D, 0x10D5E, 0x10D5F, 0x10D60, 0x10D61, 0x10D62,
+        0x10D63, 0x10D64, 0x10D65, 0x16EA0, 0x16EA1, 0x16EA2, 0x16EA3, 0x16EA4, 0x16EA5, 0x16EA6,
+        0x16EA7, 0x16EA8, 0x16EA9, 0x16EAA, 0x16EAB, 0x16EAC, 0x16EAD, 0x16EAE, 0x16EAF, 0x16EB0,
+        0x16EB1, 0x16EB2, 0x16EB3, 0x16EB4, 0x16EB5, 0x16EB6, 0x16EB7, 0x16EB8, 0x1DF40, 0x1DF48,
+        0x1DF4A, 0x1DF4D, 0x1DF51, 0x1DF68, 0x1DF6A, 0x1DF6C, 0x1DF6E, 0x1DF72, 0x1DF74, 0x1DF76,
+        0x1DF78, 0x1DF7A, 0x1DF7C, 0x1DF7E,
+    ];
+    for cp in post_unicode15 {
+        assert_eq!(fold_codepoint(cp), cp, "fold_codepoint U+{cp:04X}");
+        assert_eq!(
+            Keybinds::format(0, kt::UNIDENTIFIED, cp).as_deref(),
+            Some(format!("u+{cp:04x}").as_str()),
+            "format U+{cp:04X}"
+        );
+    }
+
+    assert_eq!(fold_codepoint(0xC4), 0xE4);
+    assert_eq!(fold_codepoint(0x1E9E), 0xDF);
+    assert_eq!(fold_codepoint(0x03A0), 0x3C0);
+    assert_eq!(fold_codepoint(0x130), 0x130);
+    assert_eq!(to_lower_invariant("Ä\u{1c89}"), "ä\u{1c89}");
+    assert_eq!(fold_codepoint(0), 0);
+    assert_eq!(fold_codepoint(0xD800), 0);
+    assert_eq!(fold_codepoint(0x110000), 0);
+}
+
 #[test]
 fn keymap_text_and_modifier_classification() {
     assert!(kt::is_text_key(kt::A) && kt::is_text_key(kt::Z));

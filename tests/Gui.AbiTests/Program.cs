@@ -9,6 +9,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Gui.Term;
+using Gui.Term.Native;
 
 namespace Gui.AbiTests;
 
@@ -53,8 +54,9 @@ internal static class Program
         try
         {
             _dllPath = FindDll();
-            // The declarations are compiled into this assembly, so the resolver has to be
-            // installed before the first P/Invoke the smoke test makes.
+            // GhosttyNative and GuiCoreNative both live in Gui.Core, which allows only one
+            // assembly-level resolver: install one shared resolver before the first P/Invoke
+            // that handles both libraries.
             NativeLibrary.SetDllImportResolver(typeof(GhosttyNative).Assembly, ImportResolver);
 
             using JsonDocument manifest = LoadManifest();
@@ -118,7 +120,9 @@ internal static class Program
     /// test executable.
     /// </summary>
     private static IntPtr ImportResolver(string name, Assembly assembly, DllImportSearchPath? searchPath) =>
-        name == DllName ? NativeLibrary.Load(_dllPath) : IntPtr.Zero;
+        name == DllName
+            ? NativeLibrary.Load(_dllPath)
+            : GuiCoreNative.ResolveLibrary(name, assembly, searchPath);
 
     private static string FindDll()
     {
@@ -1740,6 +1744,11 @@ internal static class Program
     private static void CheckPlatformInjectionSmoke()
     {
         Section("platform injection smoke");
+
+        // Regression: GuiCoreNative must load guicore.dll and run sessions even though this
+        // process already claimed Gui.Core's single DllImportResolver slot above.
+        Check("guicore native library loads under the pre-registered host resolver",
+            GuiCoreNative.gui_core_abi_version() == GuiCoreConstants.AbiVersion);
 
         var platform = new FakePlatform();
         using var session = new GuiCoreTerminalSession(platform);

@@ -975,9 +975,44 @@ internal sealed class Keybinds
     {
         if (codepoint == 0 || codepoint > 0x10FFFF || codepoint is >= 0xD800 and <= 0xDFFF) return 0;
 
+        // Pin simple lowercase to Unicode 15.1 (UnicodeData.txt field 14): OS ICU versions
+        // differ on these later additions, which would otherwise fold a trigger on one
+        // platform and leave it unchanged on another.
+        if (IsPostUnicode15Lowercase(codepoint)) return (int)codepoint;
+
         string text = char.ConvertFromUtf32((int)codepoint).ToLowerInvariant();
         return text.Length == 0 ? 0 : char.ConvertToUtf32(text, 0);
     }
+
+    // Codepoints whose simple lowercase mapping was added after Unicode 15.1 (in Unicode 16.0).
+    private static bool IsPostUnicode15Lowercase(uint cp) =>
+        cp == 0x1C89
+        || cp is >= 0xA7CB and <= 0xA7CC
+        || cp == 0xA7CE
+        || cp == 0xA7D2
+        || cp == 0xA7D4
+        || cp == 0xA7DA
+        || cp is >= 0xA7DC and <= 0xA7DD
+        || cp == 0xA7E2
+        || cp is >= 0xAB6C and <= 0xAB6D
+        || cp is >= 0x10D50 and <= 0x10D65
+        || cp is >= 0x16EA0 and <= 0x16EB8
+        || cp == 0x1DF40
+        || cp == 0x1DF48
+        || cp == 0x1DF4A
+        || cp == 0x1DF4D
+        || cp == 0x1DF51
+        || cp == 0x1DF68
+        || cp == 0x1DF6A
+        || cp == 0x1DF6C
+        || cp == 0x1DF6E
+        || cp == 0x1DF72
+        || cp == 0x1DF74
+        || cp == 0x1DF76
+        || cp == 0x1DF78
+        || cp == 0x1DF7A
+        || cp == 0x1DF7C
+        || cp == 0x1DF7E;
 
     /// <summary>
     /// Splits a canonical chord into its modifier prefix and its key. A codepoint key

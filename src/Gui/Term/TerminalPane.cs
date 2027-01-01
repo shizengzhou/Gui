@@ -17,7 +17,6 @@ using Microsoft.UI.Xaml.Shapes;
 using Windows.Foundation;
 using Windows.System;
 using Windows.UI;
-using Gui.Term.Native;
 
 namespace Gui.Term;
 

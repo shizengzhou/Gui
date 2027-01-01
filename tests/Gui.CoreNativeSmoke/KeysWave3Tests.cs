@@ -211,6 +211,28 @@ public static class KeysWave3Tests
         for (uint cp = 1; cp <= 0x2000; cp++)
             RequireEq(Keybinds.Format(3, (TerminalKey)(-5), cp), GuiCoreKeys.Format(3, -5, cp), $"Format codepoint U+{cp:X4}");
 
+        // Oracle: Unicode 15.1 UnicodeData.txt field 14 leaves all 75 of these post-15.1
+        // characters unfolded (identity); OS ICU versions differ, so pin both facades to it.
+        uint[] postUnicode151Identity =
+        {
+            0x1C89, 0xA7CB, 0xA7CC, 0xA7CE, 0xA7D2, 0xA7D4, 0xA7DA, 0xA7DC,
+            0xA7DD, 0xA7E2, 0xAB6C, 0xAB6D, 0x10D50, 0x10D51, 0x10D52, 0x10D53,
+            0x10D54, 0x10D55, 0x10D56, 0x10D57, 0x10D58, 0x10D59, 0x10D5A, 0x10D5B,
+            0x10D5C, 0x10D5D, 0x10D5E, 0x10D5F, 0x10D60, 0x10D61, 0x10D62, 0x10D63,
+            0x10D64, 0x10D65, 0x16EA0, 0x16EA1, 0x16EA2, 0x16EA3, 0x16EA4, 0x16EA5,
+            0x16EA6, 0x16EA7, 0x16EA8, 0x16EA9, 0x16EAA, 0x16EAB, 0x16EAC, 0x16EAD,
+            0x16EAE, 0x16EAF, 0x16EB0, 0x16EB1, 0x16EB2, 0x16EB3, 0x16EB4, 0x16EB5,
+            0x16EB6, 0x16EB7, 0x16EB8, 0x1DF40, 0x1DF48, 0x1DF4A, 0x1DF4D, 0x1DF51,
+            0x1DF68, 0x1DF6A, 0x1DF6C, 0x1DF6E, 0x1DF72, 0x1DF74, 0x1DF76, 0x1DF78,
+            0x1DF7A, 0x1DF7C, 0x1DF7E,
+        };
+        foreach (uint cp in postUnicode151Identity)
+        {
+            string expected = $"ctrl+shift+u+{cp:x4}";
+            RequireEq(expected, Keybinds.Format(3, (TerminalKey)(-5), cp), $"C# Format post-15.1 U+{cp:X4}");
+            RequireEq(expected, GuiCoreKeys.Format(3, -5, cp), $"Native Format post-15.1 U+{cp:X4}");
+        }
+
         var rng = new Random(12345);
         for (int i = 0; i < 15000; i++)
         {

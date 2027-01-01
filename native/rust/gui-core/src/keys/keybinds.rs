@@ -980,10 +980,50 @@ fn try_codepoint(key: &str) -> Option<u32> {
     Some(value as u32)
 }
 
+// Codepoints whose simple lowercase mapping was added after Unicode 15.1 (UnicodeData.txt
+// field 14 in 15.1 maps them to themselves). Rust's built-in Unicode tables track newer
+// Unicode releases while .NET ToLowerInvariant follows the OS ICU version, so pin the shared
+// simple-lowercase oracle to Unicode 15.1 for cross-platform keybind triggers.
+const POST_UNICODE15_LOWERCASE: &[(u32, u32)] = &[
+    (0x1C89, 0x1C89),
+    (0xA7CB, 0xA7CC),
+    (0xA7CE, 0xA7CE),
+    (0xA7D2, 0xA7D2),
+    (0xA7D4, 0xA7D4),
+    (0xA7DA, 0xA7DA),
+    (0xA7DC, 0xA7DD),
+    (0xA7E2, 0xA7E2),
+    (0xAB6C, 0xAB6D),
+    (0x10D50, 0x10D65),
+    (0x16EA0, 0x16EB8),
+    (0x1DF40, 0x1DF40),
+    (0x1DF48, 0x1DF48),
+    (0x1DF4A, 0x1DF4A),
+    (0x1DF4D, 0x1DF4D),
+    (0x1DF51, 0x1DF51),
+    (0x1DF68, 0x1DF68),
+    (0x1DF6A, 0x1DF6A),
+    (0x1DF6C, 0x1DF6C),
+    (0x1DF6E, 0x1DF6E),
+    (0x1DF72, 0x1DF72),
+    (0x1DF74, 0x1DF74),
+    (0x1DF76, 0x1DF76),
+    (0x1DF78, 0x1DF78),
+    (0x1DF7A, 0x1DF7A),
+    (0x1DF7C, 0x1DF7C),
+    (0x1DF7E, 0x1DF7E),
+];
+
 fn simple_lower_char(c: char) -> char {
     if c == '\u{130}' {
         // Invariant lowercase of U+0130 in .NET stays U+0130 (verified in differential tests).
         return '\u{130}';
+    }
+    if POST_UNICODE15_LOWERCASE
+        .iter()
+        .any(|&(lo, hi)| (lo..=hi).contains(&(c as u32)))
+    {
+        return c;
     }
     c.to_lowercase().next().unwrap_or(c)
 }

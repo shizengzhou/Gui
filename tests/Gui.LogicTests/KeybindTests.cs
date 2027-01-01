@@ -656,6 +656,24 @@ public class KeybindTests : IDisposable
             GhosttyNative.MODS_CTRL | GhosttyNative.MODS_ALT, TerminalKey.ArrowLeft));
     }
 
+    // Oracle: Unicode 15.1 UnicodeData.txt simple lowercase (field 14). Codepoints added
+    // after 15.1 have no lowercase mapping there, so keybind folding keeps them unchanged
+    // regardless of the OS ICU Unicode version.
+    [Theory]
+    [InlineData(0x1C89u, "ctrl+shift+u+1c89")]
+    [InlineData(0xA7CBu, "ctrl+shift+u+a7cb")]
+    [InlineData(0xAB6Du, "ctrl+shift+u+ab6d")]
+    [InlineData(0x10D50u, "ctrl+shift+u+10d50")]
+    [InlineData(0x16EA0u, "ctrl+shift+u+16ea0")]
+    [InlineData(0x1DF40u, "ctrl+shift+u+1df40")]
+    [InlineData(0x1DF7Eu, "ctrl+shift+u+1df7e")]
+    [InlineData(0x00C4u, "ctrl+shift+u+00e4")]
+    [InlineData(0x1E9Eu, "ctrl+shift+u+00df")]
+    [InlineData(0x03A0u, "ctrl+shift+u+03c0")]
+    [InlineData(0x0130u, "ctrl+shift+u+0130")]
+    public void FormatUsesUnicode151SimpleLowercase(uint codepoint, string expected) =>
+        Assert.Equal(expected, Keybinds.Format(CtrlShift, (TerminalKey)(-5), codepoint));
+
     [Fact]
     public void CanonicalChordsListDefaultsAndUserLines()
     {
