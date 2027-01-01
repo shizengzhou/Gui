@@ -408,6 +408,41 @@ impl RawConfig {
         &self.diagnostics
     }
 
+    /// `ValidateOverride`: checks one command-line override ("font-size=18")
+    /// the way a config line would be checked, without changing anything. The
+    /// CLI calls this before it talks to the app, so a typo fails in the shell
+    /// that typed it instead of in the app's log.
+    pub fn validate_override(entry: &str) -> Result<(), String> {
+        let Some(separator) = entry.find('=') else {
+            return Err("expected --key=value".to_owned());
+        };
+        if separator == 0 {
+            return Err("expected --key=value".to_owned());
+        }
+        let key = entry[..separator].trim();
+        let value = unquote(entry[separator + 1..].trim());
+        if key.is_empty() {
+            return Err("expected --key=value".to_owned());
+        }
+        let Some(spec) = lookup_schema(key) else {
+            return Err(format!("unknown config key '{key}'"));
+        };
+        if spec.name == "config-file" {
+            return Err(
+                "config-file picks the file to read (--config-file=PATH), it is not an override"
+                    .to_owned(),
+            );
+        }
+        // An empty value resets the key, which is always valid.
+        if value.is_empty() {
+            return Ok(());
+        }
+        match validate_value(spec.name, spec.kind, &value) {
+            Some(reason) => Err(format!("'{}': {reason}", spec.name)),
+            None => Ok(()),
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.values.is_empty()
     }

@@ -725,6 +725,51 @@ fn clamp_f32(value: f32, min: f32, max: f32) -> f32 {
     value.clamp(min, max)
 }
 
+impl ResolvedConfig {
+    /// `FontSizeDip`: "font-size" is in points like Ghostty and WezTerm;
+    /// 1pt = 96/72 DIP, independent of the display DPI.
+    pub fn font_size_dip(&self) -> f32 {
+        self.font_size * (96.0 / 72.0)
+    }
+
+    /// `IsAbnormalExit`: the process ran shorter than the threshold and did
+    /// not exit cleanly. A process we killed reports no code (-1) and is not
+    /// judged; like Ghostty on Linux, the code has to be non-zero.
+    pub fn is_abnormal_exit(&self, exit_code: i32, runtime: Duration) -> bool {
+        if self.abnormal_command_exit_runtime <= 0 {
+            return false;
+        }
+        if exit_code == 0 || exit_code == -1 {
+            return false;
+        }
+        runtime < Duration::from_millis(self.abnormal_command_exit_runtime as u64)
+    }
+
+    /// `VariationsFor`: a bold/italic face with no axes of its own inherits
+    /// "font-variation", which is Ghostty's documented fallback.
+    pub fn variations_for(&self, bold: bool, italic: bool) -> &[FontVariation] {
+        let specific = match (bold, italic) {
+            (true, false) => &self.font_variations_bold,
+            (false, true) => &self.font_variations_italic,
+            (true, true) => &self.font_variations_bold_italic,
+            (false, false) => return &self.font_variations,
+        };
+        if !specific.is_empty() {
+            return specific;
+        }
+        &self.font_variations
+    }
+}
+
+/// `PaddingDips`: converts a window-padding value from Ghostty's points into
+/// the DIPs the layout works in — `floor(points * dpi / 72) / scale`, where
+/// `dpi = 96 * scale`.
+pub fn padding_dips(points: i32, scale: f64) -> f64 {
+    let scale = if scale <= 0.0 { 1.0 } else { scale };
+    let dpi = 96.0 * scale;
+    (points as f64 * dpi / 72.0).floor() / scale
+}
+
 /// Resolves the typed configuration from the raw values, mirroring
 /// `Config.Resolve()`. Diagnostics produced during resolution (notices for
 /// shell-integration names, key-remap warnings, missing shader files) are
