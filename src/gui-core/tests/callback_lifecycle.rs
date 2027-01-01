@@ -1,9 +1,9 @@
 #![cfg(feature = "vt")]
 
-use gui_core::vt::bridge::{
+use gui_core::terminal::vt::bridge::{
     GuiClipboardReadReply, GuiClipboardReadReq, GuiClipboardWriteReply, GuiClipboardWriteReq,
 };
-use gui_core::vt::session::{SessionCallbacks, SessionCore, SessionOptions};
+use gui_core::terminal::vt::session::{SessionCallbacks, SessionCore, SessionOptions};
 use std::ffi::c_void;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};

@@ -631,7 +631,7 @@ pub struct GuiSelectionGestureOutcome {
 
 fn write_gesture_outcome(
     out: *mut GuiSelectionGestureOutcome,
-    value: gui_core::vt::session::SelectionGestureOutcome,
+    value: gui_core::terminal::vt::session::SelectionGestureOutcome,
 ) -> ApiResult {
     if out.is_null() {
         return Err(invalid_arg("outcome pointer is null"));

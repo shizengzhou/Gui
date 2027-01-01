@@ -1,7 +1,7 @@
 #![cfg(feature = "vt")]
 
-use gui_core::vt::raw as r;
-use gui_core::vt::session::{SessionCallbacks, SessionCore, SessionOptions};
+use gui_core::terminal::vt::raw as r;
+use gui_core::terminal::vt::session::{SessionCallbacks, SessionCore, SessionOptions};
 use std::ffi::c_void;
 use std::ptr;
 use std::sync::{Arc, Mutex};
@@ -132,7 +132,7 @@ fn plain_format_and_theme_colors_match_direct_terminal() {
         if let Some(col) = row_text.find("RED256") {
             let cell = frame.cell_items[y as usize * frame.cols as usize + col];
             assert!(cell.style_flags & (1 << 0) != 0, "RED256 must be bold");
-            let expected = gui_core::color::palette_default()[196];
+            let expected = gui_core::theme::color::palette_default()[196];
             assert_eq!(
                 cell.fg_rgb,
                 ((expected.r as u32) << 16) | ((expected.g as u32) << 8) | expected.b as u32,
@@ -146,7 +146,7 @@ fn plain_format_and_theme_colors_match_direct_terminal() {
     assert!(row_text_of(&frame, 0).contains("plain ascii"));
 }
 
-fn row_text_of(frame: &gui_core::vt::frame::FrameSnapshot, y: usize) -> String {
+fn row_text_of(frame: &gui_core::terminal::vt::frame::FrameSnapshot, y: usize) -> String {
     let mut bytes = Vec::new();
     let start = y * frame.cols as usize;
     for cell in &frame.cell_items[start..start + frame.cols as usize] {

@@ -1,4 +1,4 @@
-use gui_core::vt::session::{SessionCallbacks, SessionCore, SessionOptions};
+use gui_core::terminal::vt::session::{SessionCallbacks, SessionCore, SessionOptions};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
@@ -155,7 +155,7 @@ fn measure_keys() {
         ..SessionCallbacks::default()
     };
     let session = SessionCore::create(None, None, SessionOptions::default(), callbacks).unwrap();
-    let key_a = gui_core::vt::bindings::GHOSTTY_KEY_A as i32;
+    let key_a = gui_core::terminal::vt::bindings::GHOSTTY_KEY_A as i32;
     let utf8 = [b'a'];
     let mut samples = Vec::new();
     for rep in 0..6 {

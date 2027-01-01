@@ -1,7 +1,7 @@
 //! Physical modifier key states and `key-remap` chord resolution
 //! (`Gui.Core/Keys/ModifierKeys.cs`).
 
-use crate::key_remap::{match_key, KeyModifier, KeyRemap};
+use crate::input::key_remap::{match_key, KeyModifier, KeyRemap};
 
 /// libghostty modifier bits (`GHOSTTY_MODS_*` in `ghostty/vt/key/event.h`).
 pub const MODS_SHIFT: u32 = 1 << 0;

@@ -3,7 +3,7 @@
 use crate::{
     copy_out, invalid_arg, run_api, text, ApiResult, STATUS_BUFFER_TOO_SMALL, STATUS_EMPTY,
 };
-use gui_core::text_theme::{text_rules, theme_rules};
+use gui_core::text::{text_rules, theme_rules};
 
 /// UTF-8 byte slice passed by value in an array (e.g. font fallback language list).
 #[repr(C)]

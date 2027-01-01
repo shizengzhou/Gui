@@ -1,9 +1,9 @@
 //! Wave-3 Keys pure Rust tests (run under both default `vt` and `--no-default-features`).
 
-use gui_core::keys::action_catalog as cat;
-use gui_core::keys::key_table as kt;
-use gui_core::keys::keybind_edit as edit;
-use gui_core::keys::keybinds::{KeybindMatch as KM, KeybindStep as KS, Keybinds, PrefixFlags};
+use gui_core::actions::action_catalog as cat;
+use gui_core::input::keys::key_table as kt;
+use gui_core::input::keys::keybind_edit as edit;
+use gui_core::input::keys::keybinds::{KeybindMatch as KM, KeybindStep as KS, Keybinds, PrefixFlags};
 
 fn kb(lines: &[&str]) -> Keybinds {
     Keybinds::from_lines(&lines.iter().map(|s| s.to_string()).collect::<Vec<_>>())
@@ -13,7 +13,7 @@ fn kb(lines: &[&str]) -> Keybinds {
 // codepoints below gained lowercase mappings only in Unicode 16.0 and stay identity in 15.1.
 #[test]
 fn codepoint_fold_pins_unicode_151_simple_lowercase() {
-    use gui_core::keys::keybinds::{fold_codepoint, to_lower_invariant};
+    use gui_core::input::keys::keybinds::{fold_codepoint, to_lower_invariant};
 
     let post_unicode15: [u32; 75] = [
         0x1C89, 0xA7CB, 0xA7CC, 0xA7CE, 0xA7D2, 0xA7D4, 0xA7DA, 0xA7DC, 0xA7DD, 0xA7E2, 0xAB6C,
@@ -372,7 +372,7 @@ fn keybind_edit_matches_known_cases() {
 #[test]
 fn strip_prefixes_flags_and_bits() {
     let (rest, flags) =
-        gui_core::keys::keybinds::strip_prefixes("global:performable:physical:unconsumed:ctrl+a");
+        gui_core::input::keys::keybinds::strip_prefixes("global:performable:physical:unconsumed:ctrl+a");
     assert_eq!(rest, "ctrl+a");
     assert_eq!(
         flags,
@@ -390,7 +390,7 @@ fn strip_prefixes_flags_and_bits() {
 #[cfg(feature = "vt")]
 #[test]
 fn terminal_key_constants_match_libghostty_bindings() {
-    use gui_core::vt::bindings as b;
+    use gui_core::terminal::vt::bindings as b;
     assert_eq!(kt::UNIDENTIFIED, b::KEY_UNIDENTIFIED as i32, "UNIDENTIFIED");
     assert_eq!(kt::BACKQUOTE, b::KEY_BACKQUOTE as i32, "BACKQUOTE");
     assert_eq!(kt::BACKSLASH, b::KEY_BACKSLASH as i32, "BACKSLASH");

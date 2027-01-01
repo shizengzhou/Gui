@@ -5,9 +5,9 @@
 //! `ghostty_color_palette_generate` exactly like the C# implementation.
 
 #[cfg(not(feature = "vt"))]
-use crate::color::default_palette_pure;
-use crate::color::parse_hex_color;
-pub use crate::color::{
+use crate::theme::color::default_palette_pure;
+use crate::theme::color::parse_hex_color;
+pub use crate::theme::color::{
     contrast_ratio, luminance, perceived_luminance, raise_contrast, ColorPaletteMask, Rgb, Rgba,
 };
 
@@ -30,7 +30,7 @@ pub struct TerminalTheme {
 fn initial_palette() -> [Rgb; 256] {
     #[cfg(feature = "vt")]
     {
-        crate::color::palette_default()
+        crate::theme::color::palette_default()
     }
     #[cfg(not(feature = "vt"))]
     {
@@ -176,7 +176,7 @@ fn generate_theme_palette(
 ) -> [Rgb; 256] {
     #[cfg(feature = "vt")]
     {
-        crate::color::palette_generate(base, Some(skip), bg, fg, false)
+        crate::theme::color::palette_generate(base, Some(skip), bg, fg, false)
     }
     #[cfg(not(feature = "vt"))]
     {
@@ -213,12 +213,12 @@ pub fn design_palette(light: bool) -> [Rgb; 256] {
     #[cfg(feature = "vt")]
     {
         if !light {
-            return crate::color::palette_default();
+            return crate::theme::color::palette_default();
         }
-        let mut source = crate::color::palette_default();
+        let mut source = crate::theme::color::palette_default();
         let light_base = light_base_colors();
         source[..16].copy_from_slice(&light_base);
-        crate::color::palette_generate(
+        crate::theme::color::palette_generate(
             &source,
             None,
             Rgb::new(255, 255, 255),
@@ -305,4 +305,4 @@ pub fn valid_theme_name(name: &str) -> bool {
 
 // Convenience re-export under `vt` so theme callers can find Ghostty color parsing too.
 #[cfg(feature = "vt")]
-pub use crate::color::{ghostty_parse_color, palette_default as ghostty_palette_default};
+pub use crate::theme::color::{ghostty_parse_color, palette_default as ghostty_palette_default};

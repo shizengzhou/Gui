@@ -1,7 +1,7 @@
 //! Design tokens and colour maths (`Gui.Core/Theme/ThemeTokens.cs`, `Contrast.cs`).
 //! Mirrors the C# token evaluation used by the macOS Swift front end.
 
-use crate::color::{Rgb, Rgba};
+use crate::theme::color::{Rgb, Rgba};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ThemeState {

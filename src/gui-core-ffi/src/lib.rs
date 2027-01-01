@@ -83,7 +83,7 @@ struct NativeSnapGuard {
 
 impl Drop for NativeSnapGuard {
     fn drop(&mut self) {
-        gui_core::vt::session::SessionCore::free_native_bytes(self.ptr, self.len);
+        gui_core::terminal::vt::session::SessionCore::free_native_bytes(self.ptr, self.len);
     }
 }
 

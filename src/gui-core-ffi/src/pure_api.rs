@@ -1,8 +1,8 @@
 use crate::{copy_out, invalid_arg, run_api, text, STATUS_INVALID_ARG};
-use gui_core::clipboard::{self, QuoteStyle};
-use gui_core::color::{self, Rgb};
-use gui_core::key_remap::{match_key, KeyModifier};
-use gui_core::kitty_image_fit::fit_at_scale;
+use gui_core::session::clipboard::{self, QuoteStyle};
+use gui_core::theme::color::{self, Rgb};
+use gui_core::input::key_remap::{match_key, KeyModifier};
+use gui_core::terminal::kitty_image_fit::fit_at_scale;
 
 #[repr(C)]
 pub struct GuiFitRect {
@@ -105,7 +105,7 @@ pub extern "C" fn gui_key_remap_match(
             .collect();
         let mut remaps = Vec::new();
         for line in &entries {
-            if let Ok(remap) = gui_core::key_remap::KeyRemap::parse(line) {
+            if let Ok(remap) = gui_core::input::key_remap::KeyRemap::parse(line) {
                 remaps.push(remap);
             }
         }

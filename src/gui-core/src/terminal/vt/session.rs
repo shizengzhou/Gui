@@ -4,10 +4,10 @@ use super::frame::{
     GuiScrollbar, GuiTheme,
 };
 use super::raw as r;
-use crate::color::{self, Rgb};
-use crate::pending_output::{PendingOutput, DEFAULT_CAP};
-use crate::pty::{self, PtyLaunch, PtyProcess};
-use crate::shell_plan::{self, ShellIntegrationFeatures};
+use crate::theme::color::{self, Rgb};
+use crate::terminal::pending_output::{PendingOutput, DEFAULT_CAP};
+use crate::termio::pty::{self, PtyLaunch, PtyProcess};
+use crate::termio::shell_plan::{self, ShellIntegrationFeatures};
 use std::cell::RefCell;
 use std::ffi::{c_int, c_void};
 use std::path::{Path, PathBuf};
@@ -449,19 +449,19 @@ unsafe fn run_search_budget(search: r::GhosttySearch, budget_ms: i64) -> bool {
 
 impl SessionCore {
     pub fn create(
-        config: Option<&crate::config_syntax::RawConfig>,
+        config: Option<&crate::config::config_syntax::RawConfig>,
         snapshot: Option<&[u8]>,
         mut options: SessionOptions,
         callbacks: SessionCallbacks,
     ) -> Result<Arc<Self>, String> {
         let mut initial_enquiry = Vec::new();
-        let mut initial_color_format = crate::color_report::SIXTEEN_BIT.to_owned();
+        let mut initial_color_format = crate::theme::color_report::SIXTEEN_BIT.to_owned();
         if let Some(cfg) = config {
             if let Some(enq) = cfg.get("enquiry-response") {
                 initial_enquiry = enq.as_bytes().to_vec();
             }
             if let Some(fmt) = cfg.get("osc-color-report-format") {
-                initial_color_format = crate::color_report::normalize(fmt);
+                initial_color_format = crate::theme::color_report::normalize(fmt);
             }
             if let Some(mc) = cfg
                 .get("minimum-contrast")
@@ -769,7 +769,7 @@ impl SessionCore {
             );
             set_mouse_size(&vt, options.cols, options.rows);
             let restored_text =
-                crate::restore_text::without_dividers(&String::from_utf8_lossy(vt_text));
+                crate::terminal::restore_text::without_dividers(&String::from_utf8_lossy(vt_text));
             let clean_bytes = restored_text.as_bytes();
             let mut end = clean_bytes.len();
             while end > 0 && (clean_bytes[end - 1] == b'\r' || clean_bytes[end - 1] == b'\n') {
@@ -834,7 +834,7 @@ impl SessionCore {
             return;
         }
         let format = lock_mutex(&self.osc_color_format).clone();
-        let filtered = crate::color_report::apply(&replies, &format);
+        let filtered = crate::theme::color_report::apply(&replies, &format);
         if let Some(bytes) = filtered {
             self.send_outbound(&bytes);
         }
@@ -4668,7 +4668,7 @@ impl SessionCore {
     }
 
     pub fn set_osc_color_report_format(&self, format: &str) {
-        *lock_mutex(&self.osc_color_format) = crate::color_report::normalize(format);
+        *lock_mutex(&self.osc_color_format) = crate::theme::color_report::normalize(format);
     }
 
     pub fn program_status(&self) -> bridge::ProgramStatusData {

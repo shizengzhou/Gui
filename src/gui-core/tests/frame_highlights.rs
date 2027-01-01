@@ -1,6 +1,6 @@
 #![cfg(feature = "vt")]
 
-use gui_core::vt::session::{SessionCallbacks, SessionCore, SessionOptions};
+use gui_core::terminal::vt::session::{SessionCallbacks, SessionCore, SessionOptions};
 
 #[test]
 fn search_highlights_are_marked_in_frame() {

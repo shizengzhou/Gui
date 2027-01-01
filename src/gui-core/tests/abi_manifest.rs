@@ -1,5 +1,5 @@
 #![cfg(feature = "vt")]
-//! ABI and constant oracle tests for `gui_core::vt::bindings` against libghostty-vt 1.0.2.
+//! ABI and constant oracle tests for `gui_core::terminal::vt::bindings` against libghostty-vt 1.0.2.
 //!
 //! Expectations come from `ghostty_type_json()` exported by the linked library itself
 //! (never from constants defined in `bindings.rs`), plus behavioral checks run against
@@ -12,7 +12,7 @@ use std::ptr;
 use std::slice;
 use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
 
-use gui_core::vt::bindings::*;
+use gui_core::terminal::vt::bindings::*;
 use serde_json::Value;
 
 fn load_manifest() -> Value {

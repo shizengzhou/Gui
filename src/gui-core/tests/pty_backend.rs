@@ -1,6 +1,6 @@
 #![cfg(any(target_os = "macos", target_os = "linux"))]
 
-use gui_core::pty::{spawn_pty, PtyLaunch, PtyProcess};
+use gui_core::termio::pty::{spawn_pty, PtyLaunch, PtyProcess};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, Weak};

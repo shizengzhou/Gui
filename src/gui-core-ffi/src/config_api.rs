@@ -1,6 +1,6 @@
 use crate::registry::Table;
 use crate::{copy_out, invalid_arg, invalid_handle, run_api, text, ApiResult};
-use gui_core::config_syntax::RawConfig;
+use gui_core::config::config_syntax::RawConfig;
 use std::sync::{Arc, RwLock};
 
 pub(crate) static CONFIGS: std::sync::LazyLock<Table<RwLock<RawConfig>>> =

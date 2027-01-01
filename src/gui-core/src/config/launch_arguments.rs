@@ -1,7 +1,7 @@
 //! Command-line launch arguments understood by the app
 //! (`Gui.Core/Config/LaunchArguments.cs`).
 
-use crate::config_syntax::is_known_option;
+use crate::config::config_syntax::is_known_option;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LaunchArguments {

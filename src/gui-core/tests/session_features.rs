@@ -1,6 +1,6 @@
 #![cfg(feature = "vt")]
 
-use gui_core::vt::session::{SessionCallbacks, SessionCore, SessionOptions};
+use gui_core::terminal::vt::session::{SessionCallbacks, SessionCore, SessionOptions};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -17,7 +17,7 @@ fn new_session() -> Arc<SessionCore> {
 fn drain_events_matching(
     session: &SessionCore,
     kind: u32,
-) -> Vec<gui_core::vt::frame::EventRecord> {
+) -> Vec<gui_core::terminal::vt::frame::EventRecord> {
     let (records, _) = session.poll_event_records();
     records.into_iter().filter(|r| r.kind == kind).collect()
 }
@@ -38,7 +38,7 @@ fn enquiry_is_answered_from_configured_bytes() {
 fn osc_color_report_format_rewrites_or_suppresses_replies() {
     let session = new_session();
     let theme = gui_core::theme::TerminalTheme::create_design(false);
-    let native_theme = gui_core::vt::frame::GuiTheme {
+    let native_theme = gui_core::terminal::vt::frame::GuiTheme {
         fg: ((theme.foreground.r as u32) << 16)
             | ((theme.foreground.g as u32) << 8)
             | theme.foreground.b as u32,
@@ -50,7 +50,7 @@ fn osc_color_report_format_rewrites_or_suppresses_replies() {
         selection_bg: 0,
         selection_fg: 0,
         palette: [0; 256],
-        struct_size: std::mem::size_of::<gui_core::vt::frame::GuiTheme>() as u32,
+        struct_size: std::mem::size_of::<gui_core::terminal::vt::frame::GuiTheme>() as u32,
     };
     session.apply_theme(&native_theme);
     session.drain_output_bytes();

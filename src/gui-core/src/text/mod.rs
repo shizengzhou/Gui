@@ -1,5 +1,7 @@
-//! Wave-3 pure Text and Theme rules ported from `Gui.Core/Text` and `Gui.Core/Theme`.
+//! Text shaping support: font feature tags, text rules and theme text
+//! rules.
 
+pub mod font_feature_tag;
 pub mod text_rules;
 pub mod theme_rules;
 

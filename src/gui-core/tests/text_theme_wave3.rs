@@ -2,7 +2,7 @@
 //! Expected values come from the C# implementations in `Gui.Core/Text` and
 //! `Gui.Core/Theme` and `tests/Gui.LogicTests`.
 
-use gui_core::text_theme::{
+use gui_core::text::{
     asks_emoji_presentation, asks_emoji_presentation_utf16, font_locale_for_fallback, is_wide,
     is_wide_utf16, join_surrogates, join_surrogates_utf16, parse_font_style, resolve_backdrop,
     span_of, step, theme_names_equal, BackdropKind, FaceStyle, WIDE_NARROW, WIDE_SPACER_HEAD,

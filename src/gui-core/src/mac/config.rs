@@ -4,7 +4,7 @@
 use super::config_keys::{GHOSTTY_KNOWN_KEYS, SUPPORTED_KEYS};
 use super::config_string;
 use super::config_types::*;
-use crate::color;
+use crate::theme::color;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;

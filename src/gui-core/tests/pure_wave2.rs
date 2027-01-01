@@ -5,16 +5,16 @@ use std::fs;
 #[cfg(feature = "vt")]
 use std::path::PathBuf;
 
-use gui_core::color_report;
-use gui_core::font_feature_tag::{is_tag, name, open_type_tag, try_parse};
-use gui_core::key_remap::parse_remap;
-use gui_core::launch_arguments::{self, LaunchArguments};
-use gui_core::link_path::resolve_for_opening;
-use gui_core::modifier_keys::{
+use gui_core::theme::color_report;
+use gui_core::text::font_feature_tag::{is_tag, name, open_type_tag, try_parse};
+use gui_core::input::key_remap::parse_remap;
+use gui_core::config::launch_arguments::{self, LaunchArguments};
+use gui_core::terminal::link_path::resolve_for_opening;
+use gui_core::input::modifier_keys::{
     chord, physical_bits_from_u32, ModifierKeyStates, MODS_ALT, MODS_CTRL, MODS_SHIFT, MODS_SUPER,
 };
-use gui_core::palette_search::{compare_labels, match_ranges, matches};
-use gui_core::restore_text::{without_dividers, RestoreText, DIVIDER_MARKER};
+use gui_core::theme::palette_search::{compare_labels, match_ranges, matches};
+use gui_core::terminal::restore_text::{without_dividers, RestoreText, DIVIDER_MARKER};
 
 #[test]
 fn font_feature_oracle_tags_and_bounds() {

@@ -3,10 +3,10 @@ use std::sync::{Arc, LazyLock};
 
 use crate::registry::Table;
 use crate::{bytes, copy_out, invalid_arg, invalid_handle, run_api, text, ApiResult, STATUS_EMPTY};
-use gui_core::keys::action_catalog as cat;
-use gui_core::keys::key_table as kt;
-use gui_core::keys::keybind_edit as edit;
-use gui_core::keys::keybinds::{KeybindMatchInfo, Keybinds};
+use gui_core::actions::action_catalog as cat;
+use gui_core::input::keys::key_table as kt;
+use gui_core::input::keys::keybind_edit as edit;
+use gui_core::input::keys::keybinds::{KeybindMatchInfo, Keybinds};
 
 static KEYBINDS_TABLE: LazyLock<Table<Keybinds>> = LazyLock::new(Table::new);
 

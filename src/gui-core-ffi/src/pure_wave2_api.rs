@@ -1,12 +1,12 @@
 use crate::{bytes, copy_out, invalid_arg, run_api, text, STATUS_BUFFER_TOO_SMALL};
-use gui_core::color_report;
-use gui_core::font_feature_tag;
-use gui_core::key_remap::KeyRemap;
-use gui_core::launch_arguments::{self, LaunchArguments};
-use gui_core::link_path;
-use gui_core::modifier_keys::{self, ModifierKeyStates};
-use gui_core::palette_search;
-use gui_core::restore_text;
+use gui_core::theme::color_report;
+use gui_core::text::font_feature_tag;
+use gui_core::input::key_remap::KeyRemap;
+use gui_core::config::launch_arguments::{self, LaunchArguments};
+use gui_core::terminal::link_path;
+use gui_core::input::modifier_keys::{self, ModifierKeyStates};
+use gui_core::theme::palette_search;
+use gui_core::terminal::restore_text;
 
 #[no_mangle]
 pub extern "C" fn gui_modifier_chord(

@@ -1,23 +1,23 @@
 //! External oracle tests for the pure `gui-core` modules.
 //!
 //! Runs under both `--no-default-features` and the default `vt` feature. Nothing in this
-//! file touches `gui_core::vt::bindings`; `vt`-gated checks declare or call color helpers
+//! file touches `gui_core::terminal::vt::bindings`; `vt`-gated checks declare or call color helpers
 //! directly through the module's `cfg(feature = "vt")` functions.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
-use gui_core::clipboard::{
+use gui_core::session::clipboard::{
     html_from_plain, is_unsafe_paste, join_paths, quote_path, trim_trailing_spaces, QuoteStyle,
 };
-use gui_core::color::{
+use gui_core::theme::color::{
     contrast_ratio, luminance, parse_color, parse_hex_color, raise_contrast, Rgb, Rgba,
 };
-use gui_core::config_syntax::{unquote, DiagnosticSeverity, RawConfig};
-use gui_core::key_remap::{match_key, parse_remap, KeyModifier, KeyRemapTable};
-use gui_core::kitty_image_fit::{fit, fit_at_scale, ImageFitRect};
-use gui_core::pending_output::{PendingOutput, DEFAULT_CAP, DROPPED_NOTICE};
+use gui_core::config::config_syntax::{unquote, DiagnosticSeverity, RawConfig};
+use gui_core::input::key_remap::{match_key, parse_remap, KeyModifier, KeyRemapTable};
+use gui_core::terminal::kitty_image_fit::{fit, fit_at_scale, ImageFitRect};
+use gui_core::terminal::pending_output::{PendingOutput, DEFAULT_CAP, DROPPED_NOTICE};
 use gui_core::theme::{self, TerminalTheme};
 
 fn themes_root() -> PathBuf {
@@ -114,10 +114,10 @@ fn all_bundled_themes_parse_and_match_hex_oracles() {
                     | "foreground"
                     | "cursor-color"
                     | "selection-background"
-                    | "selection-foreground" => gui_core::color::ghostty_parse_color(value),
+                    | "selection-foreground" => gui_core::theme::color::ghostty_parse_color(value),
                     "palette" => value
                         .split_once('=')
-                        .and_then(|(_, c)| gui_core::color::ghostty_parse_color(c)),
+                        .and_then(|(_, c)| gui_core::theme::color::ghostty_parse_color(c)),
                     _ => None,
                 };
                 if let Some(gc) = ghostty_color {
@@ -183,9 +183,9 @@ fn hex_named_and_ansi_color_invariants_without_vt() {
     assert_eq!(parse_color("not-a-color"), None);
 
     for i in 0..16u8 {
-        assert!(gui_core::color::ansi_color_name(i).is_some());
+        assert!(gui_core::theme::color::ansi_color_name(i).is_some());
     }
-    assert_eq!(gui_core::color::ansi_color_name(16), None);
+    assert_eq!(gui_core::theme::color::ansi_color_name(16), None);
     assert_eq!(
         Rgba::new(0x80, 0x11, 0x22, 0x33),
         Rgba {
@@ -264,10 +264,10 @@ fn wcag_contrast_and_raise_oracles() {
 
     #[cfg(feature = "vt")]
     {
-        assert!((gui_core::color::ghostty_contrast(black, white) - 21.0).abs() < 1e-9);
-        assert!((gui_core::color::ghostty_luminance(white) - 1.0).abs() < 1e-12);
+        assert!((gui_core::theme::color::ghostty_contrast(black, white) - 21.0).abs() < 1e-9);
+        assert!((gui_core::theme::color::ghostty_luminance(white) - 1.0).abs() < 1e-12);
         let ours = contrast_ratio(low_fg, dark_bg);
-        let theirs = gui_core::color::ghostty_contrast(low_fg, dark_bg);
+        let theirs = gui_core::theme::color::ghostty_contrast(low_fg, dark_bg);
         assert!((ours - theirs).abs() < 1e-9, "{ours} vs {theirs}");
     }
 }

@@ -1,8 +1,8 @@
 #![cfg(feature = "vt")]
 
-use gui_core::vt::bridge::*;
-use gui_core::vt::frame::*;
-use gui_core::vt::raw::*;
+use gui_core::terminal::vt::bridge::*;
+use gui_core::terminal::vt::frame::*;
+use gui_core::terminal::vt::raw::*;
 use serde_json::Value;
 
 fn manifest() -> Value {

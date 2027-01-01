@@ -4,12 +4,12 @@ use crate::{
     bytes, copy_native_snapshot, copy_out, copy_staged_bytes, ghostty_err, invalid_arg,
     invalid_handle, run_api, text, ApiResult, STATUS_EMPTY,
 };
-use gui_core::sys::{self, HostPngDecodeFn};
-use gui_core::vt::frame::{
+use gui_core::session::sys::{self, HostPngDecodeFn};
+use gui_core::terminal::vt::frame::{
     FrameSnapshot, GuiEvent, GuiEventBatch, GuiFrameCell, GuiFrameRow, GuiImagePlacement,
     GuiScrollbar, GuiTheme,
 };
-use gui_core::vt::session::{snapshot_to_vt, SessionCallbacks, SessionCore, SessionOptions};
+use gui_core::terminal::vt::session::{snapshot_to_vt, SessionCallbacks, SessionCore, SessionOptions};
 use std::ffi::c_void;
 use std::path::PathBuf;
 use std::ptr;
@@ -30,8 +30,8 @@ pub struct RawGuiCallbacks {
     pub userdata: *mut c_void,
     pub on_wake: Option<unsafe extern "C" fn(*mut c_void, u64)>,
     pub write_output: Option<unsafe extern "C" fn(*mut c_void, *const u8, usize)>,
-    pub clipboard_read: Option<gui_core::vt::bridge::GuiClipboardReadHostFn>,
-    pub clipboard_write: Option<gui_core::vt::bridge::GuiClipboardWriteHostFn>,
+    pub clipboard_read: Option<gui_core::terminal::vt::bridge::GuiClipboardReadHostFn>,
+    pub clipboard_write: Option<gui_core::terminal::vt::bridge::GuiClipboardWriteHostFn>,
 }
 
 /// Legacy 32-byte `GuiCallbacks` prefix (no clipboard callbacks). Kept separate
@@ -853,7 +853,7 @@ pub extern "C" fn gui_session_copy_selection(
         copy_staged_bytes(
             || {
                 session
-                    .format(gui_core::vt::raw::FORMAT_PLAIN as u32, true)
+                    .format(gui_core::terminal::vt::raw::FORMAT_PLAIN as u32, true)
                     .map_err(ghostty_err)
             },
             dst,
@@ -1328,7 +1328,7 @@ pub extern "C" fn gui_events_release(events: u64) -> i32 {
 #[cfg(test)]
 mod staging_tests {
     use super::*;
-    use gui_core::vt::raw as r;
+    use gui_core::terminal::vt::raw as r;
 
     #[test]
     fn staged_two_phase_format_isolates_sessions_and_supports_direct_calls() {

@@ -448,7 +448,7 @@ fn validate_value(name: &str, kind: OptionKind, value: &str) -> Option<String> {
             let num = t.strip_suffix('%').unwrap_or(t);
             !num.trim().is_empty() && num.trim().parse::<f32>().is_ok()
         }
-        OptionKind::Color => crate::color::parse_color(value).is_some(),
+        OptionKind::Color => crate::theme::color::parse_color(value).is_some(),
         OptionKind::Text | OptionKind::Enum | OptionKind::List => true,
     };
 

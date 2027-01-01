@@ -2,7 +2,7 @@
 //! These functions mirror the former NativeAOT bridge so the Swift layer is unchanged.
 
 use crate::{copy_out, invalid_arg, run_api, text, STATUS_EMPTY};
-use gui_core::keys::action_catalog as cat;
+use gui_core::actions::action_catalog as cat;
 use gui_core::mac::config::{self, MacConfig};
 use gui_core::mac::config_string;
 use gui_core::mac::key_names;
@@ -72,7 +72,7 @@ pub struct GuiKeyModState {
     pub super_right: u8,
 }
 
-fn rgb_from(color: gui_core::color::Rgb) -> GuiRgb {
+fn rgb_from(color: gui_core::theme::color::Rgb) -> GuiRgb {
     GuiRgb {
         r: color.r,
         g: color.g,
@@ -80,11 +80,11 @@ fn rgb_from(color: gui_core::color::Rgb) -> GuiRgb {
     }
 }
 
-fn color_from(value: GuiRgb) -> gui_core::color::Rgb {
-    gui_core::color::Rgb::new(value.r, value.g, value.b)
+fn color_from(value: GuiRgb) -> gui_core::theme::color::Rgb {
+    gui_core::theme::color::Rgb::new(value.r, value.g, value.b)
 }
 
-fn rgba_from(color: gui_core::color::Rgba) -> GuiRgba {
+fn rgba_from(color: gui_core::theme::color::Rgba) -> GuiRgba {
     GuiRgba {
         a: color.a,
         r: color.r,
@@ -260,8 +260,8 @@ pub extern "C" fn gui_theme_tint(alpha: u8, color: GuiRgb) -> GuiRgba {
 #[no_mangle]
 pub extern "C" fn gui_theme_over(top: GuiRgba, bottom: GuiRgba) -> GuiRgba {
     rgba_from(ThemeState::over(
-        gui_core::color::Rgba::new(top.a, top.r, top.g, top.b),
-        gui_core::color::Rgba::new(bottom.a, bottom.r, bottom.g, bottom.b),
+        gui_core::theme::color::Rgba::new(top.a, top.r, top.g, top.b),
+        gui_core::theme::color::Rgba::new(bottom.a, bottom.r, bottom.g, bottom.b),
     ))
 }
 
@@ -271,7 +271,7 @@ pub extern "C" fn gui_theme_design_palette(light: i32, out_palette: *mut GuiRgb)
         if out_palette.is_null() {
             return Err(invalid_arg("out_palette is null"));
         }
-        let palette = gui_core::theme::design_palette(light != 0);
+        let palette = gui_core::theme::theme::design_palette(light != 0);
         for (index, color) in palette.iter().enumerate() {
             *out_palette.add(index) = rgb_from(*color);
         }
@@ -285,7 +285,7 @@ pub extern "C" fn gui_theme_palette_default(out_palette: *mut GuiRgb) -> i32 {
         if out_palette.is_null() {
             return Err(invalid_arg("out_palette is null"));
         }
-        let palette = gui_core::color::palette_default();
+        let palette = gui_core::theme::color::palette_default();
         for (index, color) in palette.iter().enumerate() {
             *out_palette.add(index) = rgb_from(*color);
         }
@@ -306,7 +306,7 @@ pub extern "C" fn gui_theme_palette_generate(
         if base_colors.is_null() || out_palette.is_null() {
             return Err(invalid_arg("palette buffer is null"));
         }
-        let mut base = [gui_core::color::Rgb::BLACK; 256];
+        let mut base = [gui_core::theme::color::Rgb::BLACK; 256];
         for (index, slot) in base.iter_mut().enumerate() {
             *slot = color_from(*base_colors.add(index));
         }
@@ -314,11 +314,11 @@ pub extern "C" fn gui_theme_palette_generate(
             None
         } else {
             let words = std::slice::from_raw_parts(skip_words, 4);
-            let mut mask = gui_core::color::ColorPaletteMask::new();
+            let mut mask = gui_core::theme::color::ColorPaletteMask::new();
             mask.bits = [words[0], words[1], words[2], words[3]];
             Some(mask)
         };
-        let palette = gui_core::color::palette_generate(
+        let palette = gui_core::theme::color::palette_generate(
             &base,
             skip.as_ref(),
             color_from(background),
@@ -334,12 +334,12 @@ pub extern "C" fn gui_theme_palette_generate(
 
 #[no_mangle]
 pub extern "C" fn gui_mac_contrast_luminance(color: GuiRgb) -> f64 {
-    gui_core::color::luminance(color_from(color))
+    gui_core::theme::color::luminance(color_from(color))
 }
 
 #[no_mangle]
 pub extern "C" fn gui_mac_contrast_ratio(first: GuiRgb, second: GuiRgb) -> f64 {
-    gui_core::color::contrast_ratio(color_from(first), color_from(second))
+    gui_core::theme::color::contrast_ratio(color_from(first), color_from(second))
 }
 
 #[no_mangle]
@@ -348,7 +348,7 @@ pub extern "C" fn gui_mac_contrast_raise(
     background: GuiRgb,
     minimum: f64,
 ) -> GuiRgb {
-    rgb_from(gui_core::color::raise_contrast(
+    rgb_from(gui_core::theme::color::raise_contrast(
         color_from(foreground),
         color_from(background),
         minimum as f32,
@@ -362,7 +362,7 @@ pub extern "C" fn gui_color_parse(text_ptr: *const u8, len: usize, out_color: *m
             return Err(invalid_arg("out_color is null"));
         }
         let value = text(text_ptr, len)?;
-        let Some(color) = gui_core::color::parse_color(value) else {
+        let Some(color) = gui_core::theme::color::parse_color(value) else {
             return Err((STATUS_EMPTY, "invalid color".to_string()));
         };
         *out_color = rgb_from(color);
