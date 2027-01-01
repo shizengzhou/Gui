@@ -4,6 +4,7 @@
 pub mod actions;
 pub mod config;
 pub mod input;
+pub mod interaction;
 pub mod mac;
 pub mod session;
 pub mod terminal;
