@@ -2,6 +2,8 @@
 
 #[cfg(unix)]
 pub mod unix;
+#[cfg(windows)]
+pub mod windows;
 
 #[derive(Clone, Debug)]
 pub struct PtyLaunch {
@@ -15,6 +17,10 @@ pub struct PtyLaunch {
     pub rows: u16,
     pub cell_width_px: u32,
     pub cell_height_px: u32,
+    /// ConPTY only: ask the console where its cursor is (DSR) and start there,
+    /// so a restored pane draws under the history instead of at the top.
+    /// Unused on unix (termios handles this natively).
+    pub inherit_cursor: bool,
 }
 
 pub trait PtyProcess: Send + Sync {
@@ -37,12 +43,16 @@ pub fn spawn_pty(
     {
         unix::spawn_pty(spec, on_output, on_exit)
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        windows::spawn_pty(spec, on_output, on_exit)
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = (spec, on_output, on_exit);
         Err(std::io::Error::new(
             std::io::ErrorKind::Unsupported,
-            "PTY spawning is only supported on unix targets",
+            "PTY spawning is only supported on unix and windows targets",
         ))
     }
 }

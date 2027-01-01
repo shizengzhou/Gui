@@ -1000,6 +1000,7 @@ impl SessionCore {
             rows,
             cell_width_px: cell_w_px,
             cell_height_px: cell_h_px,
+            inherit_cursor: false,
         };
 
         let weak = Arc::downgrade(self);

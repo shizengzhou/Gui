@@ -20,6 +20,7 @@ fn zsh_launch() -> PtyLaunch {
         rows: 24,
         cell_width_px: 8,
         cell_height_px: 16,
+        inherit_cursor: false,
     }
 }
 
@@ -297,6 +298,7 @@ fn direct_child_killed_by_sigterm_maps_to_negative_signal() {
         rows: 24,
         cell_width_px: 8,
         cell_height_px: 16,
+        inherit_cursor: false,
     };
     let (exit_tx, exit_rx) = mpsc::channel();
     let pty = spawn_pty(
