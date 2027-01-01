@@ -16,7 +16,7 @@ use super::values::{
     parse_notify_action, parse_program_status_notify, parse_scroll_multiplier,
     parse_scroll_to_bottom, parse_search_color, parse_shader_animation, parse_synthetic_style,
     parse_variations, parse_window_backdrop, parse_xt_checksum_extension, try_parse_adjust,
-    try_parse_bool, try_parse_color, try_parse_codepoint, is_simplified_chinese,
+    try_parse_bool, try_parse_color, is_simplified_chinese,
     BellFeatures, CodepointMap, FontCodepointMap, FontVariation, Language, MetricAdjust,
     SearchColor, SyntheticStyle,
 };
@@ -455,7 +455,7 @@ fn normalize_quick_terminal_position(value: Option<&str>) -> &'static str {
 // Path resolution (ResolvePath / ResolveImagePath / ResolveShaderPath / ResolveShaders)
 // ---------------------------------------------------------------------------
 
-fn is_rooted(path: &str) -> bool {
+pub(crate) fn is_rooted(path: &str) -> bool {
     let bytes = path.as_bytes();
     if bytes.is_empty() {
         return false;
@@ -468,7 +468,7 @@ fn is_rooted(path: &str) -> bool {
 
 /// Lexical full-path normalization (approximates `Path.GetFullPath` without
 /// touching the filesystem: collapses `.` and `..` segments).
-fn lexical_full_path(path: &str) -> String {
+pub(crate) fn lexical_full_path(path: &str) -> String {
     let unified = path.replace('\\', "/");
     let prefix = if let Some(rest) = unified.strip_prefix("//") {
         // UNC: //server/share
@@ -507,7 +507,7 @@ fn lexical_full_path(path: &str) -> String {
 /// `ResolvePath`: expands "~" and makes a relative path absolute against
 /// `directory`. Returns an empty string when the value cannot be turned into
 /// a path.
-fn resolve_path(value: &str, directory: &str, home: &str) -> String {
+pub(crate) fn resolve_path(value: &str, directory: &str, home: &str) -> String {
     let mut path = value.trim().to_owned();
     if path.is_empty() {
         return String::new();
@@ -527,20 +527,6 @@ fn resolve_path(value: &str, directory: &str, home: &str) -> String {
 
 fn resolve_image_path(value: &str, host: &ResolveHost<'_>) -> String {
     resolve_path(value, host.config_directory, host.home_dir)
-}
-
-fn resolve_shader_path(value: &str, host: &ResolveHost<'_>) -> String {
-    if value.trim().is_empty() {
-        return value.to_owned();
-    }
-    let optional = value.starts_with('?');
-    let path = if optional { &value[1..] } else { value };
-    let resolved = resolve_path(path, host.config_directory, host.home_dir);
-    if optional {
-        format!("?{resolved}")
-    } else {
-        resolved
-    }
 }
 
 /// `ResolveShaders`: a leading "?" makes a missing file optional; any other

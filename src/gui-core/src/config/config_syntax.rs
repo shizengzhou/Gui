@@ -309,6 +309,28 @@ impl RawConfig {
         self.values.remove(&k).is_some()
     }
 
+    /// Replaces one option's parsed values wholesale (`Config.ReplaceValues`),
+    /// used after the settings page rewrote a repeatable key so a live rebuild
+    /// sees the change without re-reading the file.
+    pub fn replace_values(&mut self, key: &str, values: &[String]) {
+        let k = normalize_lookup_key(key);
+        self.values.insert(k, values.to_vec());
+    }
+
+    /// Merges another parsed document into this one, the way `Config.Parse`
+    /// folds an included file into the same values map: repeatable keys append,
+    /// everything else replaces, and diagnostics carry over.
+    pub fn merge_from(&mut self, other: &RawConfig) {
+        for (key, values) in &other.values {
+            if is_list_option(key) {
+                self.values.entry(key.clone()).or_default().extend(values.iter().cloned());
+            } else {
+                self.values.insert(key.clone(), values.clone());
+            }
+        }
+        self.diagnostics.extend(other.diagnostics.iter().cloned());
+    }
+
     /// Applies one Ghostty-style `"key=value"` command-line override (`ApplyOverrides` for
     /// a single entry). Repeatable keys append, non-repeatable keys replace, an empty value
     /// clears, and `config-file` is rejected. Returns the problems raised by this entry and
