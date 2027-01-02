@@ -309,39 +309,6 @@ public enum BackgroundBlurOption: Equatable, Sendable {
     }
 }
 
-public struct TerminalProfile: Identifiable, Equatable, Codable, Sendable {
-    public var id: String
-    public var name: String
-    public var command: String
-    public var workingDirectory: String
-
-    public init(id: String = UUID().uuidString, name: String, command: String, workingDirectory: String = "") {
-        self.id = id
-        self.name = name
-        self.command = command
-        self.workingDirectory = workingDirectory
-    }
-
-    public static func defaultMacProfiles() -> [TerminalProfile] {
-        var profiles: [TerminalProfile] = []
-        let envShell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
-        let shellName = URL(fileURLWithPath: envShell).lastPathComponent
-        profiles.append(TerminalProfile(id: "default-shell", name: "Default (\(shellName))", command: envShell))
-        if envShell != "/bin/zsh" && FileManager.default.isExecutableFile(atPath: "/bin/zsh") {
-            profiles.append(TerminalProfile(id: "zsh", name: "Zsh", command: "/bin/zsh"))
-        }
-        if envShell != "/bin/bash" && FileManager.default.isExecutableFile(atPath: "/bin/bash") {
-            profiles.append(TerminalProfile(id: "bash", name: "Bash", command: "/bin/bash"))
-        }
-        for fish in ["/opt/homebrew/bin/fish", "/usr/local/bin/fish"] {
-            if FileManager.default.isExecutableFile(atPath: fish) {
-                profiles.append(TerminalProfile(id: "fish", name: "Fish", command: fish))
-                break
-            }
-        }
-        return profiles
-    }
-}
 
 public struct GuiConfig: Equatable, Sendable {
     // General
@@ -561,9 +528,6 @@ public struct GuiConfig: Equatable, Sendable {
     public var keyRemaps: KeyRemapSet = KeyRemapSet()
     public var macosShortcuts: MacShortcutsOption = .ask
 
-    // Profiles
-    public var profiles: [TerminalProfile] = TerminalProfile.defaultMacProfiles()
-
     // Raw extra lines preserved on save
     public var rawValues: [String: String] = [:]
 
@@ -571,12 +535,6 @@ public struct GuiConfig: Equatable, Sendable {
         let fm = FileManager.default
         let dir = fm.homeDirectoryForCurrentUser.appendingPathComponent(".config/gui", isDirectory: true)
         return dir.appendingPathComponent("config")
-    }
-
-    public static var profilesFileURL: URL {
-        let fm = FileManager.default
-        let dir = fm.homeDirectoryForCurrentUser.appendingPathComponent(".config/gui", isDirectory: true)
-        return dir.appendingPathComponent("profiles.json")
     }
 
     public var effectiveShell: String {
@@ -709,12 +667,6 @@ public struct GuiConfig: Equatable, Sendable {
         var diagnostics = result.diagnostics.map(\.diagnostic)
         diagnostics.append(contentsOf: applyRawEntries(to: &config, result: result))
 
-        if let data = try? Data(contentsOf: profilesFileURL),
-           let decoded = try? JSONDecoder().decode([TerminalProfile].self, from: data),
-           !decoded.isEmpty
-        {
-            config.profiles = decoded
-        }
         return ConfigLoadResult(config: config, diagnostics: diagnostics)
     }
 
@@ -862,11 +814,4 @@ public struct GuiConfig: Equatable, Sendable {
         try? output.write(to: url, atomically: true, encoding: .utf8)
     }
 
-    public func saveProfiles() {
-        let fm = FileManager.default
-        try? fm.createDirectory(at: Self.profilesFileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(profiles) {
-            try? data.write(to: Self.profilesFileURL, options: .atomic)
-        }
-    }
 }

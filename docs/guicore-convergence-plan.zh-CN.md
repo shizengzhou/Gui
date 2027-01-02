@@ -110,6 +110,13 @@ BCL，消费方为应用与 Gui.LogicTests，后者已引用 Gui.Windows 且有 
    与 smoke 的 `AttachPtyProcess` 路径。
 2. **Settings 去向**：✅ 暂留 Gui.Core，M4 拆分时随薄壳一并处理（注意 M2 余项中的
    "Settings domain logic" 仍按波次移植进 Rust，view models 本身留 C#）。
+
+> **Profile 平台定位（2027-01-02 决策）**：profile 功能为 **Windows 专属**。
+> macOS 侧的独立实现（Swift `TerminalProfile` + `profiles.json` + 设置页 profiles
+> 页）已移除；macOS 新建标签走 `effectiveShell`（config `command`），与 profile
+> 无关。C# `TerminalProfiles`（GUID + profiles 文件夹 + Windows 内置项）与移植的
+> `config/profiles.rs` 保持 Windows 用途；`profile`/`new-tab-profile` 配置项在
+> schema 中仍为 `All`（历史配置文件兼容），macOS 前端不再消费。
 3. **切换节奏**：✅ 阶段 C 等阶段 B 全部波次完成后再动，避免 Windows 侧长期双轨。
 
 ## 4. 风险

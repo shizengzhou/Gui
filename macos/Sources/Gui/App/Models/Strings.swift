@@ -65,7 +65,6 @@ public struct Strings: Sendable {
     public var navGeneral: String { core("navGeneral") }
     public var navAppearance: String { core("navAppearance") }
     public var navTerminal: String { core("navTerminal") }
-    public var navProfiles: String { core("navProfiles") }
     public var navNotifications: String { core("navNotifications") }
     public var navKeys: String { core("navKeys") }
     public var navAbout: String { core("navAbout") }
@@ -129,7 +128,6 @@ public struct Strings: Sendable {
 
     public var cancel: String { core("cancel") }
     public var confirm: String { core("confirm") }
-    public var addProfile: String { core("addProfile") }
     public var delete: String { core("delete") }
 
     // Action catalog

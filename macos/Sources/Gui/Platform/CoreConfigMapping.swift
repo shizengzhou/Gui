@@ -2,7 +2,7 @@ import Foundation
 
 extension GuiConfig {
     /// Applies the fields parsed by Gui.Core onto `base`, leaving the Swift-only parts
-    /// (keybinds, key remaps, link rules, profiles) for the caller to update.
+    /// (keybinds, key remaps, link rules) for the caller to update.
     init(core dto: CoreConfigDTO, base: GuiConfig = GuiConfig()) {
         self = base
 

@@ -5,7 +5,6 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
     case general
     case appearance
     case terminal
-    case profiles
     case notifications
     case keys
     case about
@@ -17,7 +16,6 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .general: return "gearshape"
         case .appearance: return "paintbrush"
         case .terminal: return "terminal"
-        case .profiles: return "person.crop.rectangle.stack"
         case .notifications: return "bell"
         case .keys: return "keyboard"
         case .about: return "info.circle"
@@ -29,7 +27,6 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .general: return s.navGeneral
         case .appearance: return s.navAppearance
         case .terminal: return s.navTerminal
-        case .profiles: return s.navProfiles
         case .notifications: return s.navNotifications
         case .keys: return s.navKeys
         case .about: return s.navAbout
@@ -42,9 +39,6 @@ public struct SettingsView: View {
     @State private var selectedPage: SettingsPage? = .general
     @State private var searchQuery: String = ""
     @State private var systemIsLight: Bool = (NSApp?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua)
-
-    @State private var editingProfile: TerminalProfile? = nil
-    @State private var isAddingProfile: Bool = false
 
     private var tokens: ThemeTokens {
         config.resolvedTokens(systemIsLight: systemIsLight)
@@ -90,27 +84,6 @@ public struct SettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: .guiConfigDidChange)) { _ in
             config = GuiConfig.load()
         }
-        .sheet(isPresented: $isAddingProfile) {
-            ProfileEditorSheet(
-                profile: editingProfile ?? TerminalProfile(name: "", command: "/bin/zsh", workingDirectory: ""),
-                strings: s,
-                onSave: { updated in
-                    if let idx = config.profiles.firstIndex(where: { $0.id == updated.id }) {
-                        config.profiles[idx] = updated
-                    } else {
-                        config.profiles.append(updated)
-                    }
-                    config.saveProfiles()
-                    broadcast()
-                    isAddingProfile = false
-                    editingProfile = nil
-                },
-                onCancel: {
-                    isAddingProfile = false
-                    editingProfile = nil
-                }
-            )
-        }
     }
 
     private var preferredScheme: ColorScheme? {
@@ -139,7 +112,6 @@ public struct SettingsView: View {
             case .general: generalPage
             case .appearance: appearancePage
             case .terminal: terminalPage
-            case .profiles: profilesPage
             case .notifications: notificationsPage
             case .keys: keysPage
             case .about: aboutPage
@@ -567,52 +539,6 @@ public struct SettingsView: View {
         .formStyle(.grouped)
     }
 
-    // MARK: - Profiles
-
-    private var profilesPage: some View {
-        Form {
-            Section {
-                ForEach(config.profiles) { profile in
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(profile.name)
-                                .font(.body.weight(.medium))
-                            let summary = profile.workingDirectory.isEmpty ? profile.command : "\(profile.command) · \(profile.workingDirectory)"
-                            Text(summary)
-                                .font(.caption.monospaced())
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button(s.zh ? "编辑" : "Edit") {
-                            editingProfile = profile
-                            isAddingProfile = true
-                        }
-                        if config.profiles.count > 1 {
-                            Button(s.delete, role: .destructive) {
-                                config.profiles.removeAll { $0.id == profile.id }
-                                config.saveProfiles()
-                                broadcast()
-                            }
-                        }
-                    }
-                }
-            } header: {
-                HStack {
-                    Text(s.zh ? "Shell 启动预设" : "Launch Profiles")
-                    Spacer()
-                    Button {
-                        editingProfile = nil
-                        isAddingProfile = true
-                    } label: {
-                        Label(s.addProfile, systemImage: "plus")
-                    }
-                    .controlSize(.small)
-                }
-            }
-        }
-        .formStyle(.grouped)
-    }
-
     // MARK: - Notifications
 
     private var notificationsPage: some View {
@@ -783,7 +709,6 @@ public struct SettingsView: View {
             (.terminal, s.selectionClearOnCopy, "selection-clear-on-copy"),
             (.terminal, s.rightClickAction, "right-click-action"),
             (.terminal, s.shellIntegration, "shell-integration"),
-            (.profiles, s.navProfiles, "profiles shell"),
             (.notifications, s.navNotifications, "bell notifications osc7501"),
             (.keys, s.navKeys, "keybind shortcuts"),
         ]
@@ -842,37 +767,4 @@ public struct SettingsView: View {
     }
 }
 
-private struct ProfileEditorSheet: View {
-    @State var profile: TerminalProfile
-    let strings: Strings
-    let onSave: (TerminalProfile) -> Void
-    let onCancel: () -> Void
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(strings.zh ? "终端配置" : "Terminal Profile")
-                .font(.headline)
-
-            Form {
-                TextField(strings.zh ? "名称" : "Name", text: $profile.name)
-                TextField(strings.zh ? "命令" : "Command", text: $profile.command)
-                TextField(strings.zh ? "工作目录（可选）" : "Working Directory (optional)", text: $profile.workingDirectory)
-            }
-            .formStyle(.grouped)
-
-            HStack {
-                Spacer()
-                Button(strings.cancel, action: onCancel)
-                    .keyboardShortcut(.cancelAction)
-                Button(strings.confirm) {
-                    guard !profile.name.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-                    onSave(profile)
-                }
-                .keyboardShortcut(.defaultAction)
-                .buttonStyle(.borderedProminent)
-            }
-        }
-        .padding(20)
-        .frame(width: 420)
-    }
-}
